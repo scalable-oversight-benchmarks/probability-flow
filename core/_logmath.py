@@ -21,7 +21,8 @@ def log_sigmoid(x):
 
 
 def logsumexp(a, axis=None):
-    """Stable log(sum(exp(a))). Reduces `axis` (or all of `a` if axis is None)."""
+    """Stable log(sum(exp(a))). Reduces `axis` (or all of `a` if axis is None).
+    `axis` may be an int or a tuple of ints."""
     a = np.asarray(a, dtype=float)
     amax = np.max(a, axis=axis, keepdims=True)
     amax = np.where(np.isfinite(amax), amax, 0.0)
@@ -30,3 +31,10 @@ def logsumexp(a, axis=None):
     if axis is None:
         return out.reshape(())[()]
     return np.squeeze(out, axis=axis)
+
+
+def normalize(logvec):
+    """Normalize a log-vector so `logsumexp == 0` (i.e. it exponentiates to a
+    probability distribution). The canonical form for a BP message."""
+    logvec = np.asarray(logvec, dtype=float)
+    return logvec - logsumexp(logvec)

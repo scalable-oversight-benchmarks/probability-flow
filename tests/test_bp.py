@@ -1,0 +1,136 @@
+"""M2 tests: loopy BP. Polytrees must match the ExactSolver to numerical
+precision; loops are approximate and validated as such."""
+import numpy as np
+import pytest
+from probability_flow import ExactSolver, LoopySolver, Node, TabularCPD
+
+# --- polytree builders (BP is exact on these) ------------------------------
+
+def _chain():
+    A = Node("A", prior=0.5)
+    B = Node("B")
+    B.set_cpd(TabularCPD(B, [A], table=[[0.8, 0.2], [0.1, 0.9]]))
+    return B, [None, {B: 1}]
+
+
+def _collider():
+    A, B, C = Node("A"), Node("B"), Node("C")
+    C.set_cpd(TabularCPD(C, [A, B], table=[
+        [[0.9, 0.1], [0.1, 0.9]],
+        [[0.1, 0.9], [0.1, 0.9]],
+    ]))
+    return C, [None, {C: 1}, {C: 1, B: 1}]
+
+
+def _indep_target():
+    A, B, T = Node("A"), Node("B"), Node("T")
+    T.add_input([A, B], lr=9.0)
+    return T, [None, {A: 1}]
+
+
+def _noisy_or():
+    rain = Node("It rained", prior=0.3)
+    spr = Node("Sprinkler ran", prior=0.1)
+    wet = Node("Wet ground").noisy_or(leak=0.05)
+    wet.add_input(rain, activation=0.9)
+    wet.add_input(spr, activation=0.9)
+    return wet, [None, {wet: 1}, {wet: 1, spr: 1}]
+
+
+def _deep_tree():
+    # target <- c1, c2 ; c1 <- g1 ; c2 <- g2  (a polytree, depth 3)
+    g1, g2 = Node("g1", prior=0.7), Node("g2", prior=0.2)
+    target = Node("target")
+    c1 = target.add_input(Node("c1"), lr=3)
+    c2 = target.add_input(Node("c2"), lr=0.5)
+    c1.add_input(g1, lr=4)
+    c2.add_input(g2, lr=2)
+    return target, [None, {target: 1}, {g1: 0}]
+
+
+@pytest.mark.parametrize(
+    "builder", [_chain, _collider, _indep_target, _noisy_or, _deep_tree]
+)
+def test_bp_matches_exact_on_polytrees(builder):
+    target, evidences = builder()
+    bn = target.compile()
+    exact, bp = ExactSolver(bn), LoopySolver(bn)
+    for ev in evidences:
+        for node in bn.nodes:
+            e = exact.marginal(node, ev)
+            b = bp.marginal(node, ev)
+            assert np.allclose(e, b, atol=1e-9), (builder.__name__, node, ev, e, b)
+        assert bp.last_converged
+
+
+def test_bp_explaining_away_numbers():
+    # the same collider numbers M1 pins, but reached by message passing.
+    C, _ = _collider()
+    A = C.cpd.inputs[0]
+    bp = LoopySolver(C.compile())
+    assert np.isclose(bp.prob(A, 1, evidence={C: 1}), 0.6428571, atol=1e-6)
+    assert np.isclose(bp.prob(A, 1, evidence={C: 1, C.cpd.inputs[1]: 1}), 0.5, atol=1e-9)
+
+
+def test_bp_premise_is_its_prior():
+    x = Node("X", prior=0.7)
+    assert np.allclose(LoopySolver(x.compile()).marginal(x), [0.3, 0.7])
+
+
+def test_bp_loopy_diamond_is_approximate():
+    # A -> B, A -> C (deterministic copies); D <- B, C. The loop A-B-D-C makes
+    # BP over-count A's evidence: it converges, but past the exact marginal.
+    L = 4.0
+    A = Node("A", prior=0.5)
+    B = Node("B")
+    B.set_cpd(TabularCPD(B, [A], table=[[1.0, 0.0], [0.0, 1.0]]))
+    C = Node("C")
+    C.set_cpd(TabularCPD(C, [A], table=[[1.0, 0.0], [0.0, 1.0]]))
+    D = Node("D")
+    D.add_input([B, C], lr=L)
+    bn = D.compile()
+
+    exact = ExactSolver(bn).prob(D, 1)
+    bp_solver = LoopySolver(bn)
+    bp = bp_solver.prob(D, 1)
+
+    assert np.isclose(exact, 0.7205882, atol=1e-6)
+    assert bp_solver.last_converged
+    assert abs(bp - exact) > 1e-3          # genuinely approximate on the loop
+    assert bp > exact                      # loopy BP over-counts the shared cause
+    assert np.isclose(bp, 0.7602941, atol=1e-6)
+
+
+def test_bp_damping_reaches_same_fixed_point():
+    L = 4.0
+    A = Node("A", prior=0.5)
+    B = Node("B")
+    B.set_cpd(TabularCPD(B, [A], table=[[1.0, 0.0], [0.0, 1.0]]))
+    C = Node("C")
+    C.set_cpd(TabularCPD(C, [A], table=[[1.0, 0.0], [0.0, 1.0]]))
+    D = Node("D")
+    D.add_input([B, C], lr=L)
+    bn = D.compile()
+
+    plain = LoopySolver(bn).prob(D, 1)
+    damped_solver = LoopySolver(bn, damping=0.5)
+    damped = damped_solver.prob(D, 1)
+    assert damped_solver.last_converged
+    assert np.isclose(plain, damped, atol=1e-6)
+
+
+def test_message_contract_direct():
+    # exercise the CPD message methods directly (the engine's only entry point).
+    A = Node("A")
+    B = Node("B")
+    cpd = TabularCPD(B, [A], table=[[0.8, 0.2], [0.1, 0.9]])
+    flat = np.log([0.5, 0.5])
+    delta1 = np.array([-np.inf, 0.0])
+
+    # factor -> B with A uninformative == marginal over a flat A
+    assert np.allclose(np.exp(cpd.message_to_output({A: flat})), [0.45, 0.55])
+    # factor -> B with A clamped to 1 == the A=1 row
+    assert np.allclose(np.exp(cpd.message_to_output({A: delta1})), [0.1, 0.9])
+    # factor -> A given B observed =1 == normalized likelihood P(B=1|A)
+    msg = np.exp(cpd.message_to_input(A, {}, delta1))
+    assert np.allclose(msg, [0.2 / 1.1, 0.9 / 1.1])
