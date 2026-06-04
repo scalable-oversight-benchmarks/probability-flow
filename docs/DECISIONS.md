@@ -14,7 +14,7 @@ are in [ROADMAP.md](ROADMAP.md).
 2. **Messages are the production interface; `as_tabular()` is reference-only.**
    The inference engine talks to CPDs through `message_to_*` methods, which
    structured CPDs implement *without* materializing a table. `as_tabular()`
-   (the dense 2^k table) is used only by the exact oracle and unit tests, on
+   (the dense 2^k table) is used only by the exact solver and unit tests, on
    small graphs. Nothing on the production path depends on it. This is the rule
    that prevents combinatorial blow-up.
 
@@ -39,26 +39,35 @@ We avoid ambiguous tree/PGM words. Fixed terms:
 |---|---|---|
 | **Node** | variable, vertex | a random variable in the graph |
 | **inputs** | parents | the nodes a node is conditioned on (arrows into it) |
-| **successors** | children | nodes a node points to |
+| **outputs** | children, successors | nodes a node points to |
 | **premise** | leaf, root | a node with no inputs (a source; its CPD is a prior) |
 | **conclusion** | — | a node with inputs |
 | **target** | root | the final downstream node (sink) |
 | **upstream / downstream** | — | relative position along inference flow |
 
 CPD classes: `IndependentEvidenceCPD` (default), `TabularCPD`, `NoisyOrCPD`,
-`DeterministicCPD`. Compiled network: `BayesianNetwork`, built via
-`target.compile()`. Exact solver: `ExactOracle`.
+`NoisyAndCPD`, `DeterministicCPD`. Compiled network: `BayesianNetwork`, built via
+`target.compile()`. Exact solver: `ExactSolver`.
+
+**combiner** = the combination *rule* (sum-of-log-LR, noisy-OR product, …); the
+*object* implementing it is the **CPD**. `node.noisy_or()` sets the node's CPD to
+a noisy-OR — there is no `Node.combiner` attribute.
 
 ## Decisions
 
 ### Authoring
 - `Node(name, prior=0.5, cardinality=2)`. Identity is object identity (a node is
   itself; `name` is a non-unique display label).
-- `node.add_input(other_or_list, lr=..., **edge_kwargs)` returns the added
-  node(s) for inline chaining. Edge args are scalar (broadcast) or list (aligned).
-  Edge args are CPD-specific; `lr` is what `IndependentEvidenceCPD` consumes.
-- The default CPD is `IndependentEvidenceCPD`, created automatically as inputs
-  are added. `node.set_cpd(...)` overrides with an explicit CPD.
+- `node.add_input(other_or_list, **edge_kwargs)` returns the added node(s) for
+  inline chaining and forwards the per-edge kwargs to the node's CPD builder's
+  `add_term`. Edge args are scalar (broadcast) or list (aligned), and
+  CPD-specific: `lr` for `IndependentEvidenceCPD`, `activation` for the noisy
+  gates. Parameters default to unset; `compile()` raises if any term is unset.
+- A node's CPD type is declared with a chainable method — `node.noisy_or(leak=)`
+  / `node.noisy_and(leak=)` (thin one-line wrappers over `set_cpd`); the default
+  is `IndependentEvidenceCPD`. `set_cpd(...)` attaches a fully-specified CPD
+  (e.g. `TabularCPD`); `add_input` is rejected on CPDs that aren't incremental
+  builders (no `add_term`).
 - `prior` lives on the node (default `0.5`): the log-odds bias when all inputs
   are off. A premise is a node whose CPD is just that prior.
 
@@ -75,10 +84,15 @@ CPD classes: `IndependentEvidenceCPD` (default), `TabularCPD`, `NoisyOrCPD`,
   Adding weights of evidence is Bayes for independent likelihood ratios. Default.
 - `TabularCPD` — arbitrary dense table; inherently 2^k for k binary inputs. The
   fallback and the reference behind `as_tabular()`.
-- `NoisyOrCPD`, `DeterministicCPD` — other structured CPDs (later milestones).
-- `IndependentEvidence`, `NoisyOr`, … are members of the **independent-influence**
-  family; they differ only in the combiner.
-- Every CPD exposes `message_to_child`, `message_to_parent`, `as_tabular()`.
+- `NoisyOrCPD` — `P(node=1|x) = 1 - (1-leak)·∏_{present}(1-activationᵢ)`; the
+  effect fires if any present cause fires. `NoisyAndCPD` — native conjunction
+  (all conditions required; per-condition `activation`; `leak` is an inhibitor;
+  see [noisy_and.md](noisy_and.md)). Both are incremental builders (an `add_term`
+  fed by `add_input`); `as_tabular()` is implemented now, O(k) messages in M3.
+- `DeterministicCPD` — later (axioms / strict rules).
+- `IndependentEvidence`, `NoisyOr`, `NoisyAnd` are members of the
+  **independent-influence** family; they differ only in the combiner (the rule).
+- Every CPD exposes `message_to_output`, `message_to_input`, `as_tabular()`.
 
 ### Storage & numerics
 - Tables and messages are log-probabilities, shape `(*input_cards, self_card)`,
@@ -89,11 +103,11 @@ CPD classes: `IndependentEvidenceCPD` (default), `TabularCPD`, `NoisyOrCPD`,
 - Constructors accept probabilities (ergonomic) and store log internally.
 
 ### Inference
-- **Exact oracle**: brute-force joint enumeration for now (obviously correct,
+- **Exact solver**: brute-force joint enumeration for now (obviously correct,
   small graphs). Supports `evidence`. Validation / ground-truth only.
 - **Production engine**: loopy belief propagation (later), via CPD message
   methods. Exact solvers exist only to validate it, never to run in practice.
-- Production inference is forward / no-evidence; the oracle supports evidence so
+- Production inference is forward / no-evidence; the solver supports evidence so
   tests can exercise colliders and explaining-away.
 
 ### Tooling

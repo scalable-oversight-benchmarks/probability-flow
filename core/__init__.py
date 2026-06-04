@@ -3,7 +3,13 @@
 Build a mutable `Node` graph, `compile()` it to an immutable `BayesianNetwork`,
 and query with the `ExactSolver` (later: loopy BP).
 """
-from .cpd import CPD, IndependentEvidenceCPD, TabularCPD
+from .cpd import (
+    CPD,
+    IndependentEvidenceCPD,
+    NoisyAndCPD,
+    NoisyOrCPD,
+    TabularCPD,
+)
 from .exact import ExactSolver
 from .network import BayesianNetwork, CompiledCPD
 from .node import Node
@@ -16,4 +22,6 @@ __all__ = [
     "CPD",
     "TabularCPD",
     "IndependentEvidenceCPD",
+    "NoisyOrCPD",
+    "NoisyAndCPD",
 ]

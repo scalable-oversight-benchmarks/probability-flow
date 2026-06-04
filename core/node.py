@@ -39,41 +39,82 @@ class Node:
     def inputs(self) -> tuple["Node", ...]:
         return self._cpd.inputs
 
-    def add_input(self, other, lr=1.0):
+    def add_input(self, other, **edge_kwargs):
         """Wire `other` as an input. Returns the added node(s) for chaining.
 
-        `other` may be a single Node or a list; `lr` may be a scalar (broadcast)
-        or a list aligned with `other`. Only valid while the node still uses the
-        default IndependentEvidenceCPD.
+        Per-edge keyword arguments are forwarded to the node's current CPD
+        builder's `add_term`: `lr=` for the default IndependentEvidenceCPD,
+        `activation=` for a `.noisy_or()` / `.noisy_and()` node. Each kwarg may
+        be a scalar (broadcast) or a list aligned with `other` (which may itself
+        be a single Node or a list).
+
+        Parameters are left unset by default so topology can be scaffolded
+        before weights are chosen; `compile()` raises if any term is still
+        unset. (Pass `lr=1.0` for a deliberately neutral IndependentEvidence
+        edge.)
+
+        Only valid while the node's CPD is an incremental builder (it exposes
+        `add_term`); a node with a fully-specified CPD such as `TabularCPD`
+        rejects `add_input` — specify its table directly.
         """
         if isinstance(other, (list, tuple)):
             others = list(other)
-            if isinstance(lr, (list, tuple)):
-                lrs = list(lr)
-                if len(lrs) != len(others):
-                    raise ValueError("lr list length must match number of inputs")
-            else:
-                lrs = [lr] * len(others)
-            return [self.add_input(o, single_lr) for o, single_lr in zip(others, lrs)]
+            for key, val in edge_kwargs.items():
+                if isinstance(val, (list, tuple)) and len(val) != len(others):
+                    raise ValueError(f"{key} list length must match number of inputs")
+            per_input = [
+                {
+                    key: (val[i] if isinstance(val, (list, tuple)) else val)
+                    for key, val in edge_kwargs.items()
+                }
+                for i in range(len(others))
+            ]
+            return [self.add_input(o, **kw) for o, kw in zip(others, per_input)]
 
-        if not isinstance(self._cpd, IndependentEvidenceCPD):
+        add_term = getattr(self._cpd, "add_term", None)
+        if add_term is None:
             raise TypeError(
-                "add_input only works while the node uses the default "
-                "IndependentEvidenceCPD; this node has a custom CPD (set_cpd)"
+                f"add_input is not supported on {type(self._cpd).__name__} "
+                "(a fully-specified CPD, not an incremental builder); specify "
+                "its table directly"
             )
-        self._cpd.add_term(other, lr)
+        add_term(other, **edge_kwargs)
         return other
 
     def set_cpd(self, cpd: "CPD") -> None:
         """Replace this node's CPD with an explicit one (e.g. a TabularCPD)."""
         if cpd.node is not self:
             raise ValueError("cpd.node must be this node")
-        if isinstance(self._cpd, IndependentEvidenceCPD) and self._cpd.inputs:
+        existing = getattr(self._cpd, "inputs", ())
+        if existing:
             warnings.warn(
-                f"set_cpd on {self!r} discards {len(self._cpd.inputs)} add_input term(s)",
+                f"set_cpd on {self!r} discards {len(existing)} add_input term(s)",
                 stacklevel=2,
             )
         self._cpd = cpd
+
+    def noisy_or(self, leak: float = 0.0) -> "Node":
+        """Make this node a noisy-OR of its inputs; returns self for chaining.
+
+        Wire causes with `add_input(cause, activation=...)`. `leak` is
+        `P(node=1 | all causes absent)`.
+        """
+        from .cpd.noisy_or import NoisyOrCPD
+
+        self.set_cpd(NoisyOrCPD(self, leak=leak))
+        return self
+
+    def noisy_and(self, leak: float = 0.0) -> "Node":
+        """Make this node a (native conjunction) noisy-AND; returns self.
+
+        Wire conditions with `add_input(cond, activation=...)`. `leak` is a
+        global inhibitor: `P(node=1 | all present) = (1-leak)*prod(activations)`.
+        See docs/noisy_and.md.
+        """
+        from .cpd.noisy_and import NoisyAndCPD
+
+        self.set_cpd(NoisyAndCPD(self, leak=leak))
+        return self
 
     def compile(self) -> "BayesianNetwork":
         from .network import BayesianNetwork

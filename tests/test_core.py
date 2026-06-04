@@ -86,3 +86,61 @@ def test_set_cpd_warns_when_discarding_terms():
     B.add_input(Node("A"), lr=5)
     with pytest.warns(UserWarning, match="discards"):
         B.set_cpd(TabularCPD(B, [Node("A2")], table=[[0.5, 0.5], [0.5, 0.5]]))
+
+
+def test_noisy_or_wet_sidewalk():
+    # rain & sprinkler are CAUSES of wet (cause -> effect); observe wet, infer.
+    rain = Node("It rained", prior=0.3)
+    sprinkler = Node("Sprinkler ran", prior=0.1)
+    wet = Node("Wet ground").noisy_or(leak=0.05)
+    wet.add_input(rain, activation=0.9)
+    wet.add_input(sprinkler, activation=0.9)
+    slv = solver_for(wet)
+
+    assert np.isclose(slv.prob(rain, 1), 0.3)  # prior
+    p_wet = slv.prob(rain, 1, evidence={wet: 1})
+    p_wet_spr = slv.prob(rain, 1, evidence={wet: 1, sprinkler: 1})
+    assert np.isclose(p_wet, 0.74289, atol=1e-4)       # wet raises rain
+    assert np.isclose(p_wet_spr, 0.31930, atol=1e-4)   # sprinkler explains it away
+    assert p_wet_spr < p_wet
+
+
+def test_noisy_and_conjunction():
+    A, B = Node("A"), Node("B")
+    pure = Node("A and B").noisy_and(leak=0.0)
+    pure.add_input([A, B], activation=1.0)
+    slv = solver_for(pure)
+    assert np.isclose(slv.prob(pure, 1), 0.25)                      # P(A=1,B=1)
+    assert np.isclose(slv.prob(pure, 1, evidence={A: 1, B: 1}), 1.0)
+    assert np.isclose(slv.prob(pure, 1, evidence={A: 0, B: 1}), 0.0)  # any absent -> off
+
+    # noisy: each present condition succeeds w.p. 0.8 -> all-present fires at 0.64
+    C, D = Node("C"), Node("D")
+    soft = Node("C and D").noisy_and(leak=0.0)
+    soft.add_input([C, D], activation=0.8)
+    assert np.isclose(solver_for(soft).prob(soft, 1), 0.25 * 0.64)
+
+
+def test_diamond_double_counting_is_exact():
+    # A -> B, A -> C (B, C exact copies of A); D <- B, C with lr each.
+    # The additive CPD over the two correlated copies amplifies A's signal,
+    # but the EXACT solver computes the model faithfully (matches by hand).
+    L = 4.0
+    A = Node("A", prior=0.5)
+    B = Node("B")
+    B.set_cpd(TabularCPD(B, [A], table=[[1.0, 0.0], [0.0, 1.0]]))  # B == A
+    C = Node("C")
+    C.set_cpd(TabularCPD(C, [A], table=[[1.0, 0.0], [0.0, 1.0]]))  # C == A
+    D = Node("D")
+    D.add_input([B, C], lr=L)
+    diamond = solver_for(D).prob(D, 1)
+
+    A2 = Node("A2", prior=0.5)
+    D2 = Node("D2")
+    D2.add_input(A2, lr=L)
+    single = solver_for(D2).prob(D2, 1)
+
+    # hand: A=1 -> B=C=1 -> 2*log(L); A=0 -> 0.  0.5*sigmoid(0)+0.5*sigmoid(2 ln4)
+    assert np.isclose(diamond, 0.7205882, atol=1e-6)
+    assert np.isclose(single, 0.65)
+    assert diamond > single  # the diamond double-counts A (a modeling property)
