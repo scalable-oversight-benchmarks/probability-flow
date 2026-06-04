@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .._logmath import logit
+from .._logmath import log_sigmoid, logit
 from .base import CPD
 from .tabular import TabularCPD
 
@@ -24,27 +24,39 @@ class IndependentEvidenceCPD(CPD):
     def __init__(self, node: "Node"):
         self.node = node
         self._inputs: list["Node"] = []
-        self._lrs: list[float] = []
+        self._lrs: list[float | None] = []
 
     @property
     def inputs(self) -> tuple["Node", ...]:
         return tuple(self._inputs)
 
     @property
-    def lrs(self) -> tuple[float, ...]:
+    def lrs(self) -> tuple[float | None, ...]:
         return tuple(self._lrs)
 
-    def add_term(self, input_node: "Node", lr: float) -> None:
+    def add_term(self, input_node: "Node", lr=None) -> None:
+        if self.node.cardinality != 2:
+            raise ValueError(
+                "IndependentEvidenceCPD requires a binary node; "
+                f"{self.node!r} has cardinality {self.node.cardinality}"
+            )
         if input_node.cardinality != 2:
             raise ValueError("IndependentEvidenceCPD requires binary inputs")
-        if lr <= 0:
+        if lr is not None and lr <= 0:
             raise ValueError("lr must be > 0")
         self._inputs.append(input_node)
-        self._lrs.append(float(lr))
+        self._lrs.append(None if lr is None else float(lr))
 
     def as_tabular(self) -> TabularCPD:
         if self.node.cardinality != 2:
             raise ValueError("IndependentEvidenceCPD requires a binary node")
+        for inp, lr in zip(self._inputs, self._lrs):
+            if lr is None:
+                raise ValueError(
+                    f"input {inp!r} of {self.node!r} has no lr; pass "
+                    "add_input(..., lr=...) (use lr=1.0 for a deliberately neutral edge)"
+                )
+
         k = len(self._inputs)
         bias = logit(self.node.prior)
 
@@ -55,7 +67,7 @@ class IndependentEvidenceCPD(CPD):
             idx[axis] = 1
             score[tuple(idx)] += np.log(lr)
 
-        log_p1 = -np.logaddexp(0.0, -score)  # log sigmoid(score)
-        log_p0 = -np.logaddexp(0.0, score)   # log (1 - sigmoid(score))
+        log_p1 = log_sigmoid(score)    # log sigmoid(score)
+        log_p0 = log_sigmoid(-score)   # log (1 - sigmoid(score))
         log_table = np.stack([log_p0, log_p1], axis=-1)
         return TabularCPD(self.node, tuple(self._inputs), log_table=log_table)

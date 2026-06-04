@@ -1,6 +1,6 @@
 """Exact inference by brute-force joint enumeration.
 
-The ground-truth oracle: obviously correct, exponential in the number of nodes,
+The ground-truth solver: obviously correct, exponential in the number of nodes,
 for small graphs only. Specialized CPDs and (later) loopy BP are validated
 against this. Supports conditioning on `evidence` so tests can exercise
 colliders and explaining-away.
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from .node import Node
 
 
-class ExactOracle:
+class ExactSolver:
     def __init__(self, network: "BayesianNetwork"):
         self.network = network
 

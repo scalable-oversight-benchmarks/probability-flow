@@ -2,6 +2,7 @@
 the reference behind `as_tabular()`."""
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
@@ -21,6 +22,9 @@ class TabularCPD(CPD):
 
     Construct with either probabilities (`table=`) or log-probabilities
     (`log_table=`). Probabilities are the ergonomic hand-built form.
+
+    The table fully specifies `P(node | inputs)`, so `node.prior` is ignored
+    (unlike `IndependentEvidenceCPD`, where `prior` is the log-odds bias).
     """
 
     def __init__(
@@ -64,3 +68,44 @@ class TabularCPD(CPD):
 
     def as_tabular(self) -> "TabularCPD":
         return self
+
+    def __repr__(self) -> str:
+        """A readable rendering of the table: one row per input combination,
+        columns for each input's state then `P(node=j)`. (Reference-only object,
+        so a verbose repr is fine; rows are elided past 64.)"""
+        probs = np.exp(self._log_table)
+        cond = (" | " + ", ".join(repr(i.name) for i in self._inputs)
+                if self._inputs else "")
+        title = f"TabularCPD  P({self.node.name!r}{cond})"
+
+        headers = [i.name for i in self._inputs] + [
+            f"P(={j})" for j in range(self.node.cardinality)
+        ]
+        combos = list(itertools.product(
+            *[range(i.cardinality) for i in self._inputs]
+        )) or [()]
+        max_rows = 64
+        body = []
+        for combo in combos[:max_rows]:
+            dist = np.atleast_1d(probs[combo] if combo else probs)
+            body.append([str(c) for c in combo] + [f"{p:.4f}" for p in dist])
+
+        widths = [max(len(headers[c]), *(len(r[c]) for r in body))
+                  for c in range(len(headers))]
+        segs = ["─" * (w + 2) for w in widths]
+
+        def row(cells):
+            inner = "│".join(f" {s.rjust(widths[c])} " for c, s in enumerate(cells))
+            return f"│{inner}│"
+
+        lines = [
+            title,
+            "╭" + "┬".join(segs) + "╮",
+            row(headers),
+            "├" + "┼".join(segs) + "┤",
+            *(row(r) for r in body),
+            "╰" + "┴".join(segs) + "╯",
+        ]
+        if len(combos) > max_rows:
+            lines.append(f"... ({len(combos) - max_rows} more rows)")
+        return "\n".join(lines)

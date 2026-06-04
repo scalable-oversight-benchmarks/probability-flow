@@ -1,16 +1,17 @@
-"""M1 tests, seeded on the numbers from docs/homework_bn_fundamentals.md."""
+"""Tests for the core library, seeded on the numbers from
+docs/homework_bn_fundamentals.md."""
 import numpy as np
 import pytest
-from probability_flow.core import ExactOracle, Node, TabularCPD
+from probability_flow.core import ExactSolver, Node, TabularCPD
 
 
-def oracle_for(target: Node) -> ExactOracle:
-    return ExactOracle(target.compile())
+def solver_for(target: Node) -> ExactSolver:
+    return ExactSolver(target.compile())
 
 
 def test_premise_prior():
     x = Node("X", prior=0.7)
-    assert np.allclose(oracle_for(x).marginal(x), [0.3, 0.7])
+    assert np.allclose(solver_for(x).marginal(x), [0.3, 0.7])
 
 
 def test_chain_forward_and_backward():
@@ -18,7 +19,7 @@ def test_chain_forward_and_backward():
     A = Node("A", prior=0.5)
     B = Node("B")
     B.set_cpd(TabularCPD(B, [A], table=[[0.8, 0.2], [0.1, 0.9]]))
-    orc = oracle_for(B)
+    orc = solver_for(B)
     assert np.isclose(orc.prob(B, 1), 0.55)
     assert np.isclose(orc.prob(A, 1, evidence={B: 1}), 0.8181818, atol=1e-6)
 
@@ -31,7 +32,7 @@ def test_collider_explaining_away():
         [[0.1, 0.9], [0.1, 0.9]],   # A=1: always 0.9
     ]
     C.set_cpd(TabularCPD(C, [A, B], table=table))
-    orc = oracle_for(C)
+    orc = solver_for(C)
     assert np.isclose(orc.prob(A, 1, evidence={C: 1}), 0.6428571, atol=1e-6)
     # learning B explains C away -> A back to its prior
     assert np.isclose(orc.prob(A, 1, evidence={C: 1, B: 1}), 0.5, atol=1e-9)
@@ -41,14 +42,14 @@ def test_independent_evidence_target():
     # T <- A, B with LR 9 each, even priors.  (Part 3: P(T=1) = 0.821951)
     A, B, T = Node("A"), Node("B"), Node("T")
     T.add_input([A, B], lr=9.0)
-    assert np.isclose(oracle_for(T).prob(T, 1), 0.8219512, atol=1e-6)
+    assert np.isclose(solver_for(T).prob(T, 1), 0.8219512, atol=1e-6)
 
 
 def test_independent_evidence_neutral_lr():
     # lr = 1 contributes nothing; target stays at its prior.
     A, T = Node("A"), Node("T", prior=0.3)
     T.add_input(A, lr=1.0)
-    assert np.isclose(oracle_for(T).prob(T, 1), 0.3)
+    assert np.isclose(solver_for(T).prob(T, 1), 0.3)
 
 
 def test_shared_input_dag():

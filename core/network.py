@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class CompiledCPD:
-    inputs: tuple              # tuple[Node]
+    inputs: tuple["Node", ...]
     log_table: np.ndarray      # shape (*input_cards, node_card), last axis normalizes
 
 
