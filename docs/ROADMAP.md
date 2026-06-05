@@ -15,12 +15,35 @@ Settled decisions: [DECISIONS.md](DECISIONS.md).
   polytrees; close to the solver on small loopy graphs.
 - **M3 — Fast CPD messages.** O(k) `message_to_*` for `IndependentEvidence`
   (approx, validated vs `as_tabular`) and `NoisyOr` / `NoisyAnd` / `Deterministic`
-  (exact).
+  (exact). **Prerequisite (needs a spec):** the engine currently rebuilds every
+  factor as a `TabularCPD` from the compiled table, so it would never call the
+  structured O(k) messages even once they exist. `compile()` / `CompiledCPD`
+  must preserve a message-capable handle to the structured CPD (not just
+  `inputs` + `log_table`), and `LoopySolver` must hold that handle. Spec this
+  before writing the O(k) math; it is a bigger lift than adding methods.
+  Exact-vs-approx detail: gate and deterministic CPDs factorize over inputs, so
+  their messages are exact in O(k); `IndependentEvidence` is a sigmoid of a sum
+  of per-input weights, which does not factorize, so only an approximation is
+  O(k) (Gaussian / CLT moment-match, or a capped-bucket convolution with an
+  explicit error knob). Pick the method and an accuracy bar; error here matters
+  because it is the default CPD and compounds across layers.
 - **M4 — ASPIC layer.** Compile a typed argument graph into a core BN: log-odds
   support, noisy-OR strict, undercut. Reproduces the undercut-note numbers.
 - **M5 — Metrics.** d-sep grouping, difficulty (gap, Gini, deltas),
   manipulability, on the general BN.
 - **M6 — Generator.** Random argument-graph generator with difficulty controls.
+
+**Loopy BP robustness (future work).** Characterize when `LoopySolver` degrades
+or fails: build a zoo of model topologies (chains, trees, single short loops,
+long loops, grids, deterministic loops, dense / high-fan-in graphs) and measure
+accuracy vs `ExactSolver` and convergence behavior across them. Identify what
+drives error (loop length, determinism, evidence placement, fan-in), which
+mitigations help (damping schedules, message scheduling order), and define a
+policy for non-convergence (currently it returns the last beliefs with
+`last_converged=False`). Also define graceful handling of zero-probability
+evidence (it currently errors; confirm it should raise with a clear message
+rather than emit NaN). The topology zoo likely doubles as a general regression
+harness and may be an important factor in trusting the approximate solver.
 
 **Done (this strand):** `NoisyOrCPD` and `NoisyAndCPD` implemented as structured
 CPDs (see [noisy_and.md](noisy_and.md) for the noisy-AND definition) — `as_tabular()`
@@ -89,11 +112,10 @@ domain-specific is M4+.
   curve (Gaussian, via the Central Limit Theorem), or fold inputs in one at a
   time while keeping a capped number of buckets. Choose the method and how
   closely it must match the exact solver.
-- **Does the production solver ever condition on observations?** The exact solver
-  supports evidence (so tests can exercise colliders / explaining-away), but the
-  production loopy-BP solver may never need it if undercuts are modeled as
-  connectors (which require no observation). Confirm we can keep production
-  forward-only.
+- **Does the production solver ever condition on observations?** Resolved: YES.
+  Evidence is a first-class production feature for the current use case. Because
+  the goal is a general, flexible package, the forward-only (no-evidence) mode is
+  still developed and tested as a supported general path, not assumed away.
 - **Exact inference at scale (the ICI decomposition).** Optionally rewrite a
   k-input structured node as a chain of k tiny helper nodes, so the 2^k table
   never forms and even exact inference stays linear in k. Adopt later, or just
@@ -103,3 +125,13 @@ domain-specific is M4+.
   overconfidence; exact, but a modeling artifact). Explore a CPD that accounts
   for correlation between inputs — a correlation parameter, or inferred — so
   dependent evidence combines correctly. (Alex has prior work here.)
+- **Graded / soft AND combiner (future).** Our `NoisyAndCPD` is the strict native
+  conjunction: any absent condition forces the effect to 0. The graded
+  alternative is the De Morgan dual of noisy-OR (form B in `noisy_and.md`):
+  `P(Y=1) = (1 - leak) * product over absent j of (1 - c_j)`, so a missing
+  condition damps the effect instead of zeroing it (the all-absent floor acts as
+  a leak in the other direction). This is a separate, identifiable, one-parameter
+  combiner; add it if a soft conjunction is wanted. Note the fully general
+  two-parameter native AND (a per-link success `c_i` AND a substitute `s_i` for a
+  missing condition, i.e. leaking both ways at once) is non-identifiable (Diez
+  and Druzdzel), so it stays off the table.
