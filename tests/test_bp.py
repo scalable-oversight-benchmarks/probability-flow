@@ -2,7 +2,15 @@
 precision; loops are approximate and validated as such."""
 import numpy as np
 import pytest
-from probability_flow import ExactSolver, LoopySolver, Node, TabularCPD
+from probability_flow import (
+    ExactSolver,
+    IndependentEvidenceCPD,
+    LoopySolver,
+    Node,
+    TabularCPD,
+)
+from probability_flow.core._logmath import normalize
+from probability_flow.core.cpd.base import CPD
 
 # --- polytree builders (BP is exact on these) ------------------------------
 
@@ -134,3 +142,63 @@ def test_message_contract_direct():
     # factor -> A given B observed =1 == normalized likelihood P(B=1|A)
     msg = np.exp(cpd.message_to_input(A, {}, delta1))
     assert np.allclose(msg, [0.2 / 1.1, 0.9 / 1.1])
+
+
+# -- M3: structured O(k) messages match the dense reference -------------------
+
+def _rand_msg(rng):
+    return normalize(np.log(rng.random(2) + 1e-3))
+
+
+def _max_msg_error(cpd, ins, rng, rounds=40):
+    """Worst gap between a CPD's overridden messages and the dense base messages
+    (which marginalize as_tabular), over random incoming messages, both ways."""
+    worst = 0.0
+    for _ in range(rounds):
+        in_msgs = {i: _rand_msg(rng) for i in ins}
+        out_msg = _rand_msg(rng)
+        fast = np.exp(cpd.message_to_output(in_msgs))
+        dense = np.exp(CPD.message_to_output(cpd, in_msgs))
+        worst = max(worst, float(np.max(np.abs(fast - dense))))
+        for t in ins[:3]:
+            others = {i: in_msgs[i] for i in ins if i is not t}
+            f = np.exp(cpd.message_to_input(t, others, out_msg))
+            d = np.exp(CPD.message_to_input(cpd, t, others, out_msg))
+            worst = max(worst, float(np.max(np.abs(f - d))))
+    return worst
+
+
+@pytest.mark.parametrize("gate", ["noisy_or", "noisy_and"])
+@pytest.mark.parametrize("k", [1, 2, 3, 5])
+def test_gate_messages_are_exact(gate, k):
+    # the gate tables factorize over inputs, so O(k) messages are exact.
+    rng = np.random.default_rng(hash((gate, k)) % 2**32)
+    ins = [Node(f"i{j}") for j in range(k)]
+    node = Node("Y")
+    getattr(node, gate)(leak=float(rng.random() * 0.3))
+    for i in ins:
+        node.add_input(i, activation=float(rng.random() * 0.9 + 0.05))
+    assert _max_msg_error(node.cpd, ins, rng) < 1e-12
+
+
+def test_independent_evidence_bucketed_matches_dense():
+    # fan-in above the exact threshold exercises the bucketed approximation,
+    # including a dominant weight (where a Gaussian message would be worst).
+    k = IndependentEvidenceCPD.MSG_EXACT_MAX + 2
+    rng = np.random.default_rng(7)
+    for lrs in ([rng.uniform(0.3, 3.0) for _ in range(k)], [8.0] + [1.02] * (k - 1)):
+        ins = [Node(f"i{j}") for j in range(k)]
+        node = Node("T", prior=0.4)
+        for i, lr in zip(ins, lrs):
+            node.add_input(i, lr=lr)
+        assert _max_msg_error(node.cpd, ins, rng) < 1e-3
+
+
+def test_independent_evidence_small_fanin_is_exact():
+    # at or below the threshold the message is the exact dense one.
+    ins = [Node("a"), Node("b")]
+    node = Node("T", prior=0.3)
+    node.add_input(ins[0], lr=9.0)
+    node.add_input(ins[1], lr=0.25)
+    rng = np.random.default_rng(3)
+    assert _max_msg_error(node.cpd, ins, rng) < 1e-12

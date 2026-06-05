@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Iterable
 import numpy as np
 
 if TYPE_CHECKING:
+    from .cpd.base import CPD
     from .node import Node
 
 
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 class CompiledCPD:
     inputs: tuple["Node", ...]
     log_table: np.ndarray      # shape (*input_cards, node_card), last axis normalizes
+    cpd: "CPD"                 # source distribution; the loopy solver asks it for messages
 
 
 class BayesianNetwork:
@@ -71,13 +73,16 @@ class BayesianNetwork:
         for n in sorted(reachable, key=lambda x: x.id):  # deterministic order
             visit(n)
 
-        # 3. snapshot each CPD as a dense log-table (validation lives in TabularCPD).
+        # 3. snapshot each CPD as a dense log-table (the exact solver and tests use
+        #    it), and keep the source distribution (the loopy solver asks it for
+        #    O(k) messages; arbitrary tables fall back to the dense default).
         compiled: dict["Node", CompiledCPD] = {}
         for n in topo:
             tab = n.cpd.as_tabular()
             compiled[n] = CompiledCPD(
                 inputs=tuple(tab.inputs),
                 log_table=np.asarray(tab.log_table, dtype=float),
+                cpd=n.cpd,
             )
 
         return cls(tuple(topo), compiled)
