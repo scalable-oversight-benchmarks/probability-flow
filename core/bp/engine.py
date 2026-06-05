@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING, Mapping, Optional
 import numpy as np
 
 from .._logmath import normalize
-from ..cpd.tabular import TabularCPD
 from .message import uniform
 
 if TYPE_CHECKING:
+    from ..cpd.base import CPD
     from ..network import BayesianNetwork
     from ..node import Node
 
@@ -56,15 +56,16 @@ class LoopySolver:
         self._nodes = nodes
         self._cards = {n: n.cardinality for n in nodes}
 
-        # Rebuild each factor as a TabularCPD from the compiled table: this keeps
-        # the engine decoupled from the mutable Node graph and means the message
-        # methods read a stored table rather than recomputing as_tabular() each
-        # sweep. (In M3 the engine will instead hold the structured CPDs.)
-        self._factor: dict["Node", TabularCPD] = {}
+        # Hold each node's source distribution and ask it for messages through the
+        # contract. Structured distributions answer in O(k); an arbitrary
+        # TabularCPD falls back to the dense default (which reads its own stored
+        # table, no recompute). The compiled network already references these
+        # nodes, so this adds no coupling beyond what compile() established.
+        self._factor: dict["Node", "CPD"] = {}
         self._inputs: dict["Node", tuple["Node", ...]] = {}
         for n in nodes:
             c = network.compiled_cpd(n)
-            self._factor[n] = TabularCPD(n, c.inputs, log_table=c.log_table)
+            self._factor[n] = c.cpd
             self._inputs[n] = tuple(c.inputs)
 
         # The factors touching variable v: its own factor (n == v) plus every

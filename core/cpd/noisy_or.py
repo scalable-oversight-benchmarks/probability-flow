@@ -1,10 +1,11 @@
 """Noisy-OR gate: the effect fires if any present cause fires."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Mapping
 
 import numpy as np
 
+from .._logmath import normalize
 from .base import CPD
 from .tabular import TabularCPD
 
@@ -73,3 +74,36 @@ class NoisyOrCPD(CPD):
             log_p1 = np.log(p1)
         log_table = np.stack([log_p0, log_p1], axis=-1)
         return TabularCPD(self.node, tuple(self._inputs), log_table=log_table)
+
+    # -- exact O(k) messages (the noisy-OR table factorizes over inputs) ------
+
+    def message_to_output(self, input_msgs: Mapping["Node", np.ndarray]) -> np.ndarray:
+        # nu(node=0) = (1-leak) * prod_i [ p_i(0) + (1-a_i) p_i(1) ];  nu(node=1) = 1 - nu(0).
+        with np.errstate(divide="ignore"):
+            log_nu0 = np.log(1.0 - self.leak)
+            for inp, a in zip(self._inputs, self._activations):
+                p = np.exp(np.asarray(input_msgs[inp], dtype=float))
+                log_nu0 = log_nu0 + np.log(p[0] + (1.0 - a) * p[1])
+            log_nu1 = np.log(-np.expm1(log_nu0))      # log(1 - nu0), stable
+        return np.array([log_nu0, log_nu1])
+
+    def message_to_input(
+        self,
+        target_input: "Node",
+        other_msgs: Mapping["Node", np.ndarray],
+        output_msg: np.ndarray,
+    ) -> np.ndarray:
+        t = self._inputs.index(target_input)
+        out = np.exp(np.asarray(output_msg, dtype=float))      # [out(0), out(1)]
+        # product over the OTHER inputs of [ p_i(0) + (1-a_i) p_i(1) ]
+        p_excl = 1.0
+        for inp, a in zip(self._inputs, self._activations):
+            if inp is target_input:
+                continue
+            p = np.exp(np.asarray(other_msgs[inp], dtype=float))
+            p_excl = p_excl * (p[0] + (1.0 - a) * p[1])
+        base = (1.0 - self.leak) * p_excl
+        nu0 = out[1] + (out[0] - out[1]) * base
+        nu1 = out[1] + (out[0] - out[1]) * base * (1.0 - self._activations[t])
+        with np.errstate(divide="ignore"):
+            return normalize(np.log(np.array([nu0, nu1])))
