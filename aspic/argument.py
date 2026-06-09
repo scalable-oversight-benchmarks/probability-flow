@@ -1,0 +1,140 @@
+"""The ASPIC authoring layer: free constructors over the core BN.
+
+`Premise`, `Axiom`, and `Conclusion` are core `Node`s (so a compiled argument is
+queried by passing the object straight to a solver, exactly as in core). They are
+one underlying node type; the distinction is intention plus light validation. The
+argumentative structure is *declared* with fluent methods on the downstream node
+and only *lowered* to core CPDs by `compile()` (see `compile.py`). Keeping the
+declaration separate from the core CPD makes `compile()` a pure function of the
+graph, so it is repeatable.
+
+Every argumentative edge is a method on its downstream node: `support` / `rebut` /
+`strict` add an upstream argument to a conclusion, `undermine` attacks a premise,
+`undercut` attacks an inference. The whole graph is therefore reachable by walking
+inputs from the root target, the traversal `compile()` performs. See
+`docs/aspic.md`.
+"""
+from __future__ import annotations
+
+import warnings
+from typing import TYPE_CHECKING
+
+from ..core import Node
+
+if TYPE_CHECKING:
+    from ..core import BayesianNetwork
+
+
+class ArgumentWarning(UserWarning):
+    """Soft validation: a leaf conclusion, rebutting a premise, a non-disjoint
+    undercut. These do not stop compilation (they match core's permissiveness),
+    they flag a likely modelling slip."""
+
+
+class _Claim(Node):
+    """A proposition in the argument: a core `Node` plus declared, not-yet-lowered
+    argumentative edges. Not constructed directly; use `Premise` / `Axiom` /
+    `Conclusion`."""
+
+    role = "claim"
+
+    def __init__(self, name: str, prior: float = 0.5):
+        super().__init__(name, prior=prior)
+        self._edges: list[tuple["Node", float, str]] = []  # (src, lr, kind)
+        self._strict: list["Node"] = []                    # strict sources
+        self._undercuts: list[tuple["Node", "Node"]] = []  # (attacked source, undercutter)
+        self._no_undermine = False
+
+    # --- defeasible and strict support (methods on the downstream conclusion) --
+
+    def support(self, src: "Node", lr: float) -> "Node":
+        """Add a defeasible argument *for* this conclusion (`lr > 1`). Returns
+        `src`, so an inline source can be built further upstream, as with core
+        `add_input`."""
+        if not lr > 1:
+            raise ValueError(
+                f"support lr must be > 1 (got {lr}); use rebut for an argument against"
+            )
+        self._edges.append((src, float(lr), "support"))
+        return src
+
+    def rebut(self, src: "Node", lr: float) -> "Node":
+        """Add a defeasible argument *against* this conclusion (`0 < lr < 1`)."""
+        if not 0 < lr < 1:
+            raise ValueError(
+                f"rebut lr must be in (0, 1) (got {lr}); use support for an argument for"
+            )
+        if self.role == "premise":
+            warnings.warn(
+                f"rebutting {self.name!r}, a premise: a rebutted node is really a "
+                "conclusion. Either model it as one, or use undermine to attack a premise.",
+                ArgumentWarning,
+                stacklevel=2,
+            )
+        self._edges.append((src, float(lr), "rebut"))
+        return src
+
+    def strict(self, src: "Node") -> "Node":
+        """Add a strict argument: `src` true forces this conclusion (a rebut cannot
+        pull it down). Lowered by parent-divorcing."""
+        self._strict.append(src)
+        return src
+
+    # --- attacks (also methods on the downstream node) ------------------------
+
+    def undermine(self, by: "Node", lr: float) -> "Node":
+        """Attack this premise with `by` (`0 < lr < 1`). Mechanically a rebut into
+        the attacked node, named distinctly because it is the ASPIC-correct verb
+        for attacking a premise. An axiom cannot be undermined."""
+        if self._no_undermine:
+            raise ValueError(
+                f"cannot undermine {self.name!r}: an axiom has no defeasible premise to attack"
+            )
+        if not 0 < lr < 1:
+            raise ValueError(f"undermine lr must be in (0, 1) (got {lr})")
+        self._edges.append((by, float(lr), "undermine"))
+        return by
+
+    def undercut(self, source: "Node", by: "Node") -> "Node":
+        """Attack the `source -> self` inference with `by`: where `source`
+        supports (or strictly entails) this conclusion, `by` asserts the inference
+        does not apply. Full neutralization (`tau = 1`) is hard-coded. Returns the
+        undercutter `by`."""
+        self._undercuts.append((source, by))
+        return by
+
+    def compile(self) -> "BayesianNetwork":
+        """Lower this argument (as the target) to a core `BayesianNetwork`."""
+        from .compile import compile_argument
+
+        return compile_argument(self)
+
+
+class Premise(_Claim):
+    """An asserted proposition: a leaf with a credence and no incoming argument.
+    Underminable. `prior` is its credence."""
+
+    role = "premise"
+
+    def __init__(self, name: str, prior: float = 0.5):
+        super().__init__(name, prior=prior)
+
+
+class Axiom(Premise):
+    """A premise held with certainty (`prior = 1`) that cannot be undermined."""
+
+    role = "axiom"
+
+    def __init__(self, name: str):
+        super().__init__(name, prior=1.0)
+        self._no_undermine = True
+
+
+class Conclusion(_Claim):
+    """A proposition argued for: it carries a prior (default `0.5`) and accumulates
+    support, rebut, and strict arguments."""
+
+    role = "conclusion"
+
+    def __init__(self, name: str, prior: float = 0.5):
+        super().__init__(name, prior=prior)

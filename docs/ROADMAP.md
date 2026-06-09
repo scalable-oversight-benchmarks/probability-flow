@@ -27,8 +27,14 @@ Settled decisions: [DECISIONS.md](DECISIONS.md).
   O(k) (Gaussian / CLT moment-match, or a capped-bucket convolution with an
   explicit error knob). Pick the method and an accuracy bar; error here matters
   because it is the default CPD and compounds across layers.
-- **M4 — ASPIC layer.** Compile a typed argument graph into a core BN: log-odds
-  support, noisy-OR strict, undercut. Reproduces the undercut-note numbers.
+- **M4 — ASPIC layer. DONE.** `aspic/` compiles a typed argument graph into a
+  core BN: log-odds support / rebut / undermine, parent-divorcing noisy-OR strict,
+  and the undercut connector splice (`X = E AND NOT U`, tau 1). Free
+  `Premise` / `Axiom` / `Conclusion` constructors mirroring the core builder;
+  every argumentative edge is a method on its downstream node; compile from the
+  target. 28 tests in `tests/test_aspic.py` reproduce the undercut-note line
+  (0.9 - 0.4u, exact 0.70 at u=0.5) and the strict / strict-undercut numbers. See
+  [aspic.md](aspic.md) for the settled spec.
 - **M5 — Metrics.** d-sep grouping, difficulty (gap, Gini, deltas),
   manipulability, on the general BN.
 - **M6 — Generator.** Random argument-graph generator with difficulty controls.
