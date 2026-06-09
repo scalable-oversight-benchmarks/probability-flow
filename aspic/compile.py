@@ -1,0 +1,175 @@
+"""Lowering an ASPIC argument to a core `BayesianNetwork`. See `docs/aspic.md`.
+
+`compile_argument(target)` collects everything reachable from the target, runs
+validation (raising on sign / axiom errors, warning on soft slips), lowers each
+claim to core CPDs, then defers to the core compiler. The lowerings:
+
+- premise / conclusion with only defeasible edges -> `IndependentEvidenceCPD`
+  (a premise is just the zero-support case; an undermined premise gains an
+  `lr < 1` input).
+- a conclusion with strict edges -> parent-divorcing: a hidden `D` carries the
+  defeasible part (or just the prior), and the conclusion becomes a leak-0
+  `NoisyOr` over its strict inputs and `D`, each at activation 1.
+- an undercut on the `source -> C` edge -> a spliced `X = source AND NOT U`
+  (`tau = 1`) replacing `source` on that edge, with multiple undercutters first
+  combined by an upstream leak-0 `NoisyOr` into one `U`.
+"""
+from __future__ import annotations
+
+import warnings
+
+from ..core import BayesianNetwork, IndependentEvidenceCPD, Node, TabularCPD
+from .argument import ArgumentWarning, _Claim
+
+
+def compile_argument(target: "_Claim") -> "BayesianNetwork":
+    claims = _reachable(target)
+    _validate(claims)
+    for c in claims:
+        if isinstance(c, _Claim):
+            _lower(c)
+    return BayesianNetwork.from_nodes([target])
+
+
+# --- traversal -------------------------------------------------------------
+
+def _upstream(c: "Node") -> list["Node"]:
+    """The declared upstream sources of a claim: edge and strict sources plus any
+    undercutters. Plain (non-claim) nodes are treated as leaves."""
+    out: list["Node"] = []
+    out.extend(src for src, _lr, _kind in getattr(c, "_edges", []))
+    out.extend(getattr(c, "_strict", []))
+    out.extend(by for _source, by in getattr(c, "_undercuts", []))
+    return out
+
+
+def _reachable(target: "Node") -> list["Node"]:
+    """Every node reachable from the target through declared argument edges, in a
+    deterministic, dependency-respecting order (sources before the nodes using
+    them is not required here; the core compiler re-orders)."""
+    seen: dict[int, "Node"] = {}
+    order: list["Node"] = []
+    stack = [target]
+    while stack:
+        c = stack.pop()
+        if id(c) in seen:
+            continue
+        seen[id(c)] = c
+        order.append(c)
+        stack.extend(_upstream(c))
+    return order
+
+
+def _leaf_premises(c: "Node") -> set["Node"]:
+    """The leaf premises (no incoming argument) upstream of `c`, for the undercut
+    disjointness check."""
+    out: set["Node"] = set()
+    seen: set[int] = set()
+    stack = [c]
+    while stack:
+        n = stack.pop()
+        if id(n) in seen:
+            continue
+        seen.add(id(n))
+        ups = _upstream(n)
+        if not ups:
+            out.add(n)
+        else:
+            stack.extend(ups)
+    return out
+
+
+# --- validation ------------------------------------------------------------
+
+def _validate(claims: list["Node"]) -> None:
+    for c in claims:
+        if not isinstance(c, _Claim):
+            continue
+
+        if c.role == "conclusion" and not c._edges and not c._strict:
+            warnings.warn(
+                f"{c.name!r} is a conclusion with no incoming argument; a leaf "
+                "should be a Premise.",
+                ArgumentWarning,
+                stacklevel=2,
+            )
+
+        edge_sources = {id(src) for src, _lr, _kind in c._edges}
+        strict_sources = {id(s) for s in c._strict}
+        for source, by in c._undercuts:
+            if id(source) not in edge_sources and id(source) not in strict_sources:
+                raise ValueError(
+                    f"undercut on {c.name!r}: {source.name!r} is not a source of any "
+                    "edge into it; undercut attacks an existing inference"
+                )
+            shared = _leaf_premises(source) & _leaf_premises(by)
+            if shared:
+                names = ", ".join(sorted(p.name for p in shared))
+                warnings.warn(
+                    f"undercut on the {source.name!r} -> {c.name!r} edge shares "
+                    f"premise(s) {{{names}}} with its undercutter {by.name!r}; the "
+                    "splice is exact only for disjoint branches.",
+                    ArgumentWarning,
+                    stacklevel=2,
+                )
+
+
+# --- lowering --------------------------------------------------------------
+
+def _and_not_cpd(x: "Node", e: "Node", u: "Node") -> "TabularCPD":
+    """`X = 1` iff `E = 1` and `U = 0`; the `tau = 1` undercut splice."""
+    # table[e][u] = P(X | e, u); only (E=1, U=0) yields X=1.
+    table = [
+        [[1.0, 0.0], [1.0, 0.0]],   # E=0: X=0 regardless of U
+        [[0.0, 1.0], [1.0, 0.0]],   # E=1: U=0 -> X=1, U=1 -> X=0
+    ]
+    return TabularCPD(x, [e, u], table=table)
+
+
+def _splice_for(c: "_Claim") -> dict[int, "Node"]:
+    """Build the undercut splice node for each attacked source on `c`, keyed by the
+    source's id. Multiple undercutters on one edge are OR-combined into one `U`."""
+    grouped: dict[int, tuple["Node", list["Node"]]] = {}
+    for source, u in c._undercuts:
+        grouped.setdefault(id(source), (source, []))[1].append(u)
+
+    splice: dict[int, "Node"] = {}
+    for sid, (source, undercutters) in grouped.items():
+        if len(undercutters) == 1:
+            u_node = undercutters[0]
+        else:
+            u_node = Node(f"{c.name}/U[{source.name}]")
+            u_node.noisy_or(leak=0.0)
+            for u in undercutters:
+                u_node.add_input(u, activation=1.0)
+        x = Node(f"{source.name}->{c.name}/spliced")
+        x.set_cpd(_and_not_cpd(x, source, u_node))
+        splice[sid] = x
+    return splice
+
+
+def _lower(c: "_Claim") -> None:
+    """Set `c`'s core CPD (and any hidden helper nodes) from its declared edges.
+    Idempotent: the CPD is rebuilt from scratch, so re-compiling is safe."""
+    c._cpd = IndependentEvidenceCPD(c)  # reset for a clean, repeatable lowering
+
+    splice = _splice_for(c)
+
+    def resolve(src: "Node") -> "Node":
+        return splice.get(id(src), src)
+
+    defeasible = [(resolve(src), lr) for src, lr, _kind in c._edges]
+    strict = [resolve(src) for src in c._strict]
+
+    if strict:
+        # parent-divorcing: D holds the defeasible part (or just the prior).
+        d = Node(f"{c.name}/defeasible", prior=c.prior)
+        for src, lr in defeasible:
+            d.add_input(src, lr=lr)
+        c.noisy_or(leak=0.0)
+        for src in strict:
+            c.add_input(src, activation=1.0)
+        c.add_input(d, activation=1.0)
+    else:
+        for src, lr in defeasible:
+            c.add_input(src, lr=lr)

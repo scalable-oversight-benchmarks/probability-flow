@@ -5,6 +5,11 @@ All argumentation vocabulary lives here; `core/` stays free of it. You build an
 argument out of premises, conclusions, and attacks, call `compile()`, and get an
 ordinary `BayesianNetwork` to query with `ExactSolver` or `LoopySolver`.
 
+ASPIC is the first wrapper of several. Legal, medical, and AI-safety layers are
+planned on the same core, which is the deeper reason `core/` carries no domain
+vocabulary: language that lived there would have to serve every wrapper and so
+belongs in none of them. `aspic/` is one sibling among future wrappers.
+
 The compile semantics are settled (the conversations behind them are recorded in
 `docs/ROADMAP.md`, `docs/DECISIONS.md`, and the undercut writeups in
 `old_notebooks/undercut/`). What this spec fixes is the authoring API and the
@@ -58,58 +63,89 @@ resolves its credence; nothing is pre-computed. This is the posterior-mixing
 derived in `old_notebooks/undercut/undercut_connector.tex`. `tau = 1` (full
 neutralization) is hard-coded. Several undercutters on one edge are first
 combined by an upstream `NoisyOr` (activation 1) into a single `U`, so the splice
-stays one node. Undercutting a strict edge is rejected.
+stays one node. Undercutting a strict edge is allowed (decision 7): the splice
+goes into the strict input of the conclusion's NoisyOr gate, and a certain
+undercutter drops the conclusion back to its defeasible backbone.
 
 ## Authoring API (proposed)
 
-A dedicated builder in `aspic/` that emits core nodes. Handles returned by the
-builder carry their compiled `Node`, so you query results through them.
+Free constructors in `aspic/`, used exactly like the core `Node` builder: nodes
+may be built inline, the edge methods return the upstream source so you keep
+building further up the graph, and you compile from the target. No factory and no
+`Argument` container; this mirrors `Node(...).add_input(...)` and
+`target.compile()` in core.
 
 ```python
 from probability_flow import LoopySolver
-from probability_flow.aspic import Argument
+from probability_flow.aspic import Premise, Axiom, Conclusion
 
-arg = Argument()
+# conclusion with defeasible support and rebut; sources built inline, as in core
+guilty  = Conclusion("Guilty", prior=0.5)                    # default prior 0.5
+witness = guilty.support(Premise("Witness ID", 0.8), lr=9)   # returns the source
+guilty.rebut(Premise("Alibi", 0.6), lr=0.3)                  # argument against
 
-# premises
-witness = arg.premise("Witness ID", credence=0.8)     # ordinary, underminable
-statute = arg.axiom("Statute applies")                # axiomatic, credence 1
-
-# conclusion with defeasible support and rebut
-guilty = arg.conclusion("Guilty", prior=0.5)
-e_witness = guilty.support(witness, lr=9)             # argument for (lr > 1)
-e_alibi   = guilty.rebut(arg.premise("Alibi", 0.6), lr=0.3)  # argument against
+# axiom: credence 1, cannot be undermined
+statute = Axiom("Statute applies")
 
 # strict edge: if guilty then necessarily liable
-liable = arg.conclusion("Liable")
+liable = Conclusion("Liable")
 liable.strict(guilty)
 
-# undermine a premise with its own sub-argument
-lied = arg.conclusion("Witness lied", prior=0.2)
-lied.support(arg.premise("Recanted later", 0.7), lr=4)
-arg.undermine(witness, by=lied, lr=0.2)
+# undermine the witness premise with its own sub-argument
+lied = Conclusion("Witness lied", prior=0.2)
+lied.support(Premise("Recanted later", 0.7), lr=4)
+witness.undermine(by=lied, lr=0.2)               # premise attack, the sanctioned verb
 
-# undercut the witness -> guilty inference
-directed = arg.conclusion("Lineup was directed", prior=0.3)
-directed.support(arg.premise("Officer ran lineup", 0.9), lr=6)
-arg.undercut(e_witness, by=directed)
+# undercut the witness -> guilty inference, addressed by its endpoints
+directed = Conclusion("Lineup was directed", prior=0.3)
+directed.support(Premise("Officer ran lineup", 0.9), lr=6)
+guilty.undercut(witness, by=directed)            # the (witness -> guilty) edge
 
-bn = arg.compile()                                    # -> core BayesianNetwork
-LoopySolver(bn).prob(guilty.node)
+bn = guilty.compile()                            # compile from the target, as in core
+LoopySolver(bn).prob(guilty, 1)                  # query the object directly, no .node
 ```
 
-Key shapes:
+Key shapes (all mirroring the core builder):
 
-- `arg.premise(name, credence)` and `arg.axiom(name)` create premise handles.
-- `arg.conclusion(name, prior=0.5)` creates a conclusion handle.
-- `conclusion.support(src, lr)` / `conclusion.rebut(src, lr)` add a defeasible
-  edge and return an **edge handle**; `src` may be a premise or another
-  conclusion (chaining). `conclusion.strict(src)` adds a strict edge.
-- `arg.undermine(premise, by=conclusion, lr=...)` attacks a premise.
-- `arg.undercut(edge, by=conclusion)` attacks an inference, taking the edge
-  handle returned by `support`/`rebut`.
-- `arg.compile()` returns a `BayesianNetwork`; handles expose `.node`.
+- `Premise(name, prior)`, `Axiom(name)`, `Conclusion(name, prior=0.5)` are free
+  constructors from `probability_flow.aspic`. The prior may be positional after
+  the name or keyword. They build one underlying node type; the difference is
+  intention, default prior, and (for axiom) a no-undermine flag.
+- `conclusion.support(src, lr)` / `conclusion.rebut(src, lr)` add a defeasible edge
+  and **return `src`** (like core `add_input`), so an inline source can be built
+  further upstream. `src` may be a premise or another conclusion (chaining).
+- `conclusion.strict(src)` adds a strict edge and returns `src`.
+- `attacked.undermine(by=conclusion, lr=...)` attacks a premise. Mechanically a
+  rebut (an `lr < 1` input into the attacked node), separated only for ASPIC
+  reading and the warning below.
+- `target.undercut(source, by=conclusion)` attacks the `source -> target`
+  inference, addressed by its endpoints (no edge handle, since at most one edge
+  joins a pair).
+- `conclusion.compile()` returns a `BayesianNetwork`; query the conclusion object
+  directly with a solver, as in core. The object stays bound to its public node
+  even when a strict edge divorces it.
 
+Every argumentative edge is a method on its downstream node (support / rebut /
+strict add an upstream input to the conclusion; undermine adds the underminer to
+the attacked node; undercut attaches the undercutter at the downstream end of the
+attacked edge). So the whole graph is reachable by walking inputs from the root
+target, the same traversal `compile()` already performs, with no free functions
+and no dangling edge objects.
+
+### Premise vs conclusion: intention plus warnings
+
+There is one underlying node type; premise and conclusion are roles, the same way
+support and rebut are one signed edge. The constructors record intent and drive
+light validation rather than hard typing:
+
+- A `Conclusion` with no inputs warns (a leaf should be a `Premise`).
+- Attacking a `Premise` with `rebut` warns: a rebutted node is really a
+  conclusion, so either it is one or you meant `undermine`. `undermine` is the
+  sanctioned verb for attacking a leaf premise and lowers identically. These are
+  the overlapping ASPIC concepts (undermining attacks premises, rebutting attacks
+  conclusions, mechanically the same `lr < 1` edge here).
+
+Warnings, not errors: the graph still compiles, matching core's permissiveness.
 The argument graph stays mutable until `compile()`, mirroring the core builder.
 
 ## The compiler
@@ -130,61 +166,112 @@ The argument graph stays mutable until `compile()`, mirroring the core builder.
 
 Validation at compile: the graph is a DAG (the core compiler already checks);
 support `lr > 1`, rebut `lr < 1`; undermine targets an ordinary premise, not an
-axiom; undercut targets a defeasible edge, not a strict one; binary nodes only.
+axiom; undercut targets any edge, strict or defeasible (decision 7); binary nodes
+only.
 
-## Open questions
+## Decisions (resolved 2026-06-09)
 
-1. **API surface.** A dedicated `aspic/` builder (above) versus extending the
-   `Node` builder with ASPIC-typed methods. *Recommend the dedicated builder*: it
-   keeps domain vocabulary out of `core/`, which is principle 5, and lets the
-   argument API validate things (lr signs, axiom undermining) that the core
-   should not know about.
+Recorded from Alex's pass over the open questions. Numbering follows the original
+list.
 
-2. **Support and rebut as separate methods.** One signed method
-   (`edge(src, lr)`, `lr < 1` means attack) versus distinct `support` / `rebut`.
-   *Recommend distinct*, lowering to the same edge, with `support` asserting
-   `lr > 1` and `rebut` asserting `lr < 1`. It reads as argumentation and catches
-   sign mistakes; the cost is two thin methods.
+1. **API surface: dedicated `aspic/` builder, confirmed.** Core stays a pure BN
+   layer with no argumentation vocabulary. This is firmer than principle 5 alone:
+   ASPIC is only the first wrapper. Legal, medical, and AI-safety wrappers are
+   planned on the same core, so any domain language in `core/` would have to serve
+   all of them and therefore belongs in none. `aspic/` is the first of several
+   sibling wrappers.
 
-3. **Naming an edge for undercut.** Edge handles returned by `support`/`rebut`
-   versus naming endpoints (`undercut(from_=witness, to=guilty, by=...)`).
-   *Recommend edge handles*: unambiguous when a source feeds several
-   conclusions, and it makes "an undercut attacks one inference" literal.
+2. **Support and rebut stay distinct.** Two thin methods over the same signed-`lr`
+   edge. The redundancy is harmless and reads more clearly than one signed method;
+   it also lets each method assert its sign.
 
-4. **Axiom versus ordinary premise.** Distinct constructors (`axiom` vs
-   `premise(credence=...)`) versus a single `premise` with `credence=1.0` meaning
-   axiomatic. *Recommend distinct constructors*: axioms are not undermine-able,
-   so the distinction is semantic, not just a credence value, and the compiler
-   should be able to reject undermining one.
+3. **Authoring mirrors the core builder (corrected).** An earlier draft said
+   "create claims first"; that was wrong about core. Core already allows inline
+   node construction and fluent upstream building: `motive = guilty.add_input(
+   Node("Motive"), lr=4)` returns the *input* node so you keep going upstream, and
+   you compile from the target (`guilty.compile()`), querying the original
+   objects. The ASPIC layer follows this exactly: free `Premise`/`Axiom`/
+   `Conclusion` constructors, `support`/`rebut` that return the source for
+   chaining, undercut addressed by its endpoints (`guilty.undercut(witness,
+   by=...)`, no edge handle, since at most one edge joins a pair), and
+   `conclusion.compile()`. The "messy tuple" worry disappears: the edge methods
+   return the source node, not a (node, edge) pair, and there is no separate edge
+   object to thread. Alex's call: every argumentative edge is a method on its
+   downstream node (`target.undercut(source, by=...)`, `attacked.undermine(
+   by=...)`), never a free function, so the entire graph stays reachable by
+   walking inputs from the root target, the traversal `compile()` already does.
 
-5. **Conclusion prior.** What is `P(conclusion)` before any support fires.
-   *Recommend a settable `prior`, default `0.5`*. A lower default (a claim is
-   disbelieved until argued for) is defensible; flagging it because it changes
-   every conclusion's baseline. Open for your call.
+   Ontology, operationalized as intention plus warnings (Alex's refinement):
+   premise versus conclusion is a role, not a type, the same way support and rebut
+   are one signed edge. One underlying node type; the constructors set defaults
+   and intent and drive light validation. A `Conclusion` with no inputs warns (a
+   leaf should be a `Premise`). Rebutting a `Premise` warns that a rebutted node
+   is really a conclusion, unless cast as `undermine`, the sanctioned verb for
+   attacking a leaf premise, which lowers identically (the overlapping ASPIC
+   notions: undermine attacks premises, rebut attacks conclusions, the same
+   `lr < 1` edge here). Warnings, not errors, matching core's permissiveness.
+   Axiom remains the one genuine flag (prior 1 plus no-undermine). At the core
+   level the distinction nearly vanishes anyway: a premise is the degenerate
+   conclusion with no inputs (an `IndependentEvidence` node with a prior and zero
+   inputs equals a bare `Node(prior=c)`).
 
-6. **Disjointness of undercut branches.** The splice is exact only if the
-   undercutter shares no premises with the edge it attacks. *Recommend assume,
-   and warn*: detect a shared premise at compile and emit a warning naming it,
-   rather than silently losing exactness or hard-failing. (Recorded as a drift
-   source already.)
+4. **Axiom distinct from ordinary premise, confirmed.** Even under the unified
+   view above, an axiom carries a real flag (it cannot be undermined), so it earns
+   its own constructor and a compiler check that rejects undermining it.
 
-7. **Undercutting a strict edge.** Reject versus allow-but-unused. *Recommend
-   reject* with a clear error: a strict inference that an undercut can defeat is
-   not strict. Easy to relax later if a use appears.
+5. **Conclusion prior default `0.5`, canonical.** Anything else needs a stated
+   reason. Settable per conclusion; revisit the default later only with cause.
 
-8. **Visibility of the splice and hidden nodes.** The divorced `D`, the combined
-   `U`, and the splice `X` are compiler-internal. *Recommend hiding them*: they
-   do not appear in the argument API, only in the compiled `BayesianNetwork`
-   (with derived names like `"Guilty/defeasible"` for inspection). The user names
-   only premises, conclusions, and attacks.
+6. **Undercut branches assumed disjoint; check and warn, do not error.** Matches
+   Chatrik's current plan. Detect a shared premise between an undercutter and the
+   edge it attacks, emit a warning naming it, and proceed. We may relax and
+   experiment with overlap later.
 
-9. **Querying.** Handles carry `.node`, so you query the compiled BN through
-   them. *Recommend also a convenience* `arg.belief(handle, solver=...)` once the
-   shape settles, but start with `.node` and an explicit solver.
+7. **Undercutting a strict edge is now allowed (reverses the earlier reject).**
+   Per Chatrik, strict reasoning is routinely undercut by showing the rule does
+   not apply here. Lowering: the undercut splices `X = AND-NOT(E, U)` into the
+   strict input of the conclusion's NoisyOr gate, exactly as for a defeasible
+   edge. With `tau = 1`, a certain undercutter (`u = 1`) zeroes the strict
+   contribution and the conclusion falls back to its defeasible backbone `D`,
+   which is the intended "rule inapplicable" behaviour.
 
-10. **Package and class names.** `aspic`, with `Argument` as the builder.
-    *Recommend `Argument`* (the object you build and compile) over
-    `ArgumentGraph`; open to preference.
+   Numerics (the "credence is basically `1 - u`" claim, checked). With the
+   attacked premise certain (`P(E) = 1`) and the branches disjoint,
+   `P(X = 1) = 1 - u`. Through the NoisyOr over `X` and the divorced `D`,
+   `P(C = 1) = 1 - (1 - P(X))(1 - P(D)) = 1 - u (1 - P(D))`. So the clean `1 - u`
+   holds only when the conclusion has no other backbone, `P(D) = 0`. With the
+   default conclusion prior `0.5` (decision 5), `P(D) = 0.5` and the result is
+   `1 - 0.5u`, not `1 - u`. This is a real interaction between decisions 5 and 7:
+   a strict edge whose only support is the strict rule, and that should read as
+   `1 - u` when undercut, needs that conclusion's prior set to 0. Add validation
+   cases at both priors.
+
+   Implementation: drop the "undercut targets a defeasible edge" rejection, and
+   teach the undercut pass to rewire strict inputs as well as defeasible ones.
+
+8. **Hidden nodes stay hidden; two views.** The compiled object stores the full
+   BN (the divorced `D`, the combined `U`, the splice `X`). The abstracted ASPIC
+   evidence structure exposes only that an edge is undercut, not the splice
+   machinery. The full BN is for inference and inspection (derived names like
+   `"Guilty/defeasible"`); the abstracted view is the argument-level API.
+
+9. **Querying mirrors core: no container, no `.node`.** Since the layer uses free
+   constructors and compiles from the target (decision 3), there is no `Argument`
+   container and no handle/node split. You query the conclusion object directly,
+   `solver.prob(guilty, 1)`, exactly as core queries the original `Node`.
+   `compile()` keeps each conclusion object bound to its public node, so a
+   conclusion that divorces under a strict edge still answers as the full
+   conclusion `C`, never the hidden `D`.
+
+10. **Names: `aspic` package; public constructors `Premise`, `Axiom`,
+    `Conclusion`.** No `Argument` class: the container is dropped with the factory
+    (decision 3), and compilation is `conclusion.compile()`, as in core.
+
+## Still open
+
+Nothing. Premise and conclusion priors both use `prior` (positional after the name
+or keyword), matching core and the single underlying node type. The spec is
+settled; next step is the `aspic/` module.
 
 ## Validation
 
@@ -195,15 +282,21 @@ axiom; undercut targets a defeasible edge, not a strict one; binary nodes only.
   `0.70`-at-`u=0.5` line), strict behavior (a strict input forces the conclusion,
   a rebut cannot defeat it), and a full worked argument end to end against
   `ExactSolver`.
+- Strict-edge undercut (decision 7): with `P(E) = 1` and disjoint branches,
+  `P(C) = 1 - u (1 - P(D))`, i.e. `1 - u` at conclusion prior 0 and `1 - 0.5u` at
+  the default prior 0.5. Test both.
 - Multiple undercutters on one edge reduce (via the upstream `NoisyOr`) to the
   single-undercut result when only one is active.
 
-## Module layout
+## Module layout (implemented)
 
 ```
 aspic/
-  __init__.py        # re-exports Argument
-  argument.py        # Argument builder; premise / conclusion / attack handles
-  compile.py         # lowering passes to core Nodes + CPDs
-  tests/             # (or under the top-level tests/)
+  __init__.py        # re-exports Premise, Axiom, Conclusion, ArgumentWarning
+  argument.py        # the claim classes (core Node subclasses) + fluent edge methods
+  compile.py         # compile_argument: reachability, validation, lowering passes
+tests/test_aspic.py  # under the top-level tests/
 ```
+
+Built and green (60 tests total, 28 in `test_aspic.py`). `compile()` is a method
+on the target claim; there is no `Argument` container.
