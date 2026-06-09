@@ -2,6 +2,7 @@
 precision; loops are approximate and validated as such."""
 import numpy as np
 import pytest
+
 from probability_flow import (
     ExactSolver,
     IndependentEvidenceCPD,

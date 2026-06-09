@@ -5,6 +5,7 @@ Numbers are seeded on docs/aspic.md and old_notebooks/undercut/undercut_connecto
 """
 import numpy as np
 import pytest
+
 from probability_flow.aspic import ArgumentWarning, Axiom, Conclusion, Premise
 from probability_flow.core import ExactSolver, NoisyOrCPD, TabularCPD
 

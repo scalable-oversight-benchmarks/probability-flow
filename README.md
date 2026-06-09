@@ -5,15 +5,16 @@ external inference dependency. The goal is full control over and understanding o
 the inference stack rather than a black box: every distribution and every solver
 is plain, readable code that can be checked against a brute-force reference.
 
-It is meant to become the substrate for an argumentation layer (ASPIC) that
-compiles argument graphs into networks. That layer is not built yet; what exists
-today is a complete, standalone Bayesian-network core.
+It is the substrate for an argumentation layer (ASPIC) that compiles argument
+graphs into networks; that layer now exists in `probability_flow/aspic/`, on top
+of a complete, standalone Bayesian-network core.
 
 ## Requirements and running
 
 Python 3.11 or newer and NumPy. There is no install step; the package is used in
-place. Put the repository's parent directory on `PYTHONPATH`, or work from there,
-so that `import probability_flow` resolves. To run the tests, from this directory:
+place. The importable package is the inner `probability_flow/` directory, so
+working from the repository root (which pytest puts on the path) makes
+`import probability_flow` resolve. To run the tests, from this directory:
 
 ```
 pytest
@@ -113,7 +114,7 @@ defaults build the table, which is fine for the graph sizes used so far.
 ## Layout
 
 ```
-probability_flow/
+probability_flow/     the importable package
   core/
     node.py          authoring layer (Node, add_input, compile)
     network.py       the compiled, immutable network
@@ -121,17 +122,18 @@ probability_flow/
     cpd/             the distributions (base contract + the four CPDs)
     bp/              loopy belief propagation (LoopySolver)
     _logmath.py      log-space numerics
-  docs/              design notes (SPEC, DECISIONS, ROADMAP, and more)
-  tests/             checked against the exact solver
-  *.ipynb            walkthrough notebooks
+  aspic/             the ASPIC argument-compilation layer
+docs/                design notes (SPEC, DECISIONS, ROADMAP, and more)
+tests/               checked against the exact solver
+*.ipynb              walkthrough notebooks
 ```
 
 ## Status and next steps
 
-Working today: the build/compile flow, all four distributions, both solvers, and
-evidence. Planned (see `docs/ROADMAP.md`): linear-time messages for the structured
-distributions, the ASPIC argument-compilation layer, network metrics, and a
-random-graph generator.
+Working today: the build/compile flow, all four distributions, both solvers,
+evidence, and the ASPIC argument-compilation layer. Planned (see
+`docs/ROADMAP.md`): linear-time messages for the structured distributions, network
+metrics, and a random-graph generator.
 
 ## Learning more
 

@@ -1,7 +1,8 @@
-# probability_flow is used in-place (no install needed): pytest puts the parent
-# directory on the path so `import probability_flow.core` resolves. The [project]
-# table below declares dependencies for tooling/reproducibility; there is no
-# build-system because the package is not pip-installed yet.
+# The package lives in the inner `probability_flow/` directory, so the repo can
+# keep its (hyphenated) name and `import probability_flow` resolves from the repo
+# root regardless of the clone directory's name. pytest puts the repo root on the
+# path (pythonpath = ["."]). The [project] table declares dependencies for
+# tooling/reproducibility; a build-system can be added when packaging for PyPI.
 
 [project]
 name = "probability_flow"
@@ -14,7 +15,7 @@ dependencies = ["numpy"]
 dev = ["pytest", "ruff"]
 
 [tool.pytest.ini_options]
-pythonpath = [".."]
+pythonpath = ["."]
 testpaths = ["tests"]
 
 [tool.ruff]
@@ -24,3 +25,6 @@ extend-exclude = ["*.ipynb"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["probability_flow"]

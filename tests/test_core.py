@@ -2,6 +2,7 @@
 docs/homework_bn_fundamentals.md."""
 import numpy as np
 import pytest
+
 from probability_flow.core import ExactSolver, Node, TabularCPD
 
 
