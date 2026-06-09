@@ -125,7 +125,7 @@ probability_flow/     the importable package
   aspic/             the ASPIC argument-compilation layer
 docs/                design notes (SPEC, DECISIONS, ROADMAP, and more)
 tests/               checked against the exact solver
-*.ipynb              walkthrough notebooks
+demos/               walkthrough notebooks
 ```
 
 ## Status and next steps
