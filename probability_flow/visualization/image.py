@@ -62,9 +62,11 @@ def _layers(nodes: Sequence, edges: Sequence[dict]) -> dict:
     return layer
 
 
-def _positions(nodes: Sequence, edges: Sequence[dict]) -> dict:
-    """Tidy-tree layout: y from the layer, x = mean of a node's inputs (leaves are
-    spread left to right by a DFS from the root)."""
+def _positions(nodes: Sequence, edges: Sequence[dict],
+               orientation: str = "vertical") -> dict:
+    """Tidy-tree layout. By default the layer is the y axis (root at the bottom)
+    and the tidy coordinate is x; with `orientation="horizontal"` the layer is the
+    x axis with the root (sink) on the right and the tidy spread runs up the y."""
     inputs: dict = defaultdict(list)
     succ: dict = defaultdict(list)
     for e in edges:
@@ -93,6 +95,8 @@ def _positions(nodes: Sequence, edges: Sequence[dict]) -> dict:
         if n not in x:
             x[n] = counter[0] * X_SPACING
             counter[0] += 1
+    if orientation == "horizontal":       # root (layer 0) on the right, leaves left
+        return {n: (-layer[n] * Y_SPACING, x[n]) for n in nodes}
     return {n: (x[n], layer[n] * Y_SPACING) for n in nodes}
 
 
@@ -166,17 +170,20 @@ def draw_layered(
     legend: Optional[Sequence] = None,
     emphasize: Optional[set] = None,
     positions: Optional[Mapping] = None,
+    orientation: str = "vertical",
 ):
-    """Draw a layered DAG, root at the bottom. `edges` are dicts with keys u, v and
-    optional label / color / style / width / label_pos, or `attacks=(a, b)` to land
-    the arrow on the midpoint of the a->b edge. `positions` overrides the layout for
-    any node it names. `legend` is a sequence of `(label, style)` where style is
+    """Draw a layered DAG. By default the root sits at the bottom and the graph
+    grows up; pass `orientation="horizontal"` to lay it out left to right with the
+    root (sink) on the right. `edges` are dicts with keys u, v and optional
+    label / color / style / width / label_pos, or `attacks=(a, b)` to land the
+    arrow on the midpoint of the a->b edge. `positions` overrides the layout for any
+    node it names. `legend` is a sequence of `(label, style)` where style is
     `{marker, fill}` (a node swatch) or `{color, linestyle}` (an edge swatch).
     Returns the matplotlib Axes."""
     import matplotlib.pyplot as plt
     from matplotlib.patches import Circle, FancyBboxPatch
 
-    pos = _positions(nodes, edges)
+    pos = _positions(nodes, edges, orientation)
     for n, p in (positions or {}).items():
         if n in pos:
             pos[n] = (float(p[0]), float(p[1]))
@@ -334,9 +341,11 @@ def _legend_entries(cpds) -> list:
 
 def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
            positions: Optional[Mapping] = None, colorbar: bool = False,
-           legend: bool = False, ax=None,
+           legend: bool = False, ax=None, orientation: str = "vertical",
            title: Optional[str] = None, path: Optional[str] = None):
-    """Draw a compiled `BayesianNetwork`, root at the bottom.
+    """Draw a compiled `BayesianNetwork`. By default the root sits at the bottom;
+    pass `orientation="horizontal"` to lay it out left to right with the root on
+    the right.
 
     A node with no parents shows its `prior`; a node with parents (or any node
     under evidence) shows its posterior `P`. Observed nodes get a bold amber
@@ -375,4 +384,5 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
         colorbar=lr_colorbar_spec(all_lrs) if colorbar else None,
         legend=_legend_entries(cpd_of.values()) if legend else None,
         emphasize=set(evidence or {}), positions=positions,
+        orientation=orientation,
     )

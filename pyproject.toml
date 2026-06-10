@@ -9,7 +9,7 @@ name = "probability_flow"
 version = "0.0.1"
 description = "A from-scratch, modular discrete Bayesian-network library."
 requires-python = ">=3.11"
-dependencies = ["numpy"]
+dependencies = ["numpy", "matplotlib"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]

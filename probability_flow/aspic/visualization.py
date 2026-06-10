@@ -34,6 +34,7 @@ def render_argument(
     colorbar: bool = False,
     legend: bool = False,
     ax=None,
+    orientation: str = "vertical",
     title: Optional[str] = None,
     path: Optional[str] = None,
 ):
@@ -97,7 +98,7 @@ def render_argument(
         marker_of=lambda c: "s" if isinstance(c, Premise) else "o",
         color_of=color_of, label_of=label_of, font=_ARG_FONT,
         ax=ax, title=title, path=path, emphasize=set(evidence or {}),
-        positions=positions,
+        positions=positions, orientation=orientation,
         colorbar=lr_colorbar_spec(all_lrs) if colorbar else None,
         legend=_argument_legend(claims) if legend else None,
     )
