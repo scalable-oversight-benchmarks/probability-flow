@@ -13,20 +13,23 @@ Settled decisions: [DECISIONS.md](DECISIONS.md).
   CPD *messages* are deferred — M1 runs everything through the solver.
 - **M2 — Loopy BP.** Message-passing engine via the CPD contract. Exact on
   polytrees; close to the solver on small loopy graphs.
-- **M3 — Fast CPD messages.** O(k) `message_to_*` for `IndependentEvidence`
-  (approx, validated vs `as_tabular`) and `NoisyOr` / `NoisyAnd` / `Deterministic`
-  (exact). **Prerequisite (needs a spec):** the engine currently rebuilds every
-  factor as a `TabularCPD` from the compiled table, so it would never call the
-  structured O(k) messages even once they exist. `compile()` / `CompiledCPD`
-  must preserve a message-capable handle to the structured CPD (not just
-  `inputs` + `log_table`), and `LoopySolver` must hold that handle. Spec this
-  before writing the O(k) math; it is a bigger lift than adding methods.
-  Exact-vs-approx detail: gate and deterministic CPDs factorize over inputs, so
-  their messages are exact in O(k); `IndependentEvidence` is a sigmoid of a sum
-  of per-input weights, which does not factorize, so only an approximation is
-  O(k) (Gaussian / CLT moment-match, or a capped-bucket convolution with an
-  explicit error knob). Pick the method and an accuracy bar; error here matters
-  because it is the default CPD and compounds across layers.
+- **M3 — Fast CPD messages. DONE.** O(k) `message_to_*` overrides, wired through
+  the engine and validated against the dense `as_tabular` reference and the exact
+  solver. The prerequisite refactor landed: `compile()` / `CompiledCPD` preserve a
+  message-capable handle (`CompiledCPD.cpd`) and `LoopySolver` holds it directly
+  ([engine.py](../probability_flow/core/bp/engine.py)), so structured CPDs answer
+  in O(k) and an arbitrary `TabularCPD` falls back to the dense default. Gate
+  messages (`NoisyOr` / `NoisyAnd`) are exact (factorize over inputs); the default
+  `IndependentEvidence` is a sigmoid of a sum that does not factorize, so its
+  message is **exact below a fan-in threshold (`MSG_EXACT_MAX = 12`) and a
+  capped-bucket convolution above it (`MSG_BUCKETS = 256`)**. Accuracy bar: a node
+  marginal within `1e-3` of the exact solver (validated, including the
+  dominant-weight worst case), and the error does **not** compound with depth
+  (~1.6e-3 across two stacked layers even at 4 buckets). See
+  [fast_messages.md](fast_messages.md) and `tests/test_bp.py`. `DeterministicCPD`
+  is **deferred, not built**: it was listed here for strict rules / axioms, but the
+  ASPIC layer routes around it (strict → parent-divorcing noisy-OR, axiom → prior
+  1.0), so nothing consumes it yet. Build it only when a use appears.
 - **M4 — ASPIC layer. DONE.** `aspic/` compiles a typed argument graph into a
   core BN: log-odds support / rebut / undermine, parent-divorcing noisy-OR strict,
   and the undercut connector splice (`X = E AND NOT U`, tau 1). Free
@@ -79,6 +82,13 @@ domain-specific is M4+.
 - **`as_tabular` scope** — reference / validation only; never on the production
   path. This is what bounds the combinatorial cost.
 - **Package name** — `probability_flow`.
+- **Fast `IndependentEvidence` message (M3)** — settled: a hybrid, exact dense
+  below `MSG_EXACT_MAX = 12` inputs and a capped-bucket convolution
+  (`MSG_BUCKETS = 256`) above, chosen over the Gaussian/CLT moment-match because
+  the Gaussian fails systematically at small `k` or under a dominant weight (both
+  common for argument nodes). Accuracy bar: within `1e-3` of the exact solver per
+  node marginal; validated non-compounding across layers. See
+  [fast_messages.md](fast_messages.md).
 - **Per-group delta non-additivity** — intrinsic sigmoid nonlinearity, *not* a
   loopy-BP artifact; present under exact inference on a tree. (Metric design
   deferred to M5; if summation is wanted, use Shapley / leave-one-out.)
@@ -112,12 +122,6 @@ domain-specific is M4+.
   higher-level controls ("add a d-separated group"), not node-at-a-time only.
 
 ### Still undecided
-- **Fast `IndependentEvidence` message (M3).** The exact message would sum over
-  all 2^k input combinations; we want an O(k) approximation instead. Two
-  candidate methods: approximate the node's total incoming evidence as a bell
-  curve (Gaussian, via the Central Limit Theorem), or fold inputs in one at a
-  time while keeping a capped number of buckets. Choose the method and how
-  closely it must match the exact solver.
 - **Does the production solver ever condition on observations?** Resolved: YES.
   Evidence is a first-class production feature for the current use case. Because
   the goal is a general, flexible package, the forward-only (no-evidence) mode is

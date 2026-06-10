@@ -88,8 +88,12 @@ a noisy-OR — there is no `Node.combiner` attribute.
   effect fires if any present cause fires. `NoisyAndCPD` — native conjunction
   (all conditions required; per-condition `activation`; `leak` is an inhibitor;
   see [noisy_and.md](noisy_and.md)). Both are incremental builders (an `add_term`
-  fed by `add_input`); `as_tabular()` is implemented now, O(k) messages in M3.
-- `DeterministicCPD` — later (axioms / strict rules).
+  fed by `add_input`); `as_tabular()` and exact O(k) messages are both implemented
+  (M3).
+- `DeterministicCPD` — deferred, not built. Was intended for axioms / strict
+  rules, but the ASPIC layer realizes those without it (strict → parent-divorcing
+  noisy-OR, axiom → prior 1.0), so nothing consumes it. Add it only if a use
+  appears.
 - `IndependentEvidence`, `NoisyOr`, `NoisyAnd` are members of the
   **independent-influence** family; they differ only in the combiner (the rule).
 - Every CPD exposes `message_to_output`, `message_to_input`, `as_tabular()`.

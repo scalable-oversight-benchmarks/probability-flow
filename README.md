@@ -106,10 +106,14 @@ off the production path:
   (`message_to_output` and `message_to_input`). The engine never inspects a
   distribution's type.
 
-This means a structured distribution can compute its messages in time linear in
-the number of inputs, without ever building the 2^k table, and the engine does
-not change. Those linear-time messages are not implemented yet: the current
-defaults build the table, which is fine for the graph sizes used so far.
+This means a structured distribution computes its messages in time linear in the
+number of inputs, without ever building the 2^k table, and the engine does not
+change. These linear-time messages are implemented: exact for the gates
+(`NoisyOr` / `NoisyAnd`), and a hybrid for the default `IndependentEvidence` —
+exact below a fan-in threshold, a capped-bucket approximation above it (within
+1e-3 of the exact solver). An arbitrary
+`TabularCPD` still falls back to the dense default, which is correct and
+unavoidable. See `docs/fast_messages.md`.
 
 ## Layout
 
@@ -130,10 +134,10 @@ demos/               walkthrough notebooks
 
 ## Status and next steps
 
-Working today: the build/compile flow, all four distributions, both solvers,
-evidence, and the ASPIC argument-compilation layer. Planned (see
-`docs/ROADMAP.md`): linear-time messages for the structured distributions, network
-metrics, and a random-graph generator.
+Working today: the build/compile flow, all four distributions, both solvers with
+linear-time structured messages, evidence, and the ASPIC argument-compilation
+layer. Planned (see `docs/ROADMAP.md`): serialization (save/load for argument
+graphs and networks), network metrics, and a random-graph generator.
 
 ## Learning more
 

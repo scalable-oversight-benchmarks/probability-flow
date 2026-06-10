@@ -1,12 +1,17 @@
-# Fast CPD messages (M3 plan)
+# Fast CPD messages (M3 — implemented)
+
+> **Status: done.** Everything below is implemented and tested
+> (`tests/test_bp.py`). The prerequisite refactor landed (`CompiledCPD.cpd`,
+> `LoopySolver` calling the contract), the gate messages are exact, and the
+> independent-evidence message is the hybrid (exact / bucketed) described here.
+> This doc is kept as the design rationale, not as outstanding work.
 
 The loopy solver speaks to every distribution through two methods,
-`message_to_output` and `message_to_input`. Today those have correct but dense
-defaults on the base class: they marginalize the `2^k` table from `as_tabular`,
-so a node with `k` inputs costs `O(2^k)` per sweep. This document specifies the
-work to make the structured distributions compute their messages in `O(k)`,
-without ever building the table, and the engine change that lets the solver
-actually call them.
+`message_to_output` and `message_to_input`. The base class has correct but dense
+defaults: they marginalize the `2^k` table from `as_tabular`, so a node with `k`
+inputs costs `O(2^k)` per sweep. This document specifies how the structured
+distributions compute their messages in `O(k)` instead, without ever building the
+table, and the engine change that lets the solver actually call them.
 
 ## The prerequisite refactor
 
@@ -146,17 +151,20 @@ For reference, the two methods that were weighed:
   `B` is large enough, otherwise a controllable error with `B` as the knob.
   `O(k*B)`. Robust where the Gaussian fails.
 
-A third option matters because argument fan-in is usually small: keep the
-**exact dense** message for `k` below a threshold (a `2^k` sum is cheap at, say,
-`k <= 10`) and only switch to an approximation above it. Under this option the
-approximation rarely runs, which argues for picking the simpler Gaussian and
-accepting its high-`k` error, or for the bucket method if we want a single code
-path with a guarantee.
+A third lever matters because argument fan-in is usually small: keep the
+**exact dense** message for `k` below a threshold (a `2^k` sum is cheap at
+`k <= 12`) and only switch to the bucketed approximation above it. So the
+approximation rarely runs at all on real argument graphs, and where it does the
+bucket method gives a single code path with a controllable guarantee.
 
-This is the decision to settle before implementing this section, together with an
-accuracy bar (maximum acceptable error in a node marginal versus the exact
-solver), since this is the default distribution and its error compounds across
-layers of an argument graph.
+**Settled values.** `MSG_EXACT_MAX = 12` (exact below), `MSG_BUCKETS = 256`
+(above). Accuracy bar: a node marginal within `1e-3` of the exact solver,
+validated for both message directions over random incoming messages and including
+the dominant-weight case where a Gaussian would be worst. Because this is the
+default distribution, the bar also has to hold under composition: stacking the
+approximation across layers does **not** amplify it — measured at ~`1.6e-3` over
+two layers even with the buckets cranked down to 4
+(`test_independent_evidence_approx_compounds_bounded`).
 
 ## Order of work
 

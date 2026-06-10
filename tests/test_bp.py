@@ -203,3 +203,31 @@ def test_independent_evidence_small_fanin_is_exact():
     node.add_input(ins[1], lr=0.25)
     rng = np.random.default_rng(3)
     assert _max_msg_error(node.cpd, ins, rng) < 1e-12
+
+
+def test_independent_evidence_approx_compounds_bounded(monkeypatch):
+    # The bucket error is the DEFAULT CPD's, so it must not blow up as it
+    # propagates through layers of a graph. The honest way to test that on a graph
+    # the exact solver can still handle is to shrink the knobs: force the
+    # approximate path (MSG_EXACT_MAX) and an actual rebin (MSG_BUCKETS) at every
+    # internal node, then stack two layers and compare the whole tree to exact.
+    monkeypatch.setattr(IndependentEvidenceCPD, "MSG_EXACT_MAX", 1)
+    monkeypatch.setattr(IndependentEvidenceCPD, "MSG_BUCKETS", 4)
+
+    rng = np.random.default_rng(11)
+    target = Node("T", prior=0.45)
+    for j in range(3):                                   # target <- 3 mids <- 3 leaves
+        mid = Node(f"M{j}", prior=float(rng.uniform(0.3, 0.7)))
+        for ell in range(3):
+            mid.add_input(Node(f"g{j}{ell}", prior=float(rng.uniform(0.2, 0.8))),
+                          lr=float(rng.uniform(0.3, 3.0)))
+        target.add_input(mid, lr=float(rng.uniform(0.3, 3.0)))
+    bn = target.compile()                                # a polytree: loop-free
+
+    exact, bp = ExactSolver(bn), LoopySolver(bn)
+    worst = max(float(np.max(np.abs(exact.marginal(n) - bp.marginal(n))))
+                for n in bn.nodes)
+    assert bp.last_converged
+    # even at 4 buckets over two layers the compounded error is ~1.6e-3, far below
+    # any single layer's worst case: the approximation does not amplify with depth.
+    assert worst < 5e-3, worst
