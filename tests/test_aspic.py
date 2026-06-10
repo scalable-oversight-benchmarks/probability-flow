@@ -64,9 +64,8 @@ def test_undercut_splice_is_present_and_tabular():
     e = guilty.support(Premise("E", 0.5), lr=9)
     guilty.undercut(e, by=Premise("U", 0.5))
     bn = guilty.compile()
-    spliced = [n for n in bn.nodes if n.name.endswith("/spliced")]
-    assert len(spliced) == 1
-    assert isinstance(bn.compiled_cpd(spliced[0]).cpd, TabularCPD)
+    spliced = [n for n in bn.nodes if isinstance(bn.compiled_cpd(n).cpd, TabularCPD)]
+    assert len(spliced) == 1 and "spliced" in spliced[0].name
 
 
 def test_multiple_undercutters_reduce_to_one_when_others_silent():

@@ -109,6 +109,19 @@ class _Claim(Node):
 
         return compile_argument(self)
 
+    @property
+    def bn(self) -> "BayesianNetwork":
+        """The compiled network for this argument (a fresh compile each access)."""
+        return self.compile()
+
+    def render(self, **kwargs):
+        """Draw the argument at the argument level (premises, conclusions, and
+        attacks), hiding the lowered splice machinery. See `aspic.visualization`.
+        For the full compiled network instead, use `self.bn.render()`."""
+        from .visualization import render_argument
+
+        return render_argument(self, **kwargs)
+
 
 class Premise(_Claim):
     """An asserted proposition: a leaf with a credence and no incoming argument.

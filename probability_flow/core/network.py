@@ -40,6 +40,14 @@ class BayesianNetwork:
     def compiled_cpd(self, node: "Node") -> CompiledCPD:
         return self._compiled[node]
 
+    def render(self, **kwargs):
+        """Draw this network with matplotlib. See
+        `probability_flow.visualization.render` for options (matplotlib is
+        imported lazily, only when this is called)."""
+        from ..visualization import render
+
+        return render(self, **kwargs)
+
     @classmethod
     def from_nodes(cls, targets: Iterable["Node"]) -> "BayesianNetwork":
         targets = list(targets)

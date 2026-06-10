@@ -142,7 +142,7 @@ def _splice_for(c: "_Claim") -> dict[int, "Node"]:
             u_node.noisy_or(leak=0.0)
             for u in undercutters:
                 u_node.add_input(u, activation=1.0)
-        x = Node(f"{source.name}->{c.name}/spliced")
+        x = Node(f"{source.name} (spliced)")
         x.set_cpd(_and_not_cpd(x, source, u_node))
         splice[sid] = x
     return splice
