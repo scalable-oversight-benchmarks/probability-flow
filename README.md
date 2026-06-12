@@ -1,38 +1,43 @@
-# probability_flow
+# probability-flow
 
 A small discrete Bayesian-network library written from scratch in NumPy, with no
 external inference dependency. The goal is full control over and understanding of
 the inference stack rather than a black box: every distribution and every solver
 is plain, readable code that can be checked against a brute-force reference.
 
-It is the substrate for an argumentation layer (ASPIC) that compiles argument
-graphs into networks; that layer now exists in `probability_flow/aspic/`, on top
-of a complete, standalone Bayesian-network core.
+On top of that core it carries an **argumentation layer (ASPIC)** that compiles
+typed argument graphs into networks, a domain-free **metrics** seam that measures
+a compiled network, and a **generator** that samples random argument graphs with
+controllable difficulty — the substrate for a benchmark of debate scenarios with
+known ground truth. Two further capabilities are opt-in extras: matplotlib
+**renderers** (`[viz]`) and JAX **posterior calibration and sensitivities**
+(`[jax]`).
 
-## Installing and running
+The whole stack is layered and decoupled: `core/` knows nothing about arguments,
+`metrics/` knows nothing about the domain, and the optional extras pull in nothing
+unless you ask for them.
 
-Python 3.11 or newer; depends on NumPy and matplotlib. The package builds with
-hatchling (dist name `probability-flow`, import name `probability_flow`):
-
-```
-pip install probability-flow          # once published; until then, from a checkout:
-pip install -e .                      # or: uv pip install -e .
-```
-
-Optional extras: `[jax]` for the differentiable posterior-calibration and
-sensitivity module (`aspic/calibrate.py`), `[dev]` for pytest and ruff.
-
-A checkout also works with no install step: the importable package is the inner
-`probability_flow/` directory, so working from the repository root (which pytest
-puts on the path) makes `import probability_flow` resolve. To run the tests,
-from this directory:
+## Installing
 
 ```
-pytest
+pip install probability-flow                 # core: NumPy only
+pip install 'probability-flow[viz]'          # + matplotlib renderers
+pip install 'probability-flow[jax]'          # + JAX calibration / sensitivities
+pip install 'probability-flow[viz,jax]'      # both
 ```
 
-The example notebooks add the path themselves, so they run as-is. CI runs ruff
-and the test suite on Python 3.11–3.13 on every push.
+Python 3.11 or newer. The import name is `probability_flow`; the base install
+depends only on **NumPy** — matplotlib and JAX are optional extras, pulled in only
+by `[viz]` and `[jax]`. Calling a renderer or the calibration module without its
+extra raises an `ImportError` telling you which one to install. `[dev]` adds pytest
+and ruff.
+
+From a checkout, the package also runs in place with no install step: the
+importable package is the inner `probability_flow/` directory, so working from the
+repository root (which pytest puts on the path) makes `import probability_flow`
+resolve. Run the tests from this directory with `pytest`. The example notebooks add
+the path themselves, so they run as-is. CI runs ruff and the test suite on Python
+3.11–3.13 on every push.
 
 ## Quickstart
 
@@ -127,6 +132,98 @@ exact below a fan-in threshold, a capped-bucket approximation above it (within
 `TabularCPD` still falls back to the dense default, which is correct and
 unavoidable. See `docs/fast_messages.md`.
 
+## The ASPIC argument layer
+
+`probability_flow.aspic` builds a typed argument out of premises and conclusions
+joined by support / rebut / undermine / undercut / strict edges, then **compiles
+it to an ordinary `BayesianNetwork`**. All argumentation vocabulary lives here;
+`core/` stays free of it (ASPIC is the first of several planned domain wrappers —
+legal, medical, AI-safety — over the same core). Every argumentative edge is a
+method on its downstream node, so the whole graph traverses from the root target.
+
+```python
+from probability_flow.aspic import Premise, Conclusion
+
+guilty = Conclusion("Guilty", prior=0.5)
+seen = guilty.support(Premise("Seen at scene", 0.5), lr=9)      # supporting argument
+guilty.rebut(Premise("Alibi", 0.5), lr=0.25)                   # attacking argument (lr < 1)
+guilty.undercut(seen, by=Premise("Unreliable witness", 0.5))   # attack the support *edge*
+
+bn = guilty.compile()        # an ordinary BayesianNetwork to solve as above
+arg = guilty.assemble()      # a serializable Argument handle
+arg.posterior(guilty)        # 0.4615
+arg.save("guilty.json")      # to_json / from_json / save / load — round-trips to identical posteriors
+```
+
+`assemble()` returns an `Argument` handle that owns the cached compile, the
+posterior queries, JSON serialization (typed at the argument level), and the
+metric methods below. See `docs/aspic.md`.
+
+## Metrics
+
+`probability_flow.metrics` measures a compiled network and **depends only on
+`core`** — no argumentation vocabulary, so every wrapper reuses it. Every function
+is pure and accepts either a compiled `BayesianNetwork` or a target node (compiled
+on the spot), and results carry your own `Node` objects, never ids.
+
+```python
+from probability_flow import metrics
+
+metrics.d_separated_groups(bn, guilty)   # independent evidence branches
+metrics.upstream_size(guilty)            # size of the evidence base (auto-compiles)
+metrics.circuit_rank(bn)                 # distance from a tree (0 == polytree)
+metrics.posterior_range(bn, guilty)      # manipulability: posterior range over prunings
+bn.max_depth(guilty)                     # trivial structural ones are also BN methods
+```
+
+The seam covers structure (depth, size), loopiness (circuit rank, polytree test),
+difficulty (posterior gap, log-odds deltas, concentration Gini), and
+manipulability (posterior range). See `docs/metrics.md`.
+
+## Generating argument graphs
+
+`probability_flow.aspic.generate` rejection-samples ASPIC arguments that meet a
+difficulty target — random support/attack chains, optional undercutters, axiomatic
+leaves, strict edges, and parent sharing, screened against the real metrics layer.
+This is the substrate for a benchmark of debate scenarios with known ground truth.
+
+```python
+from probability_flow.aspic import generate, StructuralParams, DifficultyTargets
+
+arg = generate(
+    seed=0,
+    structural=StructuralParams(n_support=2, n_attack=1),
+    targets=DifficultyTargets(target_posterior=0.7),   # reached by calibrating the root prior
+)
+```
+
+The structural shape is set directly; difficulty targets are screened and the
+target posterior is hit by calibrating the root prior. See `docs/generation.md`.
+
+## Visualization (optional, `[viz]`)
+
+With the `[viz]` extra installed, a compiled network and an argument both render to
+a matplotlib figure with an in-house layered layout (likelihood-ratio edges
+coloured red→blue by their LR):
+
+```python
+bn.render()                  # or render(bn) from probability_flow.visualization
+guilty.assemble().render()   # the argument view
+```
+
+matplotlib is imported lazily, only when you draw, so importing `probability_flow`
+never pulls it in; without the extra these calls raise an `ImportError` pointing at
+`pip install 'probability-flow[viz]'`.
+
+## Calibration and sensitivities (optional, `[jax]`)
+
+With the `[jax]` extra, `probability_flow.aspic.calibrate` differentiates the root
+posterior through the compiled argument: `sensitivities(arg)` gives a
+per-parameter importance signal (via `jax.grad`), and `calibrate_posterior(arg,
+target)` solves for parameters that drive the root posterior to a chosen value.
+JAX is imported lazily inside these calls, so without the extra they raise an
+`ImportError` pointing at `pip install 'probability-flow[jax]'`.
+
 ## Layout
 
 ```
@@ -143,7 +240,7 @@ probability_flow/     the importable package
                      JAX posterior calibration
   metrics/           graph metrics (d-separation, depth/size, loopiness,
                      difficulty, manipulability)
-  visualization/     matplotlib renderers (arg.render() / bn.render())
+  visualization/     matplotlib renderers (arg.render() / bn.render()), [viz]
 docs/                design notes (SPEC, DECISIONS, ROADMAP, and more)
 tests/               checked against the exact solver
 demos/               walkthrough notebooks
@@ -154,11 +251,11 @@ demos/               walkthrough notebooks
 Working today: the build/compile flow, all four distributions, both solvers with
 linear-time structured messages, evidence, the ASPIC argument-compilation layer,
 argument serialization, the metrics seam (d-separation grouping, depth/size,
-loopiness, difficulty, manipulability; see `docs/metrics.md`), a random argument
-generator with structural and difficulty controls (`docs/generation.md`), and
-optional JAX-based posterior calibration and parameter sensitivities. Planned
-(see `docs/ROADMAP.md`): a core-network serializer, the loopy-BP "topology zoo"
-robustness harness, and the exact manipulability range.
+loopiness, difficulty, manipulability), a random argument generator with structural
+and difficulty controls, optional matplotlib renderers, and optional JAX-based
+posterior calibration and parameter sensitivities. Planned (see `docs/ROADMAP.md`):
+a core-network serializer, the loopy-BP "topology zoo" robustness harness, and the
+exact manipulability range.
 
 ## Learning more
 
@@ -170,3 +267,4 @@ the metrics seam, and `generation_demo.ipynb` for the argument generator. The
 `docs/` directory holds the design rationale, the settled decisions, and the
 roadmap.
 ```
+

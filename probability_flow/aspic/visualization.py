@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Mapping, Optional
 
 from ..visualization import draw_layered, marginals
-from ..visualization.image import _lr_colormap, lr_colorbar_spec
+from ..visualization.image import _lr_colormap, _require_matplotlib, lr_colorbar_spec
 from ..visualization.style import fmt
 from .argument import Axiom, Premise, _Claim
 from .compile import _reachable
@@ -44,6 +44,7 @@ def render_argument(
     the edge it attacks). Each claim is annotated with its compiled belief
     `P(=1 | evidence)`; pass `beliefs=False` to skip. `colorbar` / `legend` add the
     LR scale and the colour key (default off)."""
+    _require_matplotlib()
     claims = [c for c in _reachable(target) if isinstance(c, _Claim)]
     all_lrs = [lr for c in claims for _src, lr, _kind in c._edges]
     color_for_lr, _ = _lr_colormap(all_lrs)

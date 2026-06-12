@@ -35,6 +35,18 @@ _SERIF = {"font.family": "serif",
           "mathtext.fontset": "dejavuserif"}
 
 
+def _require_matplotlib():
+    """The renderers are an optional extra; fail with an actionable message rather
+    than a bare ModuleNotFoundError when matplotlib is not installed."""
+    try:
+        import matplotlib  # noqa: F401
+    except ImportError as exc:  # pragma: no cover - exercised only without the extra
+        raise ImportError(
+            "the rendering layer needs matplotlib, an optional dependency. Install it with: "
+            "pip install 'probability-flow[viz]'"
+        ) from exc
+
+
 def marginals(bn, evidence=None) -> dict:
     """`P(node = 1 | evidence)` for every node, via the exact solver (small graphs
     only). With `evidence=None` these are the prior-propagated marginals."""
@@ -180,6 +192,7 @@ def draw_layered(
     node it names. `legend` is a sequence of `(label, style)` where style is
     `{marker, fill}` (a node swatch) or `{color, linestyle}` (an edge swatch).
     Returns the matplotlib Axes."""
+    _require_matplotlib()
     import matplotlib.pyplot as plt
     from matplotlib.patches import Circle, FancyBboxPatch
 
@@ -352,6 +365,7 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
     border. Pass `values={}` to skip the numbers. Likelihood-ratio edges are
     always coloured by their LR (red disconfirming, blue confirming); set
     `colorbar=True` for the LR scale and `legend=True` for the node-colour key."""
+    _require_matplotlib()
     if values is None:
         values = marginals(bn, evidence)
     cpd_of = {n: bn.compiled_cpd(n).cpd for n in bn.nodes}
