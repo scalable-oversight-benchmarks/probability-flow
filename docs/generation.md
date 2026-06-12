@@ -159,14 +159,19 @@ loop's interface does not change; only `propose` gains a guided mode.
 
 ## D-separation: direct, with sharing as an opt-in
 
-- **No-share (default):** fresh nodes per branch ⇒ d-sep group count `==` branch
-  count, set directly. No rejection on the count.
-- **`share_prob > 0`:** newly attached nodes may reuse an existing eligible node
-  (matching type, not the root, not a descendant, not already a parent; undercutter
-  subgraphs stay disjoint). This injects shared ancestors — *correlated evidence*,
-  the intended hardness knob — and collapses branches into fewer d-sep groups, so
-  the count is then **measured** (`metrics.d_separated_groups`) and rejection-sampled
-  into range.
+- **No-share (default, `share_prob == 0`):** fresh nodes per branch ⇒ d-sep group
+  count `==` branch count, set directly. No rejection on the count, and the graph is
+  a polytree.
+- **`share_prob > 0`:** an *extra* (non-depth-realizing) sub-argument may **reuse an
+  existing eligible node** instead of a fresh one — one mechanism that yields both
+  shapes: reuse *within* a branch is the `A1, A2`-from-`P` diamond (more inputs, same
+  group count), and reuse *across* branches collapses two groups into one. Either way
+  it is *correlated evidence*, the intended hardness knob. Eligibility: matching role,
+  not the root, not already a source of the target, not an ancestor of it (so the
+  directed graph stays acyclic — the one-edge-per-pair and no-cycle rules), and never
+  a node inside an undercutter subgraph (those stay disjoint). Sharing makes a real
+  undirected cycle (`circuit_rank ≥ 1`), so the d-sep count is then **measured**
+  (`metrics.d_separated_groups`) and screened with `DifficultyTargets.d_sep_groups`.
 
 ## Inference and the loopiness safety check
 
@@ -195,14 +200,14 @@ graphs small and always report `circuit_rank`.
 
 ## Not yet (planned)
 
-- **Sharing (ends the tree property — keep small, report `circuit_rank`).**
-  *Within-branch* (one branch contributes several edges whose sub-graphs share a
-  node, e.g. `A1, A2` both from premise `P`: more inputs, same group count — a real
-  cycle, `circuit_rank ≥ 1`). *Cross-branch* `share_prob` (reuse an eligible
-  existing node; collapses branches, so the d-sep count is then **measured** and
-  rejection-screened). Eligibility must respect the one-edge-per-pair rule and never
-  reach into an undercutter subgraph. The ROADMAP "topology zoo" is load-bearing
-  before scaling either mode.
+- **Scaling `share_prob` safely.** Sharing leaves the polytree regime, so screening
+  and serialization fall back to the exact `2**n` solver — fine for small graphs,
+  but the ROADMAP "topology zoo" (characterising loopy-BP error vs topology) is
+  load-bearing before generating large correlated-evidence graphs at scale with the
+  approximate solver.
+- **Full-graph JAX calibration.** `calibrate_posterior` currently writes back the
+  root's prior and edge LRs; a projected solve over *every* subtree's parameters
+  needs the splice/`D` ↔ authoring-layer write-back mapping.
 
 ## Open questions
 

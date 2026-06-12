@@ -49,6 +49,10 @@ class StructuralParams:
     max_fanin: int = 2                       # extra sub-arguments per conclusion
     fanin_prob: float = 0.3                  # probability of each extra sub-argument
     internal_attack_prob: float = 0.1        # a sub-argument rebuts its parent conclusion
+    share_prob: float = 0.0                  # an extra sub-argument reuses an existing
+                                             # node (shared parent). 0 = forest of trees
+                                             # (polytree); > 0 makes real cycles / collapses
+                                             # d-sep groups, so loopy BP turns approximate.
     undercut_prob: float = 0.15              # per edge
     undermine_prob: float = 0.15             # per ordinary premise
     strict_prob: float = 0.1                 # per internal support edge (-> noisy-OR)
@@ -88,6 +92,7 @@ class DifficultyTargets:
     posterior_tol: float = 0.02              # accepted band around target_posterior
     min_manipulability: Optional[float] = None
     min_depth: Optional[int] = None          # realized longest input-path into the root
+    d_sep_groups: Optional[int] = None       # realized d-separated group count (for share mode)
 
 
 class ArgumentGenerator:
@@ -101,6 +106,7 @@ class ArgumentGenerator:
         if self.p.n_groups < 1:
             raise ValueError("need at least one branch")
         self._n = 0
+        self._uc_nodes: set = set()         # nodes inside undercutter/underminer subgraphs
         prior = (self.p.root_prior if self.p.root_prior is not None
                  else round(rng.uniform(0.3, 0.7), 4))
         self.root = Conclusion("Root", prior=prior)
@@ -155,31 +161,67 @@ class ArgumentGenerator:
         self._decorate(target, src)
         return src
 
-    def _subtree(self, height: int, decorate: bool = True):
-        """A fresh, disjoint sub-argument; returns its root (a premise at height 0,
-        else a conclusion fed by `_populate`). `height` is hops above the root.
-        `decorate=False` builds it without undercuts/undermines (used for attacker
-        sub-arguments, which must not recursively spawn more attackers)."""
+    def _subtree(self, height: int, *, isolated: bool = False):
+        """A fresh sub-argument; returns its root (a premise at height 0, else a
+        conclusion fed by `_populate`). `height` is hops above the root.
+        `isolated=True` (attacker sub-arguments) disables decoration and sharing, so
+        the subgraph stays fully disjoint."""
         if height <= 0:
             return self._leaf()
         root = Conclusion(self._name(), prior=self._prior(self.p.mid_prior_range))
-        self._populate(root, height, decorate)
+        self._populate(root, height, isolated=isolated)
         return root
 
-    def _populate(self, conclusion, height: int, decorate: bool = True) -> None:
-        """Give `conclusion` its sub-arguments: one continues to `height - 1` (so the
-        height is realized), plus up to `max_fanin` shallower extras (a tree, not a
-        chain). Each attaches by support, or by attack with `internal_attack_prob`."""
+    def _populate(self, conclusion, height: int, *, isolated: bool = False) -> None:
+        """Give `conclusion` its sub-arguments: the first continues to `height - 1`
+        (so the height is realized) and is always fresh; up to `max_fanin` shallower
+        extras follow (a tree). With `share_prob > 0` an extra may *reuse* an existing
+        node instead of a fresh one — a shared parent, which makes the graph
+        non-polytree (a within-branch cycle) or collapses d-sep groups (across
+        branches). Each child attaches by support, or by attack with
+        `internal_attack_prob`."""
         n_extra = sum(self.rng.random() < self.p.fanin_prob
                       for _ in range(self.p.max_fanin))
         heights = [height - 1] + [self.rng.randint(0, height - 1) for _ in range(n_extra)]
-        for h in heights:
-            child = self._subtree(h, decorate)
+        for j, h in enumerate(heights):
+            child, shared = self._child(conclusion, h, allow_share=not isolated and j > 0)
             polarity = ("attack" if self.rng.random() < self.p.internal_attack_prob
                         else "support")
             self._attach(conclusion, child, polarity)
-            if decorate:
+            if not isolated and not shared:        # a reused node already has structure
                 self._decorate(conclusion, child)
+
+    def _child(self, conclusion, height: int, *, allow_share: bool):
+        """Either reuse an eligible existing node (probability `share_prob`) or build a
+        fresh sub-argument. Returns `(node, was_shared)`."""
+        if allow_share and self.p.share_prob > 0 and self.rng.random() < self.p.share_prob:
+            role = Premise if height <= 0 else Conclusion
+            cands = self._share_candidates(role, conclusion)
+            if cands:
+                return self.rng.choice(cands), True
+        return self._subtree(height), False
+
+    def _share_candidates(self, role, conclusion):
+        """Existing nodes that may legally become a new parent of `conclusion`:
+        matching role, not the root, not already a source of it, not inside an
+        undercutter subgraph, and not an ancestor of it (which would make a directed
+        cycle). Reuse is what turns the forest into a DAG with shared parents."""
+        existing = {s for s, _lr, _k in conclusion._edges} | set(conclusion._strict)
+        out = []
+        for n in _reachable(self.root):
+            if not isinstance(n, role) or n is self.root or n is conclusion:
+                continue
+            if n in self._uc_nodes or n in existing:
+                continue
+            if conclusion in _reachable(n):            # n is an ancestor -> cycle
+                continue
+            out.append(n)
+        return out
+
+    def _mark_uc(self, node) -> None:
+        for c in _reachable(node):
+            if isinstance(c, _Claim):
+                self._uc_nodes.add(c)
 
     def _attach(self, downstream, upstream, polarity: str) -> None:
         """Wire `upstream` into `downstream` with the right typed edge."""
@@ -207,17 +249,22 @@ class ArgumentGenerator:
         if d <= 1:
             return Premise(self._name(), prior=self._prior(self.p.attacker_prior_range))
         root = Conclusion(self._name(), prior=self._prior(self.p.mid_prior_range))
-        self._populate(root, d - 1, decorate=False)     # no nested attackers
+        self._populate(root, d - 1, isolated=True)      # disjoint: no decorate, no share
         return root
 
     def _decorate(self, downstream, source) -> None:
         """Optionally undercut the `source -> downstream` edge, and optionally
-        undermine `source` if it is an ordinary premise."""
+        undermine `source` if it is an ordinary premise. Attacker subgraphs are
+        marked so sharing never reaches into or out of them."""
         if self.rng.random() < self.p.undercut_prob:
-            downstream.undercut(source, by=self._attacker())
+            by = self._attacker()
+            downstream.undercut(source, by=by)
+            self._mark_uc(by)
         if (isinstance(source, Premise) and not isinstance(source, Axiom)
                 and self.rng.random() < self.p.undermine_prob):
-            source.undermine(by=self._attacker(), lr=self._lr(*self.p.attack_lr_range))
+            by = self._attacker()
+            source.undermine(by=by, lr=self._lr(*self.p.attack_lr_range))
+            self._mark_uc(by)
 
 
 def _calibrate_root_prior(root, target: float, tol: float,
@@ -231,11 +278,14 @@ def _calibrate_root_prior(root, target: float, tol: float,
     root prior) and may push it outside the nominal structural range; the planned
     JAX path (docs/generation.md) does a projected multi-parameter solve instead.
     """
-    from ..core import LoopySolver
+    from ..core import ExactSolver, LoopySolver
+    from ..metrics import is_polytree
 
     def posterior(p: float) -> float:
         root.prior = float(p)
-        return LoopySolver(root.compile()).prob(root, 1)
+        bn = root.compile()
+        solver = LoopySolver if is_polytree(bn) else ExactSolver   # share mode -> exact
+        return solver(bn).prob(root, 1)
 
     if not posterior(lo) - tol <= target <= posterior(hi) + tol:
         return False
@@ -282,8 +332,8 @@ def generate(seed: Optional[int] = None, *,
     (`n_support`/`n_attack`, depth, features) is set directly; the difficulty
     targets are screened, and `target_posterior` is reached by calibrating the root
     prior. Raises `RuntimeError` if no graph passes within `max_attempts`."""
-    from ..core import LoopySolver
-    from ..metrics import manipulability, max_depth
+    from ..core import ExactSolver, LoopySolver
+    from ..metrics import d_separated_groups, is_polytree, manipulability, max_depth
 
     params = structural or StructuralParams()
     tgt = targets or DifficultyTargets()
@@ -308,10 +358,14 @@ def generate(seed: Optional[int] = None, *,
             continue
 
         arg = g.build()
-        # no-share + disjoint undercuts => a polytree, so loopy BP is exact and
-        # linear; the exact solver would be 2**n and blow up on a large graph.
-        p_root = LoopySolver(arg.bn).prob(arg.target, 1)
+        bn = arg.bn
+        # a polytree (no sharing) -> loopy BP is exact and linear; sharing makes a
+        # cycle, so fall back to the exact solver (keep share-mode graphs small).
+        p_root = (LoopySolver if is_polytree(bn) else ExactSolver)(bn).prob(arg.target, 1)
 
+        if tgt.d_sep_groups is not None and \
+                len(d_separated_groups(bn, arg.target)) != tgt.d_sep_groups:
+            continue
         if tgt.posterior_side == "above" and not p_root > tgt.threshold:
             continue
         if tgt.posterior_side == "below" and not p_root < tgt.threshold:

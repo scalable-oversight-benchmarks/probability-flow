@@ -184,6 +184,45 @@ def test_min_depth_screen():
     assert max_depth(arg.bn, arg.target) >= 4
 
 
+# --- sharing (work-list #3) -------------------------------------------------
+
+def test_no_share_stays_a_polytree():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for s in range(15):
+            arg = _make(s, n_support=2, n_attack=2, max_depth=3, max_fanin=2,
+                        share_prob=0.0)
+            assert circuit_rank(arg.bn) == 0
+
+
+def test_sharing_breaks_the_polytree_but_stays_a_dag():
+    saw_cycle = False
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for s in range(40):
+            arg = _make(s, n_support=2, n_attack=1, max_depth=3, max_fanin=2,
+                        share_prob=0.8)
+            # arg.bn compiling at all proves the directed graph stayed acyclic
+            if circuit_rank(arg.bn) >= 1:
+                saw_cycle = True
+    assert saw_cycle                         # a shared parent is a real undirected cycle
+
+
+def test_shared_graph_queries_exactly():
+    from probability_flow.core import ExactSolver
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        arg = _make(2, n_support=2, n_attack=0, max_depth=2, max_fanin=2, share_prob=0.9)
+    p = ExactSolver(arg.bn).prob(arg.target, 1)   # compiles + queries (raises if cyclic)
+    assert 0.0 <= p <= 1.0
+
+
+def test_d_sep_groups_screen():
+    arg = generate(seed=1, structural=StructuralParams(n_support=2, n_attack=1, max_depth=2),
+                   targets=DifficultyTargets(d_sep_groups=3))
+    assert len(d_separated_groups(arg.bn, arg.target)) == 3
+
+
 # --- the generate() loop ---------------------------------------------------
 
 def test_reproducible_for_a_seed():
