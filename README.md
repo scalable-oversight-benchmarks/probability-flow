@@ -9,18 +9,30 @@ It is the substrate for an argumentation layer (ASPIC) that compiles argument
 graphs into networks; that layer now exists in `probability_flow/aspic/`, on top
 of a complete, standalone Bayesian-network core.
 
-## Requirements and running
+## Installing and running
 
-Python 3.11 or newer and NumPy. There is no install step; the package is used in
-place. The importable package is the inner `probability_flow/` directory, so
-working from the repository root (which pytest puts on the path) makes
-`import probability_flow` resolve. To run the tests, from this directory:
+Python 3.11 or newer; depends on NumPy and matplotlib. The package builds with
+hatchling (dist name `probability-flow`, import name `probability_flow`):
+
+```
+pip install probability-flow          # once published; until then, from a checkout:
+pip install -e .                      # or: uv pip install -e .
+```
+
+Optional extras: `[jax]` for the differentiable posterior-calibration and
+sensitivity module (`aspic/calibrate.py`), `[dev]` for pytest and ruff.
+
+A checkout also works with no install step: the importable package is the inner
+`probability_flow/` directory, so working from the repository root (which pytest
+puts on the path) makes `import probability_flow` resolve. To run the tests,
+from this directory:
 
 ```
 pytest
 ```
 
-The example notebooks add the path themselves, so they run as-is.
+The example notebooks add the path themselves, so they run as-is. CI runs ruff
+and the test suite on Python 3.11–3.13 on every push.
 
 ## Quickstart
 
@@ -126,7 +138,12 @@ probability_flow/     the importable package
     cpd/             the distributions (base contract + the four CPDs)
     bp/              loopy belief propagation (LoopySolver)
     _logmath.py      log-space numerics
-  aspic/             the ASPIC argument-compilation layer
+  aspic/             the ASPIC argument layer: authoring + compilation,
+                     serialization, a random argument generator, and optional
+                     JAX posterior calibration
+  metrics/           graph metrics (d-separation, depth/size, loopiness,
+                     difficulty, manipulability)
+  visualization/     matplotlib renderers (arg.render() / bn.render())
 docs/                design notes (SPEC, DECISIONS, ROADMAP, and more)
 tests/               checked against the exact solver
 demos/               walkthrough notebooks
@@ -135,14 +152,21 @@ demos/               walkthrough notebooks
 ## Status and next steps
 
 Working today: the build/compile flow, all four distributions, both solvers with
-linear-time structured messages, evidence, and the ASPIC argument-compilation
-layer. Planned (see `docs/ROADMAP.md`): serialization (save/load for argument
-graphs and networks), network metrics, and a random-graph generator.
+linear-time structured messages, evidence, the ASPIC argument-compilation layer,
+argument serialization, the metrics seam (d-separation grouping, depth/size,
+loopiness, difficulty, manipulability; see `docs/metrics.md`), a random argument
+generator with structural and difficulty controls (`docs/generation.md`), and
+optional JAX-based posterior calibration and parameter sensitivities. Planned
+(see `docs/ROADMAP.md`): a core-network serializer, the loopy-BP "topology zoo"
+robustness harness, and the exact manipulability range.
 
 ## Learning more
 
-Three notebooks walk through the library end to end: `walkthrough.ipynb` for the
-core, `noisy_gates_walkthrough.ipynb` for the gate distributions, and
-`loopy_bp_walkthrough.ipynb` for belief propagation. The `docs/` directory holds
-the design rationale, the settled decisions, and the roadmap.
+The notebooks in `demos/` walk through the library end to end:
+`walkthrough.ipynb` for the core, `noisy_gates_walkthrough.ipynb` for the gate
+distributions, `loopy_bp_walkthrough.ipynb` for belief propagation,
+`visualization_demo.ipynb` for the renderers, `metrics_walkthrough.ipynb` for
+the metrics seam, and `generation_demo.ipynb` for the argument generator. The
+`docs/` directory holds the design rationale, the settled decisions, and the
+roadmap.
 ```

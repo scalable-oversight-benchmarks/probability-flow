@@ -46,8 +46,9 @@ We avoid ambiguous tree/PGM words. Fixed terms:
 | **upstream / downstream** | — | relative position along inference flow |
 
 CPD classes: `IndependentEvidenceCPD` (default), `TabularCPD`, `NoisyOrCPD`,
-`NoisyAndCPD`, `DeterministicCPD`. Compiled network: `BayesianNetwork`, built via
-`target.compile()`. Exact solver: `ExactSolver`.
+`NoisyAndCPD` (`DeterministicCPD` is deferred, not built — see below). Compiled
+network: `BayesianNetwork`, built via `target.compile()`. Solvers: `ExactSolver`
+(reference), `LoopySolver` (production).
 
 **combiner** = the combination *rule* (sum-of-log-LR, noisy-OR product, …); the
 *object* implementing it is the **CPD**. `node.noisy_or()` sets the node's CPD to
@@ -109,10 +110,15 @@ a noisy-OR — there is no `Node.combiner` attribute.
 ### Inference
 - **Exact solver**: brute-force joint enumeration for now (obviously correct,
   small graphs). Supports `evidence`. Validation / ground-truth only.
-- **Production engine**: loopy belief propagation (later), via CPD message
-  methods. Exact solvers exist only to validate it, never to run in practice.
-- Production inference is forward / no-evidence; the solver supports evidence so
-  tests can exercise colliders and explaining-away.
+- **Production engine**: loopy belief propagation (`LoopySolver`, built — M2,
+  with O(k) structured messages from M3), via the CPD message methods. Exact
+  solvers exist only to validate it, never to run in practice. On a polytree
+  loopy BP is exact, so polytree-certified graphs may use it as ground truth.
+- Evidence is a first-class production feature (resolved — see ROADMAP closed
+  questions): both solvers condition on observations. The forward-only
+  (no-evidence) mode remains a supported, tested general path.
+- Zero-probability (contradictory) evidence raises
+  `ValueError("evidence has zero probability")` in both solvers.
 
 ### Tooling
 - Python 3.11+, numpy (maximally vectorized), pytest, ruff. Tests are seeded on
