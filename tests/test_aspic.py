@@ -231,3 +231,25 @@ def test_full_worked_argument():
     assert 0.0 < pg < 1.0
     assert pl >= pg - 1e-9                       # strict liable is at least as believed as guilty
     assert guilty in bn.nodes and liable in bn.nodes
+
+
+# --- one edge per pair -------------------------------------------------------
+
+def test_second_edge_between_a_pair_is_rejected():
+    # at most one argumentative edge joins a pair of claims: this is what lets an
+    # undercut be addressed by endpoints and keeps serialized edge ids unique.
+    c = Conclusion("C", prior=0.5)
+    src = Premise("Src", 0.6)
+    c.support(src, lr=4)
+    with pytest.raises(ValueError, match="already has an edge"):
+        c.strict(src)
+    with pytest.raises(ValueError, match="already has an edge"):
+        c.support(src, lr=2)
+    with pytest.raises(ValueError, match="already has an edge"):
+        c.rebut(src, lr=0.5)
+
+    p = Premise("P", 0.6)
+    liar = Conclusion("Liar", prior=0.2)
+    p.undermine(by=liar, lr=0.3)
+    with pytest.raises(ValueError, match="already has an edge"):
+        p.undermine(by=liar, lr=0.2)

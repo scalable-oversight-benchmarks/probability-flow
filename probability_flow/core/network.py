@@ -48,6 +48,21 @@ class BayesianNetwork:
 
         return render(self, **kwargs)
 
+    def max_depth(self, node: "Node" = None) -> int:
+        """Longest directed input-path ending at `node` (a premise is depth 0); the
+        network-wide maximum when `node` is None. Delegates to
+        `probability_flow.metrics` (imported lazily, as with `render`)."""
+        from ..metrics import max_depth
+
+        return max_depth(self, node)
+
+    def upstream_size(self, node: "Node") -> int:
+        """How many nodes sit strictly upstream of `node` (its transitive inputs).
+        Delegates to `probability_flow.metrics`."""
+        from ..metrics import upstream_size
+
+        return upstream_size(self, node)
+
     @classmethod
     def from_nodes(cls, targets: Iterable["Node"]) -> "BayesianNetwork":
         targets = list(targets)

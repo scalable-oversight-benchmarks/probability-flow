@@ -33,17 +33,24 @@ yet.
 from __future__ import annotations
 
 import math
+import warnings
 from typing import TYPE_CHECKING, Optional
 
 import numpy as np
 
 from ..core import IndependentEvidenceCPD, NoisyOrCPD, TabularCPD
-from ._util import as_bn
+from ._util import ancestors, as_bn
 
 if TYPE_CHECKING:
     from ..core import Node
 
 _CLAMP = 1e-3
+
+# The outer bound enumerates each node's input configurations (2**k for the
+# IndependentEvidence path, up to 4**k for an arbitrary table), so a single
+# high-fan-in node dominates the cost. Argument-scale fan-ins are small; this
+# only bites if the generator's max_fanin is pushed high. See docs/ROADMAP.md.
+_RANGE_WARN_FANIN = 18
 
 
 def _clamp(p: float) -> float:
@@ -180,6 +187,16 @@ def posterior_range(bn_or_target, node: Optional["Node"] = None, *,
     target = node if node is not None else default
     if target is None:
         raise ValueError("posterior_range needs a target node")
+
+    cone = ancestors(bn, target) | {target}
+    fanin = max((len(bn.compiled_cpd(n).inputs) for n in cone), default=0)
+    if fanin > _RANGE_WARN_FANIN:
+        warnings.warn(
+            f"posterior_range enumerates a node with fan-in {fanin}; the outer "
+            "bound is exponential in fan-in and will be slow this wide. Cap the "
+            "generator's max_fanin, or read manipulability off a coarser metric.",
+            stacklevel=2,
+        )
     return _range(bn, target, target, {})
 
 

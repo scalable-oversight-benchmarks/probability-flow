@@ -6,6 +6,8 @@ milestones in `docs/ROADMAP.md`. The public API currently lives in
 
     from probability_flow import Node, ExactSolver
 """
+from importlib.metadata import PackageNotFoundError, version
+
 from .core import (
     CPD,
     BayesianNetwork,
@@ -19,7 +21,13 @@ from .core import (
     TabularCPD,
 )
 
+try:
+    __version__ = version("probability-flow")
+except PackageNotFoundError:  # running from a source checkout, not installed
+    __version__ = "0.0.0+unknown"
+
 __all__ = [
+    "__version__",
     "Node",
     "BayesianNetwork",
     "CompiledCPD",

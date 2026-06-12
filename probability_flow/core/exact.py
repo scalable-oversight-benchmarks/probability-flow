@@ -51,7 +51,8 @@ class ExactSolver:
             qs = assignment[q_pos]
             log_acc[qs] = np.logaddexp(log_acc[qs], lp)
 
-        total = logsumexp(log_acc)
+        with np.errstate(divide="ignore"):     # log 0 = -inf is the signal here
+            total = logsumexp(log_acc)
         if not np.isfinite(total):
             raise ValueError("evidence has zero probability")
         return np.exp(log_acc - total)

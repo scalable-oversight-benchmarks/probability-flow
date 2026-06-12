@@ -108,6 +108,13 @@ class LoopySolver:
     # -- the propagation itself ---------------------------------------------
 
     def _run(self, evidence: Mapping["Node", int]) -> dict["Node", np.ndarray]:
+        # log-space arithmetic legitimately produces -inf (log 0); under
+        # contradictory evidence a whole message can be -inf, which surfaces as
+        # NaN beliefs (caught below) — neither warrants a numpy warning.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return self._sweeps(evidence)
+
+    def _sweeps(self, evidence: Mapping["Node", int]) -> dict["Node", np.ndarray]:
         nodes = self._nodes
 
         # Evidence enters as a per-variable unary term: a delta at the observed
@@ -173,6 +180,10 @@ class LoopySolver:
                 for f in self._factors_of[v]:
                     acc = acc + m_fv[(f, v)]
                 b = np.exp(normalize(acc))
+                if not np.all(np.isfinite(b)):
+                    # every state of v ruled out: the evidence is contradictory.
+                    # Raise (matching ExactSolver) instead of returning NaN beliefs.
+                    raise ValueError("evidence has zero probability")
                 new_beliefs[v] = b
                 delta = max(delta, float(np.max(np.abs(b - beliefs[v]))))
             beliefs = new_beliefs

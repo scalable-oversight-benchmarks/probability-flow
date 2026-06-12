@@ -231,3 +231,19 @@ def test_independent_evidence_approx_compounds_bounded(monkeypatch):
     # even at 4 buckets over two layers the compounded error is ~1.6e-3, far below
     # any single layer's worst case: the approximation does not amplify with depth.
     assert worst < 5e-3, worst
+
+
+# --- zero-probability evidence ----------------------------------------------
+
+def test_zero_probability_evidence_raises():
+    # C = A AND B with no leak: observing A=0 together with C=1 has probability
+    # zero. Both solvers must raise, not return NaN beliefs.
+    A = Node("A", prior=0.5)
+    B = Node("B", prior=0.5)
+    C = Node("C").noisy_and(leak=0.0)
+    C.add_input([A, B], activation=1.0)
+    bn = C.compile()
+    with pytest.raises(ValueError, match="zero probability"):
+        ExactSolver(bn).marginal(C, evidence={A: 0, C: 1})
+    with pytest.raises(ValueError, match="zero probability"):
+        LoopySolver(bn).marginal(C, evidence={A: 0, C: 1})
