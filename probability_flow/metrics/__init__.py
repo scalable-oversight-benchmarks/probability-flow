@@ -1,0 +1,64 @@
+"""probability_flow.metrics: graph metrics over a compiled `BayesianNetwork`.
+
+The third decoupled seam (DECISIONS principle 5), domain-free and depending only
+on `core`. Every function is pure and accepts either a compiled `BayesianNetwork`
+or a target node (compiled on the spot, so `metrics.circuit_rank(guilty)` works);
+results contain the caller's own `Node` objects, never ids.
+
+    from probability_flow import metrics
+    metrics.circuit_rank(bn)               # distance from a tree (0 == polytree)
+    metrics.d_separated_groups(bn, target) # independent evidence branches
+    metrics.upstream_size(bn, target)      # size of the evidence base
+
+The trivial structural metrics are also one-line methods on `BayesianNetwork`
+(`bn.max_depth(node)`, `bn.upstream_size(node)`), delegating here.
+
+The difficulty scalars (`posterior_gap`, `group_log_odds_deltas`,
+`concentration_gini`) and the manipulability range (`posterior_range`,
+`manipulability`) complete the seam — see `difficulty.py` / `manipulability.py`
+and docs/metrics.md.
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
+from ..core import ExactSolver
+from ._util import as_bn
+from .difficulty import concentration_gini, group_log_odds_deltas, posterior_gap
+from .dseparation import DSepGroup, d_separated_groups
+from .loopiness import circuit_rank, distance_from_tree, is_polytree
+from .manipulability import manipulability, posterior_range
+from .structure import max_depth, upstream_nodes, upstream_size
+
+if TYPE_CHECKING:
+    from ..core import Node
+
+
+def posterior(bn_or_target, node: Optional["Node"] = None, evidence=None, *,
+              solver=ExactSolver) -> float:
+    """`P(node = 1 | evidence)` under the compiled network. `node` defaults to the
+    target when a target node was passed. `solver` is `ExactSolver` (ground truth)
+    by default; pass `LoopySolver` for scale."""
+    bn, default = as_bn(bn_or_target)
+    target = node if node is not None else default
+    if target is None:
+        raise ValueError("posterior needs a target node")
+    return solver(bn).prob(target, 1, evidence=evidence)
+
+
+__all__ = [
+    "d_separated_groups",
+    "DSepGroup",
+    "circuit_rank",
+    "distance_from_tree",
+    "is_polytree",
+    "max_depth",
+    "upstream_nodes",
+    "upstream_size",
+    "posterior",
+    "posterior_gap",
+    "group_log_odds_deltas",
+    "concentration_gini",
+    "posterior_range",
+    "manipulability",
+]
