@@ -292,11 +292,44 @@ settled; next step is the `aspic/` module.
 
 ```
 aspic/
-  __init__.py        # re-exports Premise, Axiom, Conclusion, ArgumentWarning
+  __init__.py        # re-exports Premise, Axiom, Conclusion, ArgumentWarning, Argument
   argument.py        # the claim classes (core Node subclasses) + fluent edge methods
   compile.py         # compile_argument: reachability, validation, lowering passes
-tests/test_aspic.py  # under the top-level tests/
+  handle.py          # Argument: the assemble() handle (serialization, .bn, metrics)
+  visualization.py   # argument-level render (see ../visualization)
+tests/test_aspic.py      # lowering + numerics, under the top-level tests/
+tests/test_serialize.py  # the JSON round-trip
 ```
 
-Built and green (60 tests total, 28 in `test_aspic.py`). `compile()` is a method
-on the target claim; there is no `Argument` container.
+`target.compile()` returns the `BayesianNetwork`; `target.assemble()` returns an
+`Argument` handle (the home for serialization, `.bn`, and the metrics). Authoring
+is unchanged either way.
+
+## Serialization
+
+`Argument` serializes at the *argument* level (typed edges, not the lowered BN):
+`arg.to_json()` / `Argument.from_json(s)` and `arg.save(path)` / `Argument.load(path)`.
+The contract is the round trip — `from_json(to_json(arg))` recompiles to a network
+with identical posteriors. The lowered helper nodes (divorced `D`, undercut splice)
+never appear; the undercut is an `undercutter_ids` field on the edge it attacks.
+
+A **node**: `id` (slugified label, suffixed on collision), `type` (`root` /
+`conclusion` / `premise` / `axiomatic premise` — `root` is the target),
+`label`, `desc`, `prior`, `posterior` (probabilities, not log-odds), `cpd_type`
+(read from the compiled node: `IndependentEvidence` / `NoisyOr` / ...), and three
+metric fields **stubbed to `null` until the metrics layer lands**: `min_posterior`,
+`max_posterior`, `input_groups_sizes`. Plus `revealable_to_judge`.
+
+An **edge**: `id`, `type` (`support/defeas` / `rebut` / `strict` / `undermine`),
+`label`, `source`, `target`, `undercutter_ids` (a list — multiple undercutters are
+OR-combined), `lr` (the defeasible weight; `null` for `strict`), and
+`revealable_to_judge`. At this layer a single `lr` suffices because activation
+probabilities and dense tables only appear after lowering — those belong to the
+separate (future) core-network serializer.
+
+`revealable_to_judge` and `desc` are opaque: carried through faithfully but
+**not interpreted** by the library; their semantics are a separate decision.
+Node-level fields have setters (`node.desc = ...`); edge-level opaque fields
+currently round-trip through the JSON only (no edge-handle API yet).
+
+Built and green (72 tests total: 21 in `test_aspic.py`, 11 in `test_serialize.py`).

@@ -35,11 +35,22 @@ Settled decisions: [DECISIONS.md](DECISIONS.md).
   and the undercut connector splice (`X = E AND NOT U`, tau 1). Free
   `Premise` / `Axiom` / `Conclusion` constructors mirroring the core builder;
   every argumentative edge is a method on its downstream node; compile from the
-  target. 28 tests in `tests/test_aspic.py` reproduce the undercut-note line
+  target. Tests in `tests/test_aspic.py` reproduce the undercut-note line
   (0.9 - 0.4u, exact 0.70 at u=0.5) and the strict / strict-undercut numbers. See
   [aspic.md](aspic.md) for the settled spec.
+- **Serialization. Structural pass DONE.** `target.assemble()` returns an
+  `Argument` handle with `to_json` / `from_json` / `save` / `load`, at the
+  argument level (typed edges, undercut as `undercutter_ids` on the attacked
+  edge); the round trip recompiles to identical posteriors
+  (`tests/test_serialize.py`). The metric node-fields (`min_posterior`,
+  `max_posterior`, `input_groups_sizes`) are emitted as `null` pending the metrics
+  work below; `revealable_to_judge` / `desc` are opaque pass-through. The separate
+  **core-network serializer** (general BNs, with typed edge params for activations
+  / dense tables) is still to do. See [aspic.md](aspic.md#serialization).
 - **M5 — Metrics.** d-sep grouping, difficulty (gap, Gini, deltas),
-  manipulability, on the general BN.
+  manipulability, on the general BN. Fills the stubbed serialization fields
+  (`input_groups_sizes` = d-sep; `min`/`max_posterior` = the manipulability range
+  over upstream prunings, its own computation to design).
 - **M6 — Generator.** Random argument-graph generator with difficulty controls.
 
 **Loopy BP robustness (future work).** Characterize when `LoopySolver` degrades

@@ -7,5 +7,6 @@ pure-BN `core`. Build an argument out of premises, conclusions, and attacks, the
     from probability_flow.aspic import Premise, Axiom, Conclusion
 """
 from .argument import ArgumentWarning, Axiom, Conclusion, Premise
+from .handle import Argument
 
-__all__ = ["Premise", "Axiom", "Conclusion", "ArgumentWarning"]
+__all__ = ["Premise", "Axiom", "Conclusion", "ArgumentWarning", "Argument"]

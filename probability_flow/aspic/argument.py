@@ -23,6 +23,7 @@ from ..core import Node
 
 if TYPE_CHECKING:
     from ..core import BayesianNetwork
+    from .handle import Argument
 
 
 class ArgumentWarning(UserWarning):
@@ -44,6 +45,9 @@ class _Claim(Node):
         self._strict: list["Node"] = []                    # strict sources
         self._undercuts: list[tuple["Node", "Node"]] = []  # (attacked source, undercutter)
         self._no_undermine = False
+        # opaque, serialized but uninterpreted by the library (see docs/aspic.md):
+        self.desc: str | None = None              # a longer description
+        self.revealable_to_judge = None           # benchmark metadata, semantics TBD
 
     # --- defeasible and strict support (methods on the downstream conclusion) --
 
@@ -108,6 +112,15 @@ class _Claim(Node):
         from .compile import compile_argument
 
         return compile_argument(self)
+
+    def assemble(self) -> "Argument":
+        """Bundle this argument (as the target) into an `Argument` handle: the home
+        for serialization (`to_json` / `save`), the compiled network (`.bn`), and
+        the argument-level metrics. Authoring is unchanged; this just hands back an
+        object to serialize and measure from."""
+        from .handle import Argument
+
+        return Argument(self)
 
     @property
     def bn(self) -> "BayesianNetwork":

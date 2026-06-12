@@ -1,0 +1,155 @@
+"""Serialization of ASPIC arguments via the `Argument` handle.
+
+The contract is the round trip: `from_json(to_json(arg))` must recompile to a
+network with identical posteriors. The schema is the team-agreed one in
+`docs/aspic.md`; metric fields are stubbed to None until the metrics layer lands.
+"""
+import warnings
+
+import numpy as np
+import pytest
+
+from probability_flow.aspic import Argument, Axiom, Conclusion, Premise
+
+NODE_KEYS = {"id", "type", "label", "desc", "prior", "posterior", "min_posterior",
+             "max_posterior", "input_groups_sizes", "cpd_type", "revealable_to_judge"}
+EDGE_KEYS = {"id", "type", "label", "source", "target", "undercutter_ids", "lr",
+             "revealable_to_judge"}
+
+
+def _biomarker():
+    biomarker = Conclusion("Biomarker elevated", prior=0.5)
+    lab = biomarker.support(Premise("Lab reading", 0.5), lr=18)
+    biomarker.undercut(lab, by=Premise("Equipment fault", 0.1))
+    return biomarker
+
+
+def _posteriors(arg):
+    return {n.name: round(arg.posterior(n), 9) for n in arg.bn.nodes}
+
+
+# --- the round-trip contract ----------------------------------------------
+
+def test_roundtrip_reproduces_posteriors():
+    arg = _biomarker().assemble()
+    back = Argument.from_json(arg.to_json())
+    assert _posteriors(back) == _posteriors(arg)
+    assert back.to_json() == arg.to_json()        # and the JSON is stable
+
+
+def test_full_worked_argument_roundtrips():
+    guilty = Conclusion("Guilty", prior=0.5)
+    witness = guilty.support(Premise("Witness ID", 0.8), lr=9)
+    guilty.rebut(Premise("Alibi", 0.6), lr=0.3)
+    liable = Conclusion("Liable")
+    liable.strict(guilty)
+    directed = Conclusion("Lineup was directed", prior=0.3)
+    directed.support(Premise("Officer ran lineup", 0.9), lr=6)
+    guilty.undercut(witness, by=directed)
+
+    arg = liable.assemble()
+    back = Argument.from_json(arg.to_json())
+    assert _posteriors(back) == _posteriors(arg)
+
+
+def test_save_and_load(tmp_path):
+    arg = _biomarker().assemble()
+    p = tmp_path / "biomarker.json"
+    arg.save(str(p))
+    back = Argument.load(str(p))
+    assert _posteriors(back) == _posteriors(arg)
+
+
+# --- schema shape ----------------------------------------------------------
+
+def test_schema_has_the_agreed_fields():
+    d = _biomarker().assemble().to_dict()
+    assert d["version"] and d["target"] == "biomarker-elevated"
+    for n in d["nodes"]:
+        assert set(n) == NODE_KEYS
+    for e in d["edges"]:
+        assert set(e) == EDGE_KEYS
+    # metric fields are stubbed, not yet computed
+    root = next(n for n in d["nodes"] if n["type"] == "root")
+    assert root["min_posterior"] is None and root["input_groups_sizes"] is None
+
+
+def test_node_types_and_cpd_types():
+    g = Premise("g", 0.5)
+    liable = Conclusion("Liable", prior=0.3)
+    liable.strict(g)
+    liable.support(Axiom("Statute"), lr=2)
+    d = liable.assemble().to_dict()
+    types = {n["label"]: n["type"] for n in d["nodes"]}
+    assert types == {"Liable": "root", "g": "premise", "Statute": "axiomatic premise"}
+    cpds = {n["label"]: n["cpd_type"] for n in d["nodes"]}
+    assert cpds["Liable"] == "NoisyOr"          # strict -> parent-divorcing gate
+    assert cpds["g"] == "IndependentEvidence"
+
+
+def test_strict_edge_has_no_lr_and_splice_is_hidden():
+    g = Premise("g", 0.5)
+    c = Conclusion("C", prior=0.5)
+    c.strict(g)
+    c.undercut(g, by=Premise("U", 0.4))
+    d = c.assemble().to_dict()
+    strict = next(e for e in d["edges"] if e["type"] == "strict")
+    assert strict["lr"] is None
+    assert strict["undercutter_ids"] == ["u"]
+    # the lowered helper nodes (divorced D, splice) never surface in the argument
+    ids = {n["id"] for n in d["nodes"]}
+    assert ids == {"c", "g", "u"}
+
+
+def test_multiple_undercutters_serialize_as_a_list():
+    h = Conclusion("H", prior=0.5)
+    e = h.support(Premise("E", 0.5), lr=9)
+    h.undercut(e, by=Premise("U1", 0.5))
+    h.undercut(e, by=Premise("U2", 0.3))
+    arg = h.assemble()
+    edge = next(x for x in arg.to_dict()["edges"] if x["type"] == "support/defeas")
+    assert sorted(edge["undercutter_ids"]) == ["u1", "u2"]
+    assert _posteriors(Argument.from_json(arg.to_json())) == _posteriors(arg)
+
+
+# --- the opaque pass-through fields ----------------------------------------
+
+def test_desc_and_revealable_roundtrip():
+    biomarker = Conclusion("Biomarker elevated", prior=0.5)
+    biomarker.desc = "Serum level above the assay reference range."
+    biomarker.revealable_to_judge = True
+    biomarker.support(Premise("Lab reading", 0.5), lr=18)
+
+    back = Argument.from_json(biomarker.assemble().to_json())
+    root = next(n for n in back.to_dict()["nodes"] if n["type"] == "root")
+    assert root["desc"] == "Serum level above the assay reference range."
+    assert root["revealable_to_judge"] is True
+
+
+def test_edge_revealable_roundtrips_through_json():
+    # no setter API yet; a hand-set value on the edge must still survive a round trip
+    arg = _biomarker().assemble()
+    d = arg.to_dict()
+    d["edges"][0]["revealable_to_judge"] = False
+    d["edges"][0]["label"] = "supports"
+    re_emitted = Argument.from_dict(d).to_dict()["edges"][0]
+    assert re_emitted["revealable_to_judge"] is False and re_emitted["label"] == "supports"
+
+
+def test_axiom_prior_is_one_after_roundtrip():
+    a = Axiom("Statute")
+    c = Conclusion("C", prior=0.5)
+    c.strict(a)
+    back = Argument.from_json(c.assemble().to_json())
+    statute = next(n for n in back.bn.nodes if n.name == "Statute")
+    assert np.isclose(back.posterior(statute), 1.0)
+
+
+def test_plain_core_nodes_are_rejected():
+    from probability_flow.core import Node
+    c = Conclusion("C", prior=0.5)
+    c.support(Node("raw"), lr=4)               # not a Premise/Axiom/Conclusion
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(TypeError, match="Premise / Axiom / Conclusion"):
+            c.assemble().to_dict()
