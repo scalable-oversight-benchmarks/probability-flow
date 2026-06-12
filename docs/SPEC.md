@@ -11,8 +11,8 @@ rationale are in [DECISIONS.md](DECISIONS.md); milestones and open questions in
    nothing about arguments.
 2. **`aspic/`** — compiles a typed argument graph into a core BN (log-odds
    support, noisy-OR strict, undercut). All domain assumptions live here.
-3. **`metrics/`, `viz/`** — operate on the core BN; validated against the exact
-   solver.
+3. **`metrics/`, `visualization/`** — operate on the core BN; validated against
+   the exact solver.
 
 ## Authoring: the Node builder
 
@@ -69,14 +69,18 @@ tests. Nothing on the hot path materializes a dense table.
 
 - **`IndependentEvidenceCPD`** (default) — `logit P(node=1 | inputs) =
   logit(prior) + Σ_{active i} log(LRᵢ)`. The canonical "uncorrelated sources of
-  evidence" combiner. Messages are O(k): no closed-form exact for arbitrary
-  weights, so a principled approximation (moment-matching / convolution on the
-  score), validated against `as_tabular`.
+  evidence" combiner. Messages are O(k): a sigmoid of a sum has no closed-form
+  exact message for arbitrary weights, so the implementation is a hybrid —
+  exact dense below a fan-in threshold (`MSG_EXACT_MAX = 12`), a capped-bucket
+  convolution above it (`MSG_BUCKETS = 256`), within `1e-3` of the exact solver
+  and non-compounding across layers. See [fast_messages.md](fast_messages.md).
 - **`NoisyOrCPD`** — "any one cause suffices": `1 - (1-leak)·∏_{present}(1-aᵢ)`.
   **`NoisyAndCPD`** — native conjunction (all conditions required; see
-  [noisy_and.md](noisy_and.md)). Both: `as_tabular()` now, exact O(k) messages
-  in M3.
-- **`DeterministicCPD`** — certainty (axioms, strict rules); later.
+  [noisy_and.md](noisy_and.md)). Both: `as_tabular()` plus exact O(k) messages
+  (they factorize over inputs).
+- **`DeterministicCPD`** — deferred, not built: the ASPIC layer realizes axioms
+  and strict rules without it (axiom → prior 1, strict → parent-divorcing
+  noisy-OR). Build it only when a use appears.
 - **`TabularCPD`** — arbitrary dense table; inherently 2^k. The fallback and the
   reference used by `as_tabular`.
 
@@ -107,17 +111,19 @@ and recompile.
 - **`ExactSolver`** — brute-force joint enumeration (later: variable
   elimination). Supports `evidence`. Obviously correct, small graphs only. The
   ground truth: structured CPDs and loopy BP are tested against it.
-- **Loopy BP** (production, later milestone) — message passing via the CPD
-  contract. Exact on polytrees in one sweep; iterates on loops. Structured CPDs
-  give O(k) messages, so high fan-in does not blow up.
-- Production inference is forward / no-evidence; the solver's `evidence` support
-  exists for testing colliders and explaining-away.
+- **`LoopySolver`** (production) — message passing via the CPD contract. Exact
+  on polytrees; iterates on loops. Structured CPDs give O(k) messages, so high
+  fan-in does not blow up. Supports `evidence`, `damping`, and per-evidence
+  caching.
+- Evidence is a first-class production feature (both solvers condition on
+  observations); the forward-only mode remains a supported general path.
+  Zero-probability evidence raises in both solvers.
 
 ## Why it doesn't blow up (the `as_tabular` guarantee)
 
 A node with k binary inputs has a 2^k table, but that cost is confined:
-- **Structured CPDs** (default `IndependentEvidence`, plus `NoisyOr`,
-  `Deterministic`) compute messages in **O(k)** without building the table.
+- **Structured CPDs** (default `IndependentEvidence`, plus `NoisyOr` /
+  `NoisyAnd`) compute messages in **O(k)** without building the table.
 - **`as_tabular()`** (the 2^k object) is only ever called by the exact solver
   and tests, on deliberately small graphs.
 - Only a **genuinely arbitrary `TabularCPD`** pays 2^k at runtime, which is
@@ -131,24 +137,27 @@ accumulator factors, keeping even exact inference linear in k.
 ## Module layout
 
 ```
-probability_flow/
-  __init__.py          # re-exports the public API
+probability_flow/        # the importable package (inner directory)
+  __init__.py            # re-exports the public API
   core/
-    node.py            # Node (authoring), add_input, compile()
-    network.py         # BayesianNetwork (compiled, indexed)
-    exact.py           # ExactSolver (brute-force; VE later)
+    node.py              # Node (authoring), add_input, compile()
+    network.py           # BayesianNetwork (compiled, indexed)
+    exact.py             # ExactSolver (brute-force; VE later)
+    _logmath.py          # log-space numerics
     cpd/
-      base.py                    # CPD ABC
+      base.py                    # CPD ABC + the dense default messages
       independent_evidence.py    # default
       tabular.py
       noisy_or.py  noisy_and.py  # noisy gates
-      deterministic.py           # later
-    bp/                # belief propagation (M2)
+    bp/                  # loopy belief propagation (LoopySolver)
       message.py  engine.py
-  aspic/               # M4
-  metrics/             # M5
-  generate/            # M6
-  viz/                 # later
-  docs/                # SPEC/DECISIONS/ROADMAP, homework_bn_fundamentals.md, noisy_and.md
-  tests/
+  aspic/                 # the argument layer: authoring, compile, Argument
+                         # handle, generator, JAX calibration (see aspic.md)
+  metrics/               # d-separation, structure, loopiness, difficulty,
+                         # manipulability (see metrics.md)
+  visualization/         # matplotlib renderers (arg.render() / bn.render())
+docs/                    # SPEC/DECISIONS/ROADMAP, aspic.md, metrics.md,
+                         # generation.md, fast_messages.md, noisy_and.md, ...
+tests/
+demos/                   # walkthrough notebooks
 ```

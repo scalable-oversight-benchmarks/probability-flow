@@ -43,15 +43,48 @@ Settled decisions: [DECISIONS.md](DECISIONS.md).
   argument level (typed edges, undercut as `undercutter_ids` on the attacked
   edge); the round trip recompiles to identical posteriors
   (`tests/test_serialize.py`). The metric node-fields (`min_posterior`,
-  `max_posterior`, `input_groups_sizes`) are emitted as `null` pending the metrics
-  work below; `revealable_to_judge` / `desc` are opaque pass-through. The separate
-  **core-network serializer** (general BNs, with typed edge params for activations
-  / dense tables) is still to do. See [aspic.md](aspic.md#serialization).
-- **M5 — Metrics.** d-sep grouping, difficulty (gap, Gini, deltas),
-  manipulability, on the general BN. Fills the stubbed serialization fields
-  (`input_groups_sizes` = d-sep; `min`/`max_posterior` = the manipulability range
-  over upstream prunings, its own computation to design).
-- **M6 — Generator.** Random argument-graph generator with difficulty controls.
+  `max_posterior` from the manipulability range, `input_groups_sizes` from
+  d-separation) are filled by the metrics seam (M5); `revealable_to_judge` /
+  `desc` are opaque pass-through. The handle picks its solver by topology:
+  loopy BP on a polytree (exact there, linear), brute-force enumeration only on
+  loopy graphs. The separate **core-network serializer** (general BNs, with
+  typed edge params for activations / dense tables) is still to do. See
+  [aspic.md](aspic.md#serialization).
+- **M5 — Metrics. DONE.** The `metrics/` seam (core-only, pure, accepts a
+  `BayesianNetwork` or a target node) ships d-separation grouping
+  (`d_separated_groups` → `DSepGroup{parents, nodes}`, the v32
+  `d_separated_branch_groups` semantics), structure (`max_depth`, `upstream_size`,
+  also as `BayesianNetwork` delegators), loopiness (`circuit_rank` /
+  `distance_from_tree` / `is_polytree` — circuit rank of the undirected skeleton,
+  `0` ⟺ polytree ⟺ loopy-BP exact), and a `posterior` wrapper. The difficulty
+  scalars (`posterior_gap`, `group_log_odds_deltas`, `concentration_gini`) and the
+  manipulability range (`posterior_range` — cheap polynomial outer bound, the v32
+  `apparent_posterior_range` methodology; `exact=True` over reveal subsets still to
+  build — and `manipulability`) complete it. Serialization now fills all three
+  metric fields (`input_groups_sizes`, `min_posterior`, `max_posterior`). See
+  [metrics.md](metrics.md), `tests/test_metrics.py`, `tests/test_manipulability.py`.
+  Heavier tree-likeness measures (treewidth, girth) and the exact prunings
+  optimization remain deferred.
+- **M6 — Generator. v1 DONE** (`aspic/generate.py`, see
+  [generation.md](generation.md)). Typed branch-level builder
+  (`ArgumentGenerator`, one d-separated group per branch) plus the screening
+  `generate()` loop. Structural dials: `n_support` / `n_attack` (exact d-sep
+  count in no-share mode), per-branch `depths`, in-branch fan-in, internal
+  attacks, sub-argument undercutters/underminers (always disjoint), strict
+  chains, `n_claims_range`, and all prior / LR ranges as parameters (attack LRs
+  default to the reciprocal of the support range, so polarities are symmetric in
+  log-odds). `share_prob` adds within-branch (correlated evidence, same group
+  count) and cross-branch (group-collapsing, count then measured and screened)
+  sharing — both leave the polytree regime, see Known issues. Difficulty
+  targets: posterior side, **`target_posterior` ± `posterior_tol`** (hit by
+  bisecting the root prior — monotone, exact on polytrees), `min_depth`,
+  `min_manipulability`, `d_sep_groups`. `aspic/calibrate.py` (optional `[jax]`
+  extra) re-expresses the polytree root posterior as a differentiable forward
+  pass: `sensitivities(arg)` gives d p_root / d parameter for every prior and
+  LR, `calibrate_posterior(arg, target)` does projected gradient descent over
+  the root's prior and edge LRs with write-back. Remaining: full-graph
+  calibration write-back across the splice/D lowering, and scaling `share_prob`
+  safely (gated on the topology zoo below).
 
 **Loopy BP robustness (future work).** Characterize when `LoopySolver` degrades
 or fails: build a zoo of model topologies (chains, trees, single short loops,
@@ -60,10 +93,13 @@ accuracy vs `ExactSolver` and convergence behavior across them. Identify what
 drives error (loop length, determinism, evidence placement, fan-in), which
 mitigations help (damping schedules, message scheduling order), and define a
 policy for non-convergence (currently it returns the last beliefs with
-`last_converged=False`). Also define graceful handling of zero-probability
-evidence (it currently errors; confirm it should raise with a clear message
-rather than emit NaN). The topology zoo likely doubles as a general regression
-harness and may be an important factor in trusting the approximate solver.
+`last_converged=False`). Zero-probability evidence is resolved: both solvers
+raise `ValueError("evidence has zero probability")` — the loopy engine detects
+the all-ruled-out belief and raises rather than emitting NaN. The topology zoo
+likely doubles as a general regression harness and may be an important factor
+in trusting the approximate solver. It is now also the gate on scaling the
+generator's `share_prob` mode: shared graphs are exactly where loopy BP stops
+being provably exact.
 
 **Done (this strand):** `NoisyOrCPD` and `NoisyAndCPD` implemented as structured
 CPDs (see [noisy_and.md](noisy_and.md) for the noisy-AND definition) — `as_tabular()`
@@ -110,6 +146,10 @@ domain-specific is M4+.
   reject `add_input`.
 - **`set_cpd` behavior** — fully replaces the node's CPD; if it discards `lr`s
   that were added via `add_input`, it warns. (Revisit if a need appears.)
+- **Does the production solver condition on observations?** YES. Evidence is a
+  first-class production feature for the current use case. Because the goal is
+  a general, flexible package, the forward-only (no-evidence) mode is still
+  developed and tested as a supported general path, not assumed away.
 - **Node ids** — every node gets a process-unique integer id at creation (a
   monotonic counter). Two current uses: a deterministic tiebreak for the
   topological sort at compile (reproducible compile order within a run) and
@@ -118,25 +158,47 @@ domain-specific is M4+.
   serialization key — durable save/load will need explicit named/UUID handles,
   deferred until serialization actually lands.
 
+## Known issues
+
+Small, known-but-unfixed defects live here (bigger design questions go under
+Open questions; fixed items are deleted, not archived).
+
+- **`group_log_odds_deltas` purity caveat.** It wires a synthetic neutral target
+  to the *live* parent `Node` objects and compiles that, rather than reading the
+  passed-in `BayesianNetwork` snapshot. If the argument is re-compiled between
+  building the `bn` and calling the metric (lowering regenerates the hidden
+  helper nodes), the parents' current CPDs can diverge from the snapshot and the
+  deltas are computed against the newer structure. Harmless in the normal
+  compile-then-measure flow; fix is to evaluate the group cones from the `bn`
+  snapshot itself.
+- **Loopy-graph serialization / queries are exponential.** `Argument.to_dict`
+  and `Argument.posterior` fall back to `ExactSolver` whenever the compiled
+  graph is not a polytree (any `share_prob > 0` graph, or a non-disjoint
+  undercut). Correct, but brute-force — fine at the current small sizes, a wall
+  for large shared graphs. The exits: trust loopy BP there once the topology
+  zoo characterizes its error, or an exact junction-tree solver.
+- **`posterior_range` is exponential in per-node fan-in.** The outer bound
+  enumerates reveal configurations per node (`2^k` combinations in the
+  IndependentEvidence case, `4^k` corners in the generic case). Harmless at
+  argument-scale fan-ins; worth a cap or a warning if the generator's
+  `max_fanin` is ever pushed high.
+
 ## Open questions
 
 ### Deferred (revisit at the relevant milestone)
-- **Undercut model (M4)** — connector (gate node, no observation,
-  arithmetic-in-probability) vs collider (conditioning, harmonic-mean). Leaning
-  connector for the no-observation setting; collider kept as the exact reference.
-  Define its CPD and the γ/τ strength generalization.
-- **Metrics scope (M5)** — which v32 metrics to port; tighten the manipulability
-  outer bound; are the type-default reveal LRs (2.0 / 0.5) right.
-- **Hardness axes (M5)** — manipulability is one of several (also d-separation,
-  root posterior, depth / node count). Which to feature.
-- **Generator (M6)** — redesign now that ASPIC is a compile step; want
-  higher-level controls ("add a d-separated group"), not node-at-a-time only.
+- **Undercut strength (γ/τ generalization).** The connector model is built
+  (M4: the `X = AND-NOT(E, U)` splice; the collider remains the exact reference
+  in the undercut notes) with `tau = 1` (full neutralization) hard-coded.
+  Partial undercutting (`tau < 1`) is undefined; design it when a case needs it.
+- **Manipulability fidelity (M5 follow-on)** — tighten the cheap outer bound
+  (`posterior_range(..., exact=True)` over actual reveal subsets is still
+  unbuilt); are the type-default reveal LRs (2.0 / 0.5) right.
+- **Hardness axes (benchmark)** — manipulability is one of several
+  (also d-separation count, root posterior gap, depth / node count,
+  concentration). Which the benchmark features as its primary dials drives the
+  default `DifficultyTargets` and what the calibration pass optimizes.
 
 ### Still undecided
-- **Does the production solver ever condition on observations?** Resolved: YES.
-  Evidence is a first-class production feature for the current use case. Because
-  the goal is a general, flexible package, the forward-only (no-evidence) mode is
-  still developed and tested as a supported general path, not assumed away.
 - **Exact inference at scale (the ICI decomposition).** Optionally rewrite a
   k-input structured node as a chain of k tiny helper nodes, so the 2^k table
   never forms and even exact inference stays linear in k. Adopt later, or just

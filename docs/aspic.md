@@ -167,7 +167,10 @@ The argument graph stays mutable until `compile()`, mirroring the core builder.
 Validation at compile: the graph is a DAG (the core compiler already checks);
 support `lr > 1`, rebut `lr < 1`; undermine targets an ordinary premise, not an
 axiom; undercut targets any edge, strict or defeasible (decision 7); binary nodes
-only.
+only. Validation at *authoring*: at most one argumentative edge may join a pair
+of claims — a second `support` / `rebut` / `strict` / `undermine` between the
+same pair raises. This is what lets an undercut be addressed by its endpoints
+and keeps serialized edge ids (`source->target`) unique.
 
 ## Decisions (resolved 2026-06-09)
 
@@ -292,13 +295,16 @@ settled; next step is the `aspic/` module.
 
 ```
 aspic/
-  __init__.py        # re-exports Premise, Axiom, Conclusion, ArgumentWarning, Argument
+  __init__.py        # re-exports the claim constructors, Argument, and the generator
   argument.py        # the claim classes (core Node subclasses) + fluent edge methods
   compile.py         # compile_argument: reachability, validation, lowering passes
   handle.py          # Argument: the assemble() handle (serialization, .bn, metrics)
+  generate.py        # random argument generator (see generation.md)
+  calibrate.py       # JAX target-posterior calibration + sensitivities ([jax] extra)
   visualization.py   # argument-level render (see ../visualization)
 tests/test_aspic.py      # lowering + numerics, under the top-level tests/
 tests/test_serialize.py  # the JSON round-trip
+tests/test_generate.py   # the generator (structural checks + screens)
 ```
 
 `target.compile()` returns the `BayesianNetwork`; `target.assemble()` returns an
@@ -317,8 +323,9 @@ A **node**: `id` (slugified label, suffixed on collision), `type` (`root` /
 `conclusion` / `premise` / `axiomatic premise` — `root` is the target),
 `label`, `desc`, `prior`, `posterior` (probabilities, not log-odds), `cpd_type`
 (read from the compiled node: `IndependentEvidence` / `NoisyOr` / ...), and three
-metric fields **stubbed to `null` until the metrics layer lands**: `min_posterior`,
-`max_posterior`, `input_groups_sizes`. Plus `revealable_to_judge`.
+metric fields filled by the `metrics` seam (see [metrics.md](metrics.md)):
+`input_groups_sizes` (d-separated evidence branches) and `min_posterior` /
+`max_posterior` (the manipulability range). Plus `revealable_to_judge`.
 
 An **edge**: `id`, `type` (`support/defeas` / `rebut` / `strict` / `undermine`),
 `label`, `source`, `target`, `undercutter_ids` (a list — multiple undercutters are
@@ -332,4 +339,4 @@ separate (future) core-network serializer.
 Node-level fields have setters (`node.desc = ...`); edge-level opaque fields
 currently round-trip through the JSON only (no edge-handle API yet).
 
-Built and green (72 tests total: 21 in `test_aspic.py`, 11 in `test_serialize.py`).
+Built and green, covered by `test_aspic.py` and `test_serialize.py`.

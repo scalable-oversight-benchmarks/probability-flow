@@ -2,7 +2,7 @@
 
 The contract is the round trip: `from_json(to_json(arg))` must recompile to a
 network with identical posteriors. The schema is the team-agreed one in
-`docs/aspic.md`; metric fields are stubbed to None until the metrics layer lands.
+`docs/aspic.md`; the metric fields are filled by the `metrics` seam.
 """
 import warnings
 
@@ -60,6 +60,42 @@ def test_save_and_load(tmp_path):
     assert _posteriors(back) == _posteriors(arg)
 
 
+# --- solver choice -----------------------------------------------------------
+
+def test_polytree_serialization_uses_loopy_and_matches_exact():
+    # On a polytree the handle solves with loopy BP (exact there, linear, one
+    # propagation for all nodes) instead of brute-force enumeration, so
+    # serializing a large generated argument does not blow up at 2**n.
+    from probability_flow.core import ExactSolver, LoopySolver
+
+    arg = _biomarker().assemble()
+    assert isinstance(arg.solver, LoopySolver)
+    exact = ExactSolver(arg.bn)
+    for n in arg.to_dict()["nodes"]:
+        node = next(x for x in arg.bn.nodes if x.name == n["label"])
+        assert n["posterior"] == pytest.approx(exact.prob(node, 1), abs=1e-6)
+
+
+def test_loopy_graph_falls_back_to_exact_solver():
+    # a non-disjoint undercut (shared premise) creates a real loop; the handle
+    # must then solve exactly rather than trust loopy BP.
+    from probability_flow.core import ExactSolver
+
+    target = Conclusion("Target", prior=0.5)
+    shared = Premise("Shared", 0.6)
+    mid = Conclusion("Mid", prior=0.4)
+    mid.support(shared, lr=4)
+    target.support(mid, lr=6)
+    undercutter = Conclusion("Undercutter", prior=0.3)
+    undercutter.support(shared, lr=3)
+    target.undercut(mid, by=undercutter)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")           # the non-disjointness warning
+        arg = target.assemble()
+        assert isinstance(arg.solver, ExactSolver)
+
+
 # --- schema shape ----------------------------------------------------------
 
 def test_schema_has_the_agreed_fields():
@@ -69,9 +105,16 @@ def test_schema_has_the_agreed_fields():
         assert set(n) == NODE_KEYS
     for e in d["edges"]:
         assert set(e) == EDGE_KEYS
-    # metric fields are stubbed, not yet computed
+    # the metric fields are computed: input_groups_sizes from d-separation, the
+    # (min, max) manipulability range from posterior_range. The actual posterior
+    # lies within the range; hiding all evidence leaves the target at its 0.5 prior.
     root = next(n for n in d["nodes"] if n["type"] == "root")
-    assert root["min_posterior"] is None and root["input_groups_sizes"] is None
+    assert root["min_posterior"] == pytest.approx(0.5)
+    assert root["max_posterior"] == pytest.approx(0.72368421, abs=1e-6)
+    assert root["min_posterior"] <= root["posterior"] <= root["max_posterior"]
+    # one evidence branch of two real premises (lab reading + equipment fault);
+    # the undercut splice is a hidden helper and is not counted (decision 8).
+    assert root["input_groups_sizes"] == [2]
 
 
 def test_node_types_and_cpd_types():

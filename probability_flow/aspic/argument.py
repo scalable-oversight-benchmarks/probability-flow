@@ -49,6 +49,18 @@ class _Claim(Node):
         self.desc: str | None = None              # a longer description
         self.revealable_to_judge = None           # benchmark metadata, semantics TBD
 
+    def _require_new_edge(self, src: "Node") -> None:
+        """At most one argumentative edge joins a pair of claims. This is what lets
+        an undercut be addressed by its endpoints and keeps serialized edge ids
+        (`source->target`) unique."""
+        if any(s is src for s, _lr, _kind in self._edges) or any(
+            s is src for s in self._strict
+        ):
+            raise ValueError(
+                f"{self.name!r} already has an edge from {src.name!r}; at most one "
+                "argumentative edge may join a pair of claims"
+            )
+
     # --- defeasible and strict support (methods on the downstream conclusion) --
 
     def support(self, src: "Node", lr: float) -> "Node":
@@ -59,6 +71,7 @@ class _Claim(Node):
             raise ValueError(
                 f"support lr must be > 1 (got {lr}); use rebut for an argument against"
             )
+        self._require_new_edge(src)
         self._edges.append((src, float(lr), "support"))
         return src
 
@@ -75,12 +88,14 @@ class _Claim(Node):
                 ArgumentWarning,
                 stacklevel=2,
             )
+        self._require_new_edge(src)
         self._edges.append((src, float(lr), "rebut"))
         return src
 
     def strict(self, src: "Node") -> "Node":
         """Add a strict argument: `src` true forces this conclusion (a rebut cannot
         pull it down). Lowered by parent-divorcing."""
+        self._require_new_edge(src)
         self._strict.append(src)
         return src
 
@@ -96,6 +111,7 @@ class _Claim(Node):
             )
         if not 0 < lr < 1:
             raise ValueError(f"undermine lr must be in (0, 1) (got {lr})")
+        self._require_new_edge(by)
         self._edges.append((by, float(lr), "undermine"))
         return by
 

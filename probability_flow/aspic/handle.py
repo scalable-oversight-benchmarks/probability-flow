@@ -4,22 +4,23 @@ Authoring stays in `argument.py` (free constructors, fluent edges on the
 downstream node). Once an argument is built, `assemble()` wraps its target in an
 `Argument`, the home for everything you do *with* a finished argument: serialize
 it (`to_json` / `from_json` / `save` / `load`), reach the compiled network
-(`.bn`), query a posterior, and — once the metrics layer lands — measure it.
+(`.bn`), query a posterior, and measure it (the `metrics` seam).
 
 Serialization is at the *argument* level, not the compiled BN: the JSON carries
 the typed edges (support / rebut / strict / undermine) and the undercut as an
 `undercutter_ids` field on the edge it attacks, and `from_json` recompiles the BN
 deterministically. The lowered splice / divorced-D helper nodes never appear.
 
-The schema is the team-agreed one in `docs/aspic.md`. Metric fields
-(`min_posterior` / `max_posterior` / `input_groups_sizes`) are emitted as `null`
-until the metrics layer fills them; `revealable_to_judge` and `desc` are carried
-verbatim but the library does not interpret them.
+The schema is the team-agreed one in `docs/aspic.md`. The metric fields
+(`input_groups_sizes` from d-separation, `min_posterior` / `max_posterior` from
+the manipulability range) are filled by the `metrics` seam; `revealable_to_judge`
+and `desc` are carried verbatim but the library does not interpret them.
 """
 from __future__ import annotations
 
 import json
 import re
+import warnings
 from typing import TYPE_CHECKING, Optional
 
 from ..core import ExactSolver
@@ -30,6 +31,11 @@ if TYPE_CHECKING:
     from .argument import _Claim
 
 SCHEMA_VERSION = "0.1"
+
+# Above this many nodes the brute-force ExactSolver fallback (2**n joint
+# enumeration, used only on non-polytree arguments) gets painfully slow. See the
+# "Known issues" note in docs/ROADMAP.md.
+_EXACT_FALLBACK_WARN_NODES = 22
 
 # argument-edge kind (stored on the node) <-> serialized "type"
 _KIND_TO_TYPE = {"support": "support/defeas", "rebut": "rebut", "undermine": "undermine"}
@@ -60,6 +66,7 @@ class Argument:
     def __init__(self, target: "_Claim"):
         self.target = target
         self._bn: Optional["BayesianNetwork"] = None
+        self._solver = None                     # cached; see the `solver` property
         self._edge_meta: dict[str, dict] = {}   # edge id -> {label, revealable_to_judge}
 
     # --- compiled network and queries -------------------------------------
@@ -71,26 +78,74 @@ class Argument:
             self._bn = self.target.compile()
         return self._bn
 
+    @property
+    def solver(self):
+        """The ground-truth solver for this argument, chosen by topology:
+        `LoopySolver` on a polytree (provably exact there, linear in the graph,
+        and one propagation answers every node), `ExactSolver` otherwise (loops;
+        exponential, so only viable on small graphs). Built once, then cached —
+        `LoopySolver` reuses its message passing across queries."""
+        if self._solver is None:
+            from ..core import LoopySolver
+            from ..metrics import is_polytree
+
+            if is_polytree(self.bn):
+                self._solver = LoopySolver(self.bn)
+            else:
+                n = len(self.bn.nodes)
+                if n > _EXACT_FALLBACK_WARN_NODES:
+                    warnings.warn(
+                        f"this argument is not a polytree, so it is solved by "
+                        f"brute-force enumeration of all 2**{n} joint states, which "
+                        "is slow at this size. Keep shared / loopy graphs small "
+                        "until the loopy-BP robustness work lands (docs/ROADMAP.md).",
+                        stacklevel=2,
+                    )
+                self._solver = ExactSolver(self.bn)
+        return self._solver
+
     def posterior(self, node: "Node", evidence=None) -> float:
-        """`P(node = 1 | evidence)` under the compiled network."""
-        return ExactSolver(self.bn).prob(node, 1, evidence=evidence)
+        """`P(node = 1 | evidence)` under the compiled network (see `solver` for
+        how the solver is chosen)."""
+        return self.solver.prob(node, 1, evidence=evidence)
 
     def render(self, **kwargs):
         """Draw the argument view (see `aspic.visualization`); `self.bn.render()`
         draws the compiled network instead."""
         return self.target.render(**kwargs)
 
-    # --- argument-level metrics (stubbed until the metrics layer lands) ----
+    # --- argument-level metrics (delegating to the metrics seam) ----------
 
     def input_groups_sizes(self, node: "Node") -> Optional[list[int]]:
-        """Sizes of the d-separated input groups upstream of `node`. Not yet
-        implemented; returns None."""
-        return None
+        """Sorted evidence-mass sizes of `node`'s d-separated input groups — one
+        entry per independent argument branch, counting **only argument claims**.
+        The lowered helper nodes (the undercut splice `X`, the divorced `D`) are
+        hidden here as everywhere in the argument view (decision 8), so a branch
+        whose cone is pure machinery (a prior-only divorced `D`) drops out. `None`
+        for a node with no inputs (a premise). Sorted for round-trip stability.
 
-    def posterior_range(self, node: "Node") -> tuple[Optional[float], Optional[float]]:
-        """(min, max) posterior of `node` over all prunings of its upstream tree
-        (the manipulability range). Not yet implemented; returns (None, None)."""
-        return (None, None)
+        The underlying `metrics.d_separated_groups` stays BN-level (its `g.nodes`
+        is the full compiled cone); the argument-level filtering happens here, the
+        seam where the abstracted view is the handle's job."""
+        from ..metrics import d_separated_groups
+        from .argument import _Claim
+
+        if not self.bn.compiled_cpd(node).inputs:
+            return None
+        sizes = []
+        for g in d_separated_groups(self.bn, node):
+            claims = sum(1 for x in g.nodes if isinstance(x, _Claim))
+            if claims:                       # drop pure-helper branches (prior-only D)
+                sizes.append(claims)
+        return sorted(sizes)
+
+    def posterior_range(self, node: "Node") -> tuple[float, float]:
+        """(min, max) posterior `node` could be pushed to over partial reveals of
+        its upstream evidence — the manipulability range. The cheap polynomial outer
+        bound; see `metrics.posterior_range` for the reveal model."""
+        from ..metrics import posterior_range
+
+        return posterior_range(self.bn, node)
 
     # --- serialization ----------------------------------------------------
 
@@ -99,7 +154,7 @@ class Argument:
         from .argument import Axiom, Premise, _Claim
 
         bn = self.bn
-        solver = ExactSolver(bn)
+        solver = self.solver
         claims = [c for c in _reachable(self.target) if isinstance(c, _Claim)]
         non_claim = [c for c in _reachable(self.target) if not isinstance(c, _Claim)]
         if non_claim:
@@ -122,19 +177,23 @@ class Argument:
             name = type(bn.compiled_cpd(c).cpd).__name__
             return name[:-3] if name.endswith("CPD") else name
 
-        nodes = [{
-            "id": ids[c],
-            "type": type_of(c),
-            "label": c.name,
-            "desc": c.desc,
-            "prior": float(c.prior),
-            "posterior": float(solver.prob(c, 1)),
-            "min_posterior": None,
-            "max_posterior": None,
-            "input_groups_sizes": None,
-            "cpd_type": cpd_type(c),
-            "revealable_to_judge": c.revealable_to_judge,
-        } for c in claims]
+        def node_dict(c: "_Claim") -> dict:
+            lo, hi = self.posterior_range(c)
+            return {
+                "id": ids[c],
+                "type": type_of(c),
+                "label": c.name,
+                "desc": c.desc,
+                "prior": float(c.prior),
+                "posterior": float(solver.prob(c, 1)),
+                "min_posterior": float(lo),
+                "max_posterior": float(hi),
+                "input_groups_sizes": self.input_groups_sizes(c),
+                "cpd_type": cpd_type(c),
+                "revealable_to_judge": c.revealable_to_judge,
+            }
+
+        nodes = [node_dict(c) for c in claims]
 
         edges = []
         for c in claims:
