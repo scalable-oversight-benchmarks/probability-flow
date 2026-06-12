@@ -1,18 +1,60 @@
-# The package lives in the inner `probability_flow/` directory, so the repo can
-# keep its (hyphenated) name and `import probability_flow` resolves from the repo
-# root regardless of the clone directory's name. pytest puts the repo root on the
-# path (pythonpath = ["."]). The [project] table declares dependencies for
-# tooling/reproducibility; a build-system can be added when packaging for PyPI.
+# The importable package lives in the inner `probability_flow/` directory, so the
+# repo can keep its (hyphenated) name and `import probability_flow` resolves from
+# the repo root regardless of the clone directory's name. pytest puts the repo
+# root on the path (pythonpath = ["."]). Built with hatchling; the wheel and sdist
+# scope themselves to the `probability_flow` package (see [tool.hatch.build]).
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
-name = "probability_flow"
-version = "0.0.1"
+name = "probability-flow"
+version = "0.1.0"
 description = "A from-scratch, modular discrete Bayesian-network library."
+readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["numpy", "matplotlib"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Alex Roman", email = "dr.alexroman@gmail.com" }]
+keywords = [
+    "bayesian-network",
+    "probabilistic-graphical-models",
+    "belief-propagation",
+    "inference",
+    "argumentation",
+    "aspic",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+dependencies = ["numpy"]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+viz = ["matplotlib"]        # optional: the matplotlib renderers (arg.render() / bn.render())
+jax = ["jax"]               # optional: posterior calibration + sensitivities (aspic/calibrate.py)
+dev = ["pytest", "ruff", "matplotlib"]   # matplotlib: the renderer tests + demos
+
+[project.urls]
+Homepage = "https://github.com/scalable-oversight-benchmarks/probability-flow"
+Repository = "https://github.com/scalable-oversight-benchmarks/probability-flow"
+Issues = "https://github.com/scalable-oversight-benchmarks/probability-flow/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["probability_flow"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/probability_flow", "/README.md", "/LICENSE", "/pyproject.toml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
