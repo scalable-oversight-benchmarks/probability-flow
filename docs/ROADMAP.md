@@ -86,20 +86,21 @@ Settled decisions: [DECISIONS.md](DECISIONS.md).
   calibration write-back across the splice/D lowering, and scaling `share_prob`
   safely (gated on the topology zoo below).
 
-**Loopy BP robustness (future work).** Characterize when `LoopySolver` degrades
-or fails: build a zoo of model topologies (chains, trees, single short loops,
-long loops, grids, deterministic loops, dense / high-fan-in graphs) and measure
-accuracy vs `ExactSolver` and convergence behavior across them. Identify what
-drives error (loop length, determinism, evidence placement, fan-in), which
-mitigations help (damping schedules, message scheduling order), and define a
-policy for non-convergence (currently it returns the last beliefs with
-`last_converged=False`). Zero-probability evidence is resolved: both solvers
-raise `ValueError("evidence has zero probability")` — the loopy engine detects
-the all-ruled-out belief and raises rather than emitting NaN. The topology zoo
-likely doubles as a general regression harness and may be an important factor
-in trusting the approximate solver. It is now also the gate on scaling the
-generator's `share_prob` mode: shared graphs are exactly where loopy BP stops
-being provably exact.
+**Loopy BP robustness (first pass done; see [topology_zoo.md](topology_zoo.md)).**
+The topology zoo — sweep the generator's topology knobs, compare `LoopySolver`
+against the exact oracle on every node marginal, bucket by `circuit_rank` — is
+built ([tools/topology_zoo.py](../tools/topology_zoo.py)) and pinned by
+[tests/test_topology_zoo.py](../tests/test_topology_zoo.py). Findings on the graphs
+the generator produces: loopy BP is **exact on polytrees** (≈ 1e-15), and on loops
+it **always converges** (≤ 11 sweeps, zero non-convergence even under a wide-LR /
+dense-sharing stress) and stays within **~4%** of exact on every node. `damping`
+does not change the fixed point (the loopy over-counting bias is inherent), so it is
+unneeded here. Non-convergence is now surfaced rather than silent: `metrics.posterior`
+warns when an iterative solver is passed and does not settle. Zero-probability
+evidence raises in both solvers. **Still open:** error at *larger* loop scale (long /
+many loops, grids) than the `2**n` oracle can reach, and message-scheduling /
+damping-schedule mitigations if such graphs ever bind. This first pass discharges
+the gate on scaling `share_prob` for the small-to-moderate loops the generator emits.
 
 **Done (this strand):** `NoisyOrCPD` and `NoisyAndCPD` implemented as structured
 CPDs (see [noisy_and.md](noisy_and.md) for the noisy-AND definition) — `as_tabular()`
@@ -175,8 +176,9 @@ Open questions; fixed items are deleted, not archived).
   and `Argument.posterior` fall back to `ExactSolver` whenever the compiled
   graph is not a polytree (any `share_prob > 0` graph, or a non-disjoint
   undercut). Correct, but brute-force — fine at the current small sizes, a wall
-  for large shared graphs. The exits: trust loopy BP there once the topology
-  zoo characterizes its error, or an exact junction-tree solver.
+  for large shared graphs. The [topology zoo](topology_zoo.md) now characterizes
+  loopy BP's error there (~4% on the generator's loops, always converging), so
+  trusting it at scale is the near exit; an exact junction-tree solver is the other.
 - **`posterior_range` is exponential in per-node fan-in.** The outer bound
   enumerates reveal configurations per node (`2^k` combinations in the
   IndependentEvidence case, `4^k` corners in the generic case). Harmless at

@@ -201,10 +201,13 @@ graphs small and always report `circuit_rank`.
 ## Not yet (planned)
 
 - **Scaling `share_prob` safely.** Sharing leaves the polytree regime, so screening
-  and serialization fall back to the exact `2**n` solver — fine for small graphs,
-  but the ROADMAP "topology zoo" (characterising loopy-BP error vs topology) is
-  load-bearing before generating large correlated-evidence graphs at scale with the
-  approximate solver.
+  and serialization fall back to the exact `2**n` solver — fine for small graphs.
+  The [topology zoo](topology_zoo.md) now validates that on the loopy graphs the
+  generator produces, loopy BP always converges and stays within ~4% of exact (and
+  is exact on polytrees) — so the approximate solver is the route for large
+  correlated-evidence graphs, with that bounded error as the budget. What remains is
+  characterising error at *larger* loop scale (long / many loops) than the exact
+  oracle can reach.
 - **Full-graph JAX calibration.** `calibrate_posterior` currently writes back the
   root's prior and edge LRs; a projected solve over *every* subtree's parameters
   needs the splice/`D` ↔ authoring-layer write-back mapping.

@@ -20,6 +20,7 @@ and docs/metrics.md.
 """
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Optional
 
 from ..core import ExactSolver
@@ -43,7 +44,20 @@ def posterior(bn_or_target, node: Optional["Node"] = None, evidence=None, *,
     target = node if node is not None else default
     if target is None:
         raise ValueError("posterior needs a target node")
-    return solver(bn).prob(target, 1, evidence=evidence)
+    s = solver(bn)
+    p = s.prob(target, 1, evidence=evidence)
+    # `ExactSolver` is always exact; an iterative solver (`LoopySolver`, the "for
+    # scale" path) is exact only on a polytree and merely a tight approximation on
+    # a loopy graph — and on a graph it cannot settle, a silently non-converged
+    # value is worse than that. Surface it; the flag was otherwise unread.
+    if getattr(s, "last_converged", True) is False:
+        warnings.warn(
+            f"the iterative solver did not converge in {getattr(s, 'last_iters', '?')} "
+            "iterations, so this posterior is an unconverged approximation; raise "
+            "max_iters or add damping, or use the exact solver on a smaller graph.",
+            stacklevel=2,
+        )
+    return p
 
 
 __all__ = [
