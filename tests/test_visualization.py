@@ -2,6 +2,7 @@
 the generator now produces. matplotlib is optional, so the rendering tests skip
 without it; the pure-layout test needs only the geometry.
 """
+import math
 import random
 import warnings
 
@@ -228,6 +229,28 @@ def test_radial_is_deterministic():
     a = radial_positions(arg.bn)
     b = radial_positions(arg.bn)
     assert a == b
+
+
+def test_ring_separation_breaks_coincident_angles():
+    # the bug: a degenerate angle assignment stacked distinct nodes at one point.
+    from probability_flow.visualization.layout import _separate_ring
+
+    out = _separate_ring([0.0, 0.0, 0.0, 0.0], [0, 1, 2, 3], g=0.5)
+    s = sorted(a % (2 * math.pi) for a in out)
+    gaps = [(s[(i + 1) % 4] - s[i]) % (2 * math.pi) for i in range(4)]
+    assert min(gaps) >= 0.5 - 1e-6
+
+
+def test_radial_positions_never_coincide():
+    # no two nodes may share a spot, even on a shared / looping graph.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        arg = _build(2, n_support=3, n_attack=2, max_depth=3, max_fanin=2,
+                     fanin_prob=0.6, share_prob=0.7)
+    pos = list(radial_positions(arg.bn).values())
+    for i in range(len(pos)):
+        for j in range(i + 1, len(pos)):
+            assert math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) > R_NODE
 
 
 def test_radial_renders_both_views(tmp_path):

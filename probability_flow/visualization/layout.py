@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .image import _layers
+from .image import R_NODE, _layers
 
 
 def _sink(bn):
@@ -69,7 +69,8 @@ def _radial_angles(bn, target, inputs_of, gap_frac):
         cur += span + gap
 
     ang: dict = {}
-    for n in bn.nodes:
+    nodes = list(bn.nodes)
+    for i, n in enumerate(nodes):
         cone = ancestors(bn, n) | {n}
         ls = [c for c in cone if not inputs_of[c] and c in leaf_angle]
         if ls:
@@ -77,7 +78,10 @@ def _radial_angles(bn, target, inputs_of, gap_frac):
             ys = float(np.mean([np.sin(leaf_angle[c]) for c in ls]))
             ang[n] = float(np.arctan2(ys, xs))
         else:
-            ang[n] = 0.0
+            # a node with no reachable leaf (a disconnected / malformed sub-graph that
+            # never reaches the root): spread these distinctly rather than stacking
+            # them all at angle 0.
+            ang[n] = 2.0 * np.pi * i / max(1, len(nodes))
     return ang
 
 
@@ -116,6 +120,48 @@ def _relax(pos, R, root_i, ea, eb, sa, sb, mod, k_anchor, *, iters, L0,
     return pos
 
 
+def _separate_ring(angles, tiebreak, g):
+    """Guarantee a minimum angular gap `g` between nodes on one ring. Untouched if
+    they are already at least `g` apart (the common case — the relax spread them);
+    otherwise laid out at a uniform gap starting after the largest empty arc and
+    recentred on the original mean, so distinct nodes never coincide even when the
+    angle assignment is degenerate (a disconnected / malformed sub-graph)."""
+    n = len(angles)
+    if n < 2:
+        return list(angles)
+    twopi = 2.0 * np.pi
+    order = sorted(range(n), key=lambda i: (angles[i] % twopi, tiebreak[i]))
+    a = [angles[order[k]] % twopi for k in range(n)]
+    gaps = [(a[(k + 1) % n] - a[k]) % twopi for k in range(n)]
+    if min(gaps) >= g - 1e-9:
+        return list(angles)
+    g = min(g, twopi / n)                          # even spacing if it cannot fit
+    c = int(np.argmax(gaps))                        # start just after the largest gap
+    seq = [order[(c + 1 + k) % n] for k in range(n)]
+    start = angles[seq[0]]
+    placed = {seq[k]: start + k * g for k in range(n)}
+    cm = float(np.arctan2(np.mean([np.sin(t) for t in angles]),
+                          np.mean([np.cos(t) for t in angles])))
+    shift = cm - (start + (n - 1) / 2.0 * g)        # recentre, don't rotate the ring
+    return [placed[i] + shift for i in range(n)]
+
+
+def _separate_rings(pos, R):
+    """Apply `_separate_ring` to every depth ring so no two nodes overlap."""
+    rings: dict = {}
+    for i in range(len(R)):
+        if R[i] > 0:
+            rings.setdefault(round(float(R[i]), 6), []).append(i)
+    for radius, members in rings.items():
+        if len(members) < 2:
+            continue
+        angs = [float(np.arctan2(pos[i, 1], pos[i, 0])) for i in members]
+        new = _separate_ring(angs, members, (2.3 * R_NODE) / radius)
+        for i, a in zip(members, new):
+            pos[i] = [radius * np.cos(a), radius * np.sin(a)]
+    return pos
+
+
 def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
                      gap_frac=0.22, k_anchor=0.18, dsep_rep=1.8):
     """`{node: (x, y)}` for a root-centred radial layout. `target` defaults to the
@@ -129,7 +175,13 @@ def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
     idx = {n: i for i, n in enumerate(nodes)}
     inputs_of = {n: list(bn.compiled_cpd(n).inputs) for n in nodes}
     edge_dicts = [{"u": inp, "v": n} for n in nodes for inp in inputs_of[n]]
-    depth = np.array([float(_layers(nodes, edge_dicts)[n]) for n in nodes])
+    layer = _layers(nodes, edge_dicts)
+    # `_layers` gives the root (the sink) depth 0; a disconnected node feeds nothing
+    # so it also lands at 0. Push such orphans out to their own ring rather than
+    # piling them on top of the root at the centre.
+    maxl = max(layer.values(), default=0)
+    depth = np.array([0.0 if n is target else float(layer[n] or maxl + 1)
+                      for n in nodes])
 
     ang = _radial_angles(bn, target, inputs_of, gap_frac)
     R = depth * ring
@@ -163,4 +215,5 @@ def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
         sb = np.array([s[1] for s in sibs], dtype=int)
         pos = _relax(pos, R, root_i, ea, eb, sa, sb, mod, anchor,
                      iters=iters, L0=ring)
+    pos = _separate_rings(pos, R)             # guarantee no two nodes overlap
     return {n: (float(pos[idx[n], 0]), float(pos[idx[n], 1])) for n in nodes}
