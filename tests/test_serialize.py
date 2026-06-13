@@ -60,6 +60,18 @@ def test_save_and_load(tmp_path):
     assert _posteriors(back) == _posteriors(arg)
 
 
+def test_loading_empty_or_invalid_json_fails_with_a_clear_message(tmp_path):
+    empty = tmp_path / "empty.json"
+    empty.write_text("")
+    with pytest.raises(ValueError, match="empty JSON"):
+        Argument.load(str(empty))
+
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json")
+    with pytest.raises(ValueError, match="not valid JSON"):
+        Argument.load(str(bad))
+
+
 # --- solver choice -----------------------------------------------------------
 
 def test_polytree_serialization_uses_loopy_and_matches_exact():

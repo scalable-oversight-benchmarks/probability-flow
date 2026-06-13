@@ -212,7 +212,9 @@ def _fit_label(ax, fig, x, y, text: str, is_box: bool):
 
 
 _CLEAR_BUFFER = 1.45      # an edge should clear a node's centre by this * R_NODE
-_CURVE_TRIES = (0.12, 0.2, 0.3, 0.42, 0.58)   # arc3 rad magnitudes, smallest first
+# arc3 rad magnitudes to try, smallest first; the larger bows are only reached when
+# a tight cluster leaves no gentle curve that clears, so a hard case still gets routed.
+_CURVE_TRIES = (0.12, 0.2, 0.3, 0.42, 0.58, 0.75, 0.95)
 
 
 def _ctrl_for_rad(start, end, rad):
@@ -230,12 +232,21 @@ def _bezier_point(start, ctrl, end, t):
             mt * mt * start[1] + 2 * mt * t * ctrl[1] + t * t * end[1])
 
 
-def _curve_clears(start, ctrl, end, obstacles, buffer):
+def _curve_clearance(start, ctrl, end, obstacles):
+    """How close the bowed edge comes to any obstacle node, as a multiple of that
+    node's radius: the minimum over obstacles of (nearest-sampled-distance / r).
+    `inf` with no obstacles; `< buffer` means the curve grazes/penetrates a node."""
     pts = [_bezier_point(start, ctrl, end, i / 18.0) for i in range(19)]
+    best = math.inf
     for q, r in obstacles:
-        if min(math.hypot(q[0] - x, q[1] - y) for x, y in pts) < buffer * r:
-            return False
-    return True
+        d = min(math.hypot(q[0] - x, q[1] - y) for x, y in pts) / r
+        if d < best:
+            best = d
+    return best
+
+
+def _curve_clears(start, ctrl, end, obstacles, buffer):
+    return _curve_clearance(start, ctrl, end, obstacles) >= buffer
 
 
 def _outward_rad(start, end, center):
@@ -277,27 +288,36 @@ def _route_rad(start, end, obstacles, *, buffer=_CLEAR_BUFFER, center=None):
         if out != 0.0 and _curve_clears(start, _ctrl_for_rad(start, end, out), end,
                                          obstacles, buffer * 0.9):
             return out
+    if _curve_clears(start, _ctrl_for_rad(start, end, 0.0), end, obstacles, buffer):
+        return 0.0                                 # straight line is already clear
     dx, dy = end[0] - start[0], end[1] - start[1]
     L2 = dx * dx + dy * dy or 1.0
-    blockers = []
+    # `(dy, -dx)` is the chord's right normal, so a positive rad bows right; a node
+    # on the left (positive cross product) is escaped by bowing right — try that side
+    # first, but try *both*, since a one-sided search picks a direction that may clear
+    # the first blocker only to drive the edge through a node on that side.
+    cross = 0.0
     for q, r in obstacles:
         t = ((q[0] - start[0]) * dx + (q[1] - start[1]) * dy) / L2
         if not (0.02 < t < 0.98):                 # only nodes alongside the shaft
             continue
         px, py = start[0] + t * dx, start[1] + t * dy
         if math.hypot(q[0] - px, q[1] - py) < buffer * r:
-            blockers.append(dx * (q[1] - start[1]) - dy * (q[0] - start[0]))
-    if not blockers:
-        return 0.0
-    # `(dy, -dx)` is the chord's right normal, so a positive rad bows right; a node
-    # on the left (positive cross product) is escaped by bowing right.
-    sign = 1.0 if sum(blockers) >= 0 else -1.0
+            cross += dx * (q[1] - start[1]) - dy * (q[0] - start[0])
+    pref = 1.0 if cross >= 0 else -1.0
+    # Smallest curvature that clears wins; among equal magnitudes the preferred side
+    # is tried first. If nothing fully clears, keep the curve with the most room
+    # (max clearance) rather than emitting one that knowingly cuts through a node.
+    best_rad, best_clear = 0.0, -math.inf
     for mag in _CURVE_TRIES:
-        rad = mag * sign
-        if _curve_clears(start, _ctrl_for_rad(start, end, rad), end, obstacles,
-                         buffer * 0.92):
-            return rad
-    return _CURVE_TRIES[-1] * sign                 # best effort if nothing fully clears
+        for sign in (pref, -pref):
+            rad = mag * sign
+            c = _curve_clearance(start, _ctrl_for_rad(start, end, rad), end, obstacles)
+            if c >= buffer * 0.92:
+                return rad
+            if c > best_clear:
+                best_clear, best_rad = c, rad
+    return best_rad
 
 
 def _arrow(ax, start, end, *, color, linestyle, lw, rad=0.0):

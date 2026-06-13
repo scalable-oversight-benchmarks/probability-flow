@@ -272,10 +272,16 @@ class Argument:
         return arg
 
     @classmethod
-    def from_json(cls, s: str) -> "Argument":
-        return cls.from_dict(json.loads(s))
+    def from_json(cls, s: str, *, source: str = "<string>") -> "Argument":
+        if not s.strip():
+            raise ValueError(f"cannot load an Argument from empty JSON ({source})")
+        try:
+            data = json.loads(s)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{source} is not valid JSON: {exc}") from exc
+        return cls.from_dict(data)
 
     @classmethod
     def load(cls, path: str) -> "Argument":
         with open(path) as f:
-            return cls.from_json(f.read())
+            return cls.from_json(f.read(), source=path)

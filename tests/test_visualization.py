@@ -16,6 +16,8 @@ from probability_flow.visualization.image import (
     MIN_FONT,
     R_NODE,
     X_SPACING,
+    _ctrl_for_rad,
+    _curve_clearance,
     _fit_label,
     _layers,
     _positions,
@@ -148,6 +150,35 @@ def test_route_rad_actually_clears_the_obstacle():
         for t in [i / 40 for i in range(41)]
     )
     assert closest > R_NODE
+
+
+def test_route_rad_switches_sides_when_the_preferred_one_is_blocked():
+    # an edge whose straight line clips a node bows away from it; but if a *second*
+    # node blocks that natural side, a one-sided search would drive the curve through
+    # it. The router must try both sides and land on the one that actually clears.
+    start, end = (0.0, 0.0), (4.0, 0.0)
+    on_chord = (2.0, 0.0)        # forces a bow; with cross==0 the preferred side is +
+    below = (2.0, -1.0)          # ...but the + side (which bows downward) is blocked
+    obstacles = [(on_chord, R_NODE), (below, R_NODE)]
+    rad = _route_rad(start, end, obstacles)
+    assert rad < 0.0             # overrode the preferred side to escape the blocker
+    clr = _curve_clearance(start, _ctrl_for_rad(start, end, rad), end, obstacles)
+    assert clr > 1.0             # and the resulting curve clears every node
+
+
+def test_route_rad_best_effort_returns_the_clearance_maximiser():
+    # boxed in on both sides, the router must return the roomiest curve it can find,
+    # never one it knows cuts through a node. Its choice matches a brute-force sweep.
+    from probability_flow.visualization.image import _CURVE_TRIES
+
+    start, end = (0.0, 0.0), (4.0, 0.0)
+    obstacles = [((2.0, 0.6), R_NODE), ((2.0, -0.6), R_NODE)]
+    rad = _route_rad(start, end, obstacles)
+    chosen = _curve_clearance(start, _ctrl_for_rad(start, end, rad), end, obstacles)
+    best = max(_curve_clearance(start, _ctrl_for_rad(start, end, r), end, obstacles)
+               for r in [0.0] + [m * s for m in _CURVE_TRIES for s in (1.0, -1.0)])
+    assert chosen >= best - 1e-9      # no candidate curve has more room than the pick
+    assert chosen > 1.0               # and it does not penetrate a node
 
 
 def test_marginals_is_polytree_aware_and_fast():
