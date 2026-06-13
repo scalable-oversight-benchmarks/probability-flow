@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Mapping, Optional
 
 from ..visualization import draw_layered, marginals
-from ..visualization.image import _lr_colormap, lr_colorbar_spec
+from ..visualization.image import _lr_colormap, _require_matplotlib, lr_colorbar_spec
 from ..visualization.style import fmt
 from .argument import Axiom, Premise, _Claim
 from .compile import _reachable
@@ -46,6 +46,7 @@ def render_argument(
     `P(=1 | evidence)`; pass `beliefs=False` to skip. `colorbar` / `legend` add the
     LR scale and the colour key (default off). `layout="radial"` puts the target at
     the centre with the d-separated branches fanning outward (default "layered")."""
+    _require_matplotlib()
     claims = [c for c in _reachable(target) if isinstance(c, _Claim)]
     if layout == "radial":
         from ..visualization.layout import radial_positions

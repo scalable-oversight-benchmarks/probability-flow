@@ -41,6 +41,18 @@ _SERIF = {"font.family": "serif",
           "mathtext.fontset": "dejavuserif"}
 
 
+def _require_matplotlib():
+    """The renderers are an optional extra; fail with an actionable message rather
+    than a bare ModuleNotFoundError when matplotlib is not installed."""
+    try:
+        import matplotlib  # noqa: F401
+    except ImportError as exc:  # pragma: no cover - exercised only without the extra
+        raise ImportError(
+            "the rendering layer needs matplotlib, an optional dependency. Install it with: "
+            "pip install 'probability-flow[viz]'"
+        ) from exc
+
+
 def marginals(bn, evidence=None) -> dict:
     """`P(node = 1 | evidence)` for every node, for the node labels. Polytree-aware,
     like the `Argument` handle: one exact `LoopySolver` propagation on a polytree
@@ -317,6 +329,7 @@ def draw_layered(
     node it names. `legend` is a sequence of `(label, style)` where style is
     `{marker, fill}` (a node swatch) or `{color, linestyle}` (an edge swatch).
     Returns the matplotlib Axes."""
+    _require_matplotlib()
     import matplotlib.pyplot as plt
     from matplotlib.patches import Circle, FancyBboxPatch
 
@@ -499,6 +512,7 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
     `colorbar=True` for the LR scale and `legend=True` for the node-colour key.
     A long node name shrinks its font to fit the node (and truncates only if it
     still will not fit); names read best kept short, with the full text in `desc`."""
+    _require_matplotlib()
     if values is None:
         values = marginals(bn, evidence)
     if layout == "radial":
