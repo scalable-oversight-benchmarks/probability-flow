@@ -37,14 +37,20 @@ def render_argument(
     orientation: str = "vertical",
     title: Optional[str] = None,
     path: Optional[str] = None,
+    layout: str = "layered",
 ):
     """Draw the argument rooted at `target`. Support / rebut / undermine edges are
     coloured by their likelihood ratio on the same confirming/disconfirming scale
     as the Bayesian-network view (strict is bold black, undercut purple-dotted onto
     the edge it attacks). Each claim is annotated with its compiled belief
     `P(=1 | evidence)`; pass `beliefs=False` to skip. `colorbar` / `legend` add the
-    LR scale and the colour key (default off)."""
+    LR scale and the colour key (default off). `layout="radial"` puts the target at
+    the centre with the d-separated branches fanning outward (default "layered")."""
     claims = [c for c in _reachable(target) if isinstance(c, _Claim)]
+    if layout == "radial":
+        from ..visualization.layout import radial_positions
+        positions = {**radial_positions(target.compile(), target),
+                     **(positions or {})}
     all_lrs = [lr for c in claims for _src, lr, _kind in c._edges]
     color_for_lr, _ = _lr_colormap(all_lrs)
 

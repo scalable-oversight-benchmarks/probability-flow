@@ -433,10 +433,12 @@ def _legend_entries(cpds) -> list:
 def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
            positions: Optional[Mapping] = None, colorbar: bool = False,
            legend: bool = False, ax=None, orientation: str = "vertical",
-           title: Optional[str] = None, path: Optional[str] = None):
-    """Draw a compiled `BayesianNetwork`. By default the root sits at the bottom;
-    pass `orientation="horizontal"` to lay it out left to right with the root on
-    the right.
+           title: Optional[str] = None, path: Optional[str] = None,
+           layout: str = "layered"):
+    """Draw a compiled `BayesianNetwork`. `layout="layered"` (default) puts the root
+    at the bottom and grows upward; `layout="radial"` puts the root at the centre
+    with the d-separated evidence branches fanning outward (see `layout.py`).
+    `orientation="horizontal"` lays the layered form out left to right instead.
 
     A node with no parents shows its `prior`; a node with parents (or any node
     under evidence) shows its posterior `P`. Observed nodes get a bold amber
@@ -445,6 +447,9 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
     `colorbar=True` for the LR scale and `legend=True` for the node-colour key."""
     if values is None:
         values = marginals(bn, evidence)
+    if layout == "radial":
+        from .layout import radial_positions
+        positions = {**radial_positions(bn), **(positions or {})}
     cpd_of = {n: bn.compiled_cpd(n).cpd for n in bn.nodes}
 
     all_lrs = [edge_lr(cpd_of[n], inp) for n in bn.nodes for inp in cpd_of[n].inputs]

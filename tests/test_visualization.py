@@ -18,6 +18,7 @@ from probability_flow.visualization.image import (
     _route_rad,
     marginals,
 )
+from probability_flow.visualization.layout import _sink, radial_positions
 
 
 def _build(seed, **kw):
@@ -160,3 +161,58 @@ def test_renders_shared_and_undercut_graphs_without_error(tmp_path):
         arg.bn.render(path=str(bn_png))
     assert arg_png.exists() and arg_png.stat().st_size > 0
     assert bn_png.exists() and bn_png.stat().st_size > 0
+
+
+# --- radial layout (root at centre, d-separated branches fan outward) ----------
+
+def _radial_graph():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _build(4, n_support=2, n_attack=1, min_depth=2, max_depth=3,
+                      max_fanin=2, fanin_prob=0.6, share_prob=0.0)
+
+
+def test_radial_centres_the_root_and_rings_by_depth():
+    import math
+
+    arg = _radial_graph()
+    bn = arg.bn
+    pos = radial_positions(bn, ring=2.9)
+    root = _sink(bn)
+    assert root is arg.target
+    # the root sits at the origin...
+    assert math.hypot(*pos[root]) < 1e-9
+    # ...and every other node sits exactly on the ring at its depth (the declutter
+    # only moves nodes around their ring, never off it), so depth == radius / ring.
+    layer = _layers(list(bn.nodes), [{"u": i, "v": n}
+                                     for n in bn.nodes
+                                     for i in bn.compiled_cpd(n).inputs])
+    for n in bn.nodes:
+        if n is root:
+            continue
+        assert abs(math.hypot(*pos[n]) - layer[n] * 2.9) < 1e-6
+        assert layer[n] >= 1                          # nothing else collapses onto the root
+
+
+def test_radial_is_deterministic():
+    arg = _radial_graph()
+    a = radial_positions(arg.bn)
+    b = radial_positions(arg.bn)
+    assert a == b
+
+
+def test_radial_renders_both_views(tmp_path):
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    matplotlib.use("Agg")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        arg = _build(3, n_support=4, n_attack=1, min_depth=2, max_depth=2,
+                     max_fanin=2, fanin_prob=0.5, share_prob=0.3)
+        bn_png = tmp_path / "radial_bn.png"
+        arg_png = tmp_path / "radial_arg.png"
+        arg.bn.render(layout="radial", path=str(bn_png))
+        arg.render(layout="radial", path=str(arg_png))
+    assert bn_png.exists() and bn_png.stat().st_size > 0
+    assert arg_png.exists() and arg_png.stat().st_size > 0
