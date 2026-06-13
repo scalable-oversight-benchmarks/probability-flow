@@ -11,14 +11,27 @@ from probability_flow.aspic import ArgumentGenerator, StructuralParams
 from probability_flow.core import ExactSolver, LoopySolver
 from probability_flow.metrics import circuit_rank, is_polytree
 from probability_flow.visualization.image import (
+    LABEL_MAX_LINES,
     R_NODE,
     X_SPACING,
     _layers,
     _positions,
     _route_rad,
+    _wrap,
     marginals,
 )
 from probability_flow.visualization.layout import _sink, radial_positions
+
+
+def test_long_node_names_are_truncated_to_fit():
+    # a full-sentence name cannot fit a node, so it is truncated and line-capped...
+    out = _wrap("the elevated train gave the witness a fleeting view\nP=0.60")
+    lines = out.split("\n")
+    assert lines[-1] == "P=0.60"                      # the belief line is kept intact
+    assert len(lines) - 1 <= LABEL_MAX_LINES          # the name is capped
+    assert "…" in out                                 # ...with an ellipsis
+    # a short name is left alone (beyond the kept belief line)
+    assert _wrap("Node 5\nP=0.3") == "Node 5\nP=0.3"
 
 
 def _build(seed, **kw):

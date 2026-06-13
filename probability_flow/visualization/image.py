@@ -1,12 +1,18 @@
-"""matplotlib rendering: an in-house layered (DAG) layout and the network
-renderer. matplotlib is imported lazily inside the drawing functions, so importing
-this module (or `probability_flow`) never pulls it in.
+"""matplotlib rendering: the layered (DAG) layout and the network renderer.
+matplotlib is imported lazily inside the drawing functions, so importing this
+module (or `probability_flow`) never pulls it in.
 
-Layout: the root (sink) sits at the bottom and the graph grows upward to the
-leaves. A node's x is the mean of its inputs' x, so each node's inputs sit
-centred over it (a tidy tree, no edges reaching across the figure). Nodes are
-drawn as data-coordinate patches (circle, or box for a leaf premise), so their
-size relative to the spacing is fixed and arrowheads land exactly on the border.
+Two layouts: the default `radial` (root at the centre, evidence radiating outward,
+see `layout.py`) and the `layered` one here (`_positions`: root at the bottom, the
+graph growing upward; a node's x is the mean of its inputs' x, so its inputs sit
+centred over it). Nodes are drawn as data-coordinate patches (circle, or box for a
+leaf premise), so their size relative to the spacing is fixed and arrowheads land
+exactly on the border.
+
+Node names are meant to be **short identifiers** — a node only has room for a couple
+of wrapped lines, so a longer name is truncated with an ellipsis (`LABEL_MAX_CHARS`
+/ `LABEL_MAX_LINES`, see `_fit_name`). Put the full claim text in `desc`, not the
+name.
 """
 from __future__ import annotations
 
@@ -21,12 +27,14 @@ if TYPE_CHECKING:
     from ..core.node import Node
 
 # geometry, in data units (the axes use equal aspect)
-R_NODE = 0.72            # node radius / box half-extent
-X_SPACING = 2.1          # horizontal gap between adjacent leaves
-Y_SPACING = 2.5          # vertical gap between layers
+R_NODE = 0.80            # node radius / box half-extent
+X_SPACING = 2.2          # horizontal gap between adjacent leaves
+Y_SPACING = 2.6          # vertical gap between layers
 IN_PER_UNIT = 0.62       # figure inches per data unit
 FONT = 6.5               # default label point size (the BN renderer's)
-WRAP = 11                # characters before a label line wraps
+WRAP = 13                # characters before a label line wraps
+LABEL_MAX_CHARS = 34     # node names longer than this are truncated with an ellipsis
+LABEL_MAX_LINES = 2      # ...and capped to this many wrapped lines, so they fit a node
 DPI = 200                # saved-image resolution
 _NEUTRAL_EDGE = "#9aa0a6"
 _OBSERVED_EDGE = "#c77d00"   # border for an observed (evidence) node
@@ -139,14 +147,29 @@ def _boundary(center, toward, marker, r=R_NODE):
     return (center[0] + ux * t, center[1] + uy * t)
 
 
+def _fit_name(name: str) -> list[str]:
+    """A node name, made to fit a node: truncated to `LABEL_MAX_CHARS` and wrapped to
+    at most `LABEL_MAX_LINES` lines, both with an ellipsis. A full-sentence name will
+    not fit a node — keep names short (the long text belongs in `desc`)."""
+    name = name.replace("->", " → ").replace("/", " / ")
+    if len(name) > LABEL_MAX_CHARS:
+        name = name[:LABEL_MAX_CHARS - 1].rstrip(" -→/") + "…"
+    lines = textwrap.fill(name, WRAP, break_long_words=False).split("\n")
+    if len(lines) > LABEL_MAX_LINES:
+        lines = lines[:LABEL_MAX_LINES]
+        lines[-1] = lines[-1][:WRAP - 1].rstrip() + "…"
+    return lines
+
+
 def _wrap(text: str) -> str:
-    """Wrap a label to the node width. `->` and `/` (common in auto-named helper
-    nodes) become break opportunities, and words are never split mid-token."""
-    out = []
-    for line in text.split("\n"):
-        line = line.replace("->", " → ").replace("/", " / ")
-        out.append(textwrap.fill(line, WRAP, break_long_words=False))
-    return "\n".join(out)
+    """Lay out a node label to fit the node: the name is truncated and wrapped (see
+    `_fit_name`); a trailing `P=…` / `prior=…` belief line is kept intact below it."""
+    lines = text.split("\n")
+    if len(lines) >= 2 and "=" in lines[-1]:
+        name, tail = "\n".join(lines[:-1]), [lines[-1]]
+    else:
+        name, tail = text, []
+    return "\n".join(_fit_name(name) + tail)
 
 
 _CLEAR_BUFFER = 1.45      # an edge should clear a node's centre by this * R_NODE
@@ -434,17 +457,19 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
            positions: Optional[Mapping] = None, colorbar: bool = False,
            legend: bool = False, ax=None, orientation: str = "vertical",
            title: Optional[str] = None, path: Optional[str] = None,
-           layout: str = "layered"):
-    """Draw a compiled `BayesianNetwork`. `layout="layered"` (default) puts the root
-    at the bottom and grows upward; `layout="radial"` puts the root at the centre
-    with the d-separated evidence branches fanning outward (see `layout.py`).
-    `orientation="horizontal"` lays the layered form out left to right instead.
+           layout: str = "radial"):
+    """Draw a compiled `BayesianNetwork`. `layout="radial"` (default) puts the root
+    at the centre with the d-separated evidence branches fanning outward (see
+    `layout.py`); `layout="layered"` puts the root at the bottom and grows upward,
+    and `orientation="horizontal"` lays that form out left to right.
 
     A node with no parents shows its `prior`; a node with parents (or any node
     under evidence) shows its posterior `P`. Observed nodes get a bold amber
     border. Pass `values={}` to skip the numbers. Likelihood-ratio edges are
     always coloured by their LR (red disconfirming, blue confirming); set
-    `colorbar=True` for the LR scale and `legend=True` for the node-colour key."""
+    `colorbar=True` for the LR scale and `legend=True` for the node-colour key.
+    Node names should be short — a longer name is truncated to fit the node (keep
+    the full claim text in `desc`)."""
     if values is None:
         values = marginals(bn, evidence)
     if layout == "radial":

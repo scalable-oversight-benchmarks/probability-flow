@@ -37,7 +37,7 @@ def render_argument(
     orientation: str = "vertical",
     title: Optional[str] = None,
     path: Optional[str] = None,
-    layout: str = "layered",
+    layout: str = "radial",
 ):
     """Draw the argument rooted at `target`. Support / rebut / undermine edges are
     coloured by their likelihood ratio on the same confirming/disconfirming scale
