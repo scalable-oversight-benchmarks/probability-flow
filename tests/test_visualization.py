@@ -1,0 +1,162 @@
+"""Renderer smoke + layout tests, focused on the non-tree (shared / loopy) graphs
+the generator now produces. matplotlib is optional, so the rendering tests skip
+without it; the pure-layout test needs only the geometry.
+"""
+import random
+import warnings
+
+import pytest
+
+from probability_flow.aspic import ArgumentGenerator, StructuralParams
+from probability_flow.core import ExactSolver, LoopySolver
+from probability_flow.metrics import circuit_rank, is_polytree
+from probability_flow.visualization.image import (
+    R_NODE,
+    X_SPACING,
+    _layers,
+    _positions,
+    _route_rad,
+    marginals,
+)
+
+
+def _build(seed, **kw):
+    p = StructuralParams(**kw)
+    g = ArgumentGenerator(random.Random(seed), p)
+    for _ in range(p.n_support):
+        g.add_support_branch()
+    for _ in range(p.n_attack):
+        g.add_attack_branch()
+    return g.build()
+
+
+def _bn_edges(bn):
+    """The edge list the renderer builds from a compiled network."""
+    return [{"u": inp, "v": n}
+            for n in bn.nodes for inp in bn.compiled_cpd(n).inputs]
+
+
+def _a_shared_graph(seed_range=200):
+    """A genuinely loopy graph with a deeply shared sub-argument."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for s in range(seed_range):
+            arg = _build(s, n_support=3, n_attack=0, min_depth=3, max_depth=3,
+                         max_fanin=2, fanin_prob=0.7, share_prob=0.9,
+                         undercut_prob=0.0, undermine_prob=0.0)
+            if circuit_rank(arg.bn) >= 1:
+                return arg
+    raise AssertionError("no loopy shared graph found")
+
+
+def test_layout_never_superimposes_two_nodes_on_a_shared_graph():
+    # Regression for the de-collision pass: before it, the mean-of-inputs rule
+    # collapsed distinct nodes that share a parent onto the same coordinate (they
+    # drew on top of each other). Every node must now get a distinct position.
+    arg = _a_shared_graph()
+    nodes = list(arg.bn.nodes)
+    pos = _positions(nodes, _bn_edges(arg.bn))
+    coords = [(round(pos[n][0], 6), round(pos[n][1], 6)) for n in nodes]
+    assert len(set(coords)) == len(coords)
+
+
+def test_layout_keeps_a_layer_separated_by_at_least_a_node_width():
+    arg = _a_shared_graph()
+    nodes = list(arg.bn.nodes)
+    edges = _bn_edges(arg.bn)
+    pos = _positions(nodes, edges)
+    layer = _layers(nodes, edges)
+    by_layer: dict = {}
+    for n in nodes:
+        by_layer.setdefault(layer[n], []).append(n)
+    for ns in by_layer.values():
+        xs = sorted(pos[n][0] for n in ns)
+        for a, b in zip(xs, xs[1:]):
+            # adjacent nodes in a layer are at least X_SPACING apart, which exceeds
+            # the node diameter (2 * R_NODE), so circles never overlap.
+            assert b - a >= X_SPACING - 1e-9
+            assert b - a > 2 * R_NODE
+
+
+def test_layout_is_unchanged_on_a_plain_tree():
+    # the de-collision pass must be a no-op when nothing overlaps: a no-share graph
+    # is a tree and its layers are already separated.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        arg = _build(1, n_support=2, n_attack=1, min_depth=2, max_depth=3,
+                     max_fanin=2, share_prob=0.0)
+    nodes = list(arg.bn.nodes)
+    pos = _positions(nodes, _bn_edges(arg.bn))
+    coords = [(round(pos[n][0], 6), round(pos[n][1], 6)) for n in nodes]
+    assert len(set(coords)) == len(coords)
+
+
+def test_route_rad_is_zero_with_no_obstacle_and_bows_around_one():
+    # a clear edge is left straight (the common case — trees are untouched)...
+    assert _route_rad((0.0, 0.0), (4.0, 0.0), [((2.0, 3.0), R_NODE)]) == 0.0
+    # ...but an edge whose straight line passes through a node is bowed away from it.
+    rad = _route_rad((0.0, 0.0), (4.0, 0.0), [((2.0, 0.3), R_NODE)])
+    assert rad != 0.0
+    # the node sits above the chord (left of it), so the curve bows the other way.
+    assert rad > 0.0
+
+
+def test_route_rad_actually_clears_the_obstacle():
+    import math
+
+    start, end = (0.0, 0.0), (4.0, 0.0)
+    q = (2.0, 0.2)
+    rad = _route_rad(start, end, [(q, R_NODE)])
+    # sample the resulting arc3 curve and check it clears the node centre.
+    mx, my = 2.0, 0.0
+    dx, dy = 4.0, 0.0
+    cx, cy = mx + rad * dy, my - rad * dx           # matplotlib arc3 control point
+    closest = min(
+        math.hypot(q[0] - ((1 - t) ** 2 * start[0] + 2 * (1 - t) * t * cx + t ** 2 * end[0]),
+                   q[1] - ((1 - t) ** 2 * start[1] + 2 * (1 - t) * t * cy + t ** 2 * end[1]))
+        for t in [i / 40 for i in range(41)]
+    )
+    assert closest > R_NODE
+
+
+def test_marginals_is_polytree_aware_and_fast():
+    # the renderer's node labels must not brute-force 2**n per node on a big graph.
+    # On a polytree they come from one exact LoopySolver pass; on a small loop from
+    # ExactSolver. Both must be correct.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tree = _build(3, n_support=3, n_attack=2, min_depth=3, max_depth=4,
+                      max_fanin=3, fanin_prob=0.8, share_prob=0.0)
+    assert is_polytree(tree.bn) and len(tree.bn.nodes) >= 20    # too big for brute force
+    m = marginals(tree.bn)
+    ref = LoopySolver(tree.bn).marginals({})
+    for n in tree.bn.nodes:
+        assert abs(m[n] - ref[n][1]) < 1e-12
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        loopy = next(a for s in range(60)
+                     for a in [_build(s, n_support=2, n_attack=1, max_depth=2,
+                                      max_fanin=2, share_prob=0.9)]
+                     if circuit_rank(a.bn) >= 1 and len(a.bn.nodes) <= 13)
+    ml = marginals(loopy.bn)
+    ex = ExactSolver(loopy.bn)
+    for n in loopy.bn.nodes:
+        assert abs(ml[n] - ex.prob(n, 1)) < 1e-9
+
+
+def test_renders_shared_and_undercut_graphs_without_error(tmp_path):
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    matplotlib.use("Agg")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        arg = _build(5, n_support=2, n_attack=1, max_depth=3, max_fanin=2,
+                     share_prob=0.8, undercut_prob=0.4, undermine_prob=0.3)
+        arg_png = tmp_path / "arg.png"
+        bn_png = tmp_path / "bn.png"
+        arg.render(path=str(arg_png))
+        arg.bn.render(path=str(bn_png))
+    assert arg_png.exists() and arg_png.stat().st_size > 0
+    assert bn_png.exists() and bn_png.stat().st_size > 0

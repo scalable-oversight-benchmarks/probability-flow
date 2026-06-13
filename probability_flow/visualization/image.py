@@ -36,10 +36,18 @@ _SERIF = {"font.family": "serif",
 
 
 def marginals(bn, evidence=None) -> dict:
-    """`P(node = 1 | evidence)` for every node, via the exact solver (small graphs
-    only). With `evidence=None` these are the prior-propagated marginals."""
-    from ..core import ExactSolver
+    """`P(node = 1 | evidence)` for every node, for the node labels. Polytree-aware,
+    like the `Argument` handle: one exact `LoopySolver` propagation on a polytree
+    (linear, every node in a single pass), the brute-force `ExactSolver` only on a
+    loop (small graphs — it re-enumerates `2**n` per node, so it is what made
+    rendering a large graph hang). With `evidence=None` these are the
+    prior-propagated marginals."""
+    from ..core import ExactSolver, LoopySolver
+    from ..metrics import is_polytree
 
+    if is_polytree(bn):
+        m = LoopySolver(bn).marginals(evidence)
+        return {n: float(m[n][1]) for n in bn.nodes}
     solver = ExactSolver(bn)
     return {n: solver.prob(n, 1, evidence=evidence) for n in bn.nodes}
 
@@ -95,6 +103,28 @@ def _positions(nodes: Sequence, edges: Sequence[dict],
         if n not in x:
             x[n] = counter[0] * X_SPACING
             counter[0] += 1
+
+    # De-collide within each layer. The mean-of-inputs rule places a node centred
+    # over its parents, which is tidy for a tree but collapses distinct nodes onto
+    # the same coordinate once parents are *shared* (a non-polytree): two siblings
+    # that share an input get the same mean and draw on top of each other. Sweep
+    # each layer left to right enforcing a minimum gap, then recentre so the tidy
+    # shape is preserved. A graph with no overlaps (every tree) is unchanged.
+    by_layer: dict = defaultdict(list)
+    for n in nodes:
+        by_layer[layer[n]].append(n)
+    for ns in by_layer.values():
+        if len(ns) < 2:
+            continue
+        ns.sort(key=lambda n: (x[n], getattr(n, "id", id(n))))
+        before = sum(x[n] for n in ns) / len(ns)
+        for i in range(1, len(ns)):
+            if x[ns[i]] - x[ns[i - 1]] < X_SPACING:
+                x[ns[i]] = x[ns[i - 1]] + X_SPACING
+        shift = before - sum(x[n] for n in ns) / len(ns)
+        for n in ns:
+            x[n] += shift
+
     if orientation == "horizontal":       # root (layer 0) on the right, leaves left
         return {n: (-layer[n] * Y_SPACING, x[n]) for n in nodes}
     return {n: (x[n], layer[n] * Y_SPACING) for n in nodes}
@@ -119,14 +149,71 @@ def _wrap(text: str) -> str:
     return "\n".join(out)
 
 
-def _arrow(ax, start, end, *, color, linestyle, lw):
-    """Draw an arrow. A dashed/dotted edge is split into a dashed shaft and a
-    separate SOLID arrowhead, so the head never looks dashed."""
+_CLEAR_BUFFER = 1.45      # an edge should clear a node's centre by this * R_NODE
+_CURVE_TRIES = (0.12, 0.2, 0.3, 0.42, 0.58)   # arc3 rad magnitudes, smallest first
+
+
+def _ctrl_for_rad(start, end, rad):
+    """The quadratic control point matplotlib's `arc3,rad` uses: the chord midpoint
+    displaced by `rad * (dy, -dx)` (its right normal). Computing it ourselves lets
+    the collision check below match the curve that actually gets drawn."""
+    mx, my = (start[0] + end[0]) / 2, (start[1] + end[1]) / 2
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    return (mx + rad * dy, my - rad * dx)
+
+
+def _bezier_point(start, ctrl, end, t):
+    mt = 1.0 - t
+    return (mt * mt * start[0] + 2 * mt * t * ctrl[0] + t * t * end[0],
+            mt * mt * start[1] + 2 * mt * t * ctrl[1] + t * t * end[1])
+
+
+def _curve_clears(start, ctrl, end, obstacles, buffer):
+    pts = [_bezier_point(start, ctrl, end, i / 18.0) for i in range(19)]
+    for q, r in obstacles:
+        if min(math.hypot(q[0] - x, q[1] - y) for x, y in pts) < buffer * r:
+            return False
+    return True
+
+
+def _route_rad(start, end, obstacles, *, buffer=_CLEAR_BUFFER):
+    """Pick an `arc3` rad that bows the edge clear of any node its straight line
+    would pass through. `0.0` when the straight edge is already clear (the common
+    case, so trees and short edges are untouched). Bows away from the side the
+    blocking nodes sit on, taking the smallest curvature that clears them."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    L2 = dx * dx + dy * dy or 1.0
+    blockers = []
+    for q, r in obstacles:
+        t = ((q[0] - start[0]) * dx + (q[1] - start[1]) * dy) / L2
+        if not (0.02 < t < 0.98):                 # only nodes alongside the shaft
+            continue
+        px, py = start[0] + t * dx, start[1] + t * dy
+        if math.hypot(q[0] - px, q[1] - py) < buffer * r:
+            blockers.append(dx * (q[1] - start[1]) - dy * (q[0] - start[0]))
+    if not blockers:
+        return 0.0
+    # `(dy, -dx)` is the chord's right normal, so a positive rad bows right; a node
+    # on the left (positive cross product) is escaped by bowing right.
+    sign = 1.0 if sum(blockers) >= 0 else -1.0
+    for mag in _CURVE_TRIES:
+        rad = mag * sign
+        if _curve_clears(start, _ctrl_for_rad(start, end, rad), end, obstacles,
+                         buffer * 0.92):
+            return rad
+    return _CURVE_TRIES[-1] * sign                 # best effort if nothing fully clears
+
+
+def _arrow(ax, start, end, *, color, linestyle, lw, rad=0.0):
+    """Draw an arrow, optionally bowed by `rad` (matplotlib `arc3` curvature) to
+    route around a node. A dashed/dotted edge is split into a dashed shaft and a
+    separate SOLID arrowhead, so the head never looks dashed (kept straight)."""
     from matplotlib.patches import FancyArrowPatch
 
     if linestyle in ("-", "solid", None):
         ax.add_patch(FancyArrowPatch(start, end, arrowstyle="-|>", mutation_scale=15,
-                                     shrinkA=0, shrinkB=0, lw=lw, color=color, zorder=1))
+                                     shrinkA=0, shrinkB=0, lw=lw, color=color,
+                                     connectionstyle=f"arc3,rad={rad}", zorder=1))
         return
     dx, dy = end[0] - start[0], end[1] - start[1]
     dist = math.hypot(dx, dy) or 1.0
@@ -201,6 +288,7 @@ def draw_layered(
 
         for e in edges:
             cu = pos[e["u"]]
+            rad = 0.0
             if "attacks" in e:                         # arrow lands on another edge
                 a, b = e["attacks"]
                 end = ((pos[a][0] + pos[b][0]) / 2, (pos[a][1] + pos[b][1]) / 2)
@@ -212,12 +300,15 @@ def draw_layered(
                 gdx, gdy = start[0] - end[0], start[1] - end[1]
                 gd = math.hypot(gdx, gdy) or 1.0
                 end = (end[0] + gdx / gd * 0.06, end[1] + gdy / gd * 0.06)  # small gap
+                # bow the (solid) edge around any node it would otherwise cross.
+                obstacles = [(pos[n], R_NODE) for n in nodes
+                             if n is not e["u"] and n is not e["v"]]
+                rad = _route_rad(start, end, obstacles)
             _arrow(ax, start, end, color=e.get("color", _NEUTRAL_EDGE),
-                   linestyle=e.get("style", "-"), lw=e.get("width", 1.7))
+                   linestyle=e.get("style", "-"), lw=e.get("width", 1.7), rad=rad)
             if e.get("label"):
                 f = e.get("label_pos", 0.5)             # fraction from start to end
-                mx = start[0] + f * (end[0] - start[0])
-                my = start[1] + f * (end[1] - start[1])
+                mx, my = _bezier_point(start, _ctrl_for_rad(start, end, rad), end, f)
                 ax.text(mx, my, e["label"], fontsize=font - 1, ha="center", va="center",
                         zorder=3, bbox=dict(boxstyle="round,pad=0.12", fc="white",
                                             ec="none", alpha=0.85))
