@@ -7,8 +7,11 @@ assignment driven by **d-separation**: each independent evidence branch (a
 d-separated group) gets its own angular sector with a gap between sectors, leaves
 spread across the sector in DFS order so siblings stay adjacent, and every internal
 node sits at the circular mean of its cone's leaves — a node shared across branches
-naturally bridges the sectors it spans. A gentle declutter pass then opens up any
-angular crowding while keeping each node pinned to its depth ring.
+naturally bridges the sectors it spans. A force relaxation then settles related
+nodes (argument edges and co-input siblings) at an equilibrium distance — pushed
+apart when too close, pulled together when too far — so each branch clusters
+instead of spreading maximally, while the radius stays pinned to the depth ring so
+the root remains centred.
 
 `radial_positions(bn, target)` returns `{node: (x, y)}` for feeding the renderer
 via `render(..., layout="radial")`.
@@ -78,27 +81,49 @@ def _radial_angles(bn, target, inputs_of, gap_frac):
     return ang
 
 
-def _declutter(pos, R, root_i, iters):
-    """Repel all node pairs, but re-snap each node to its depth ring every step, so
-    only the angle drifts to open up crowding — the radial structure is preserved."""
+def _relax(pos, R, root_i, ea, eb, sa, sb, mod, k_anchor, *, iters, L0,
+           k_rep=2.2, k_spring=0.7, k_sib=0.45):
+    """Equilibrium-distance relaxation on the angle. All pairs repel (short range,
+    harder across d-separated groups via `mod`); related pairs — argument edges
+    (`ea→eb`) and co-input siblings (`sa,sb`) — sit on springs with rest length
+    `L0`, so they are pushed apart when closer and pulled together when farther,
+    which clusters a branch instead of spreading it maximally. A weak anchor to the
+    radial-tree start (`pos0`) keeps a connected blob from collapsing off-centre,
+    and the radius is re-snapped to the depth ring each step so all of this acts
+    angularly and the root stays at the centre."""
     keep = R > 0
+    pos0 = pos.copy()
     for it in range(iters):
         diff = pos[:, None, :] - pos[None, :, :]
         d2 = (diff ** 2).sum(-1) + 1e-3
-        rep = 0.9 / d2
+        rep = k_rep * mod / d2
         np.fill_diagonal(rep, 0.0)
         disp = (rep[..., None] * diff / np.sqrt(d2)[..., None]).sum(1)
-        pos = pos + disp * (0.15 * (1.0 - it / iters))
+        for ia, ib, k in ((ea, eb, k_spring), (sa, sb, k_sib)):
+            if len(ia):
+                dv = pos[ib] - pos[ia]
+                L = np.hypot(dv[:, 0], dv[:, 1]) + 1e-9
+                f = (k * (L - L0) / L)[:, None] * dv
+                np.add.at(disp, ia, f)
+                np.add.at(disp, ib, -f)
+        disp += k_anchor * (pos0 - pos)
+        dv = disp * (0.1 * (1.0 - 0.8 * it / iters))
+        dn = np.hypot(dv[:, 0], dv[:, 1]) + 1e-9
+        pos = pos + dv * np.minimum(1.0, 0.5 / dn)[:, None]
         pos[root_i] = [0.0, 0.0]
         r = np.hypot(pos[:, 0], pos[:, 1]) + 1e-9
         pos[keep] = (pos[keep] / r[keep, None]) * R[keep, None]
     return pos
 
 
-def radial_positions(bn, target=None, *, ring=2.9, declutter=True, iters=320,
-                     gap_frac=0.22):
+def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
+                     gap_frac=0.22, k_anchor=0.18, dsep_rep=1.8):
     """`{node: (x, y)}` for a root-centred radial layout. `target` defaults to the
-    network's sink (its root). Deterministic."""
+    network's sink (its root). With `relax`, related nodes settle at an equilibrium
+    distance (clustering each branch) while the root stays centred and depths stay
+    ringed. Deterministic."""
+    from ..metrics import d_separated_groups
+
     target = target if target is not None else _sink(bn)
     nodes = list(bn.nodes)
     idx = {n: i for i, n in enumerate(nodes)}
@@ -112,6 +137,30 @@ def radial_positions(bn, target=None, *, ring=2.9, declutter=True, iters=320,
                     for n in nodes])
     root_i = idx[target]
     pos[root_i] = [0.0, 0.0]
-    if declutter:
-        pos = _declutter(pos, R, root_i, iters)
+
+    if relax:
+        groups = d_separated_groups(bn, target)
+        ng = max(1, len(groups))
+        # many independent branches balance themselves around the root, so a light
+        # anchor lets them cluster; few (a densely shared blob) have nothing to fan,
+        # so anchor hard to the radial-tree to keep the root central.
+        anchor = k_anchor * (1.0 + 8.0 / ng ** 2)
+        grp = np.full(len(nodes), -1)
+        for gi, g in enumerate(groups):
+            for n in g.nodes:
+                if grp[idx[n]] == -1:
+                    grp[idx[n]] = gi
+        same = grp[:, None] == grp[None, :]
+        known = (grp[:, None] >= 0) & (grp[None, :] >= 0)
+        mod = np.where(known & ~same, dsep_rep, 1.0)
+
+        ea = np.array([idx[i] for n in nodes for i in inputs_of[n]], dtype=int)
+        eb = np.array([idx[n] for n in nodes for _ in inputs_of[n]], dtype=int)
+        sibs = {(min(idx[i], idx[j]), max(idx[i], idx[j]))
+                for n in nodes for a, i in enumerate(inputs_of[n])
+                for j in inputs_of[n][a + 1:]}
+        sa = np.array([s[0] for s in sibs], dtype=int)
+        sb = np.array([s[1] for s in sibs], dtype=int)
+        pos = _relax(pos, R, root_i, ea, eb, sa, sb, mod, anchor,
+                     iters=iters, L0=ring)
     return {n: (float(pos[idx[n], 0]), float(pos[idx[n], 1])) for n in nodes}
