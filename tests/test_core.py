@@ -145,3 +145,47 @@ def test_diamond_double_counting_is_exact():
     assert np.isclose(diamond, 0.7205882, atol=1e-6)
     assert np.isclose(single, 0.65)
     assert diamond > single  # the diamond double-counts A (a modeling property)
+
+
+# --- partial (pending) networks: authored topology, weights not yet assigned ----
+
+def test_partial_network_compiles_but_refuses_to_solve():
+    from probability_flow.core import BayesianNetwork, PendingWeightError
+
+    guilty = Node("Guilty", prior=0.5)
+    motive = Node("Motive", prior=0.3)
+    alibi = Node("Alibi", prior=0.6)
+    guilty.add_input(motive, lr=4.0)
+    guilty.add_input(alibi)                      # lr deliberately left unassigned
+
+    # the IndependentEvidenceCPD reports the gap as a typed (catchable) error...
+    with pytest.raises(PendingWeightError):
+        guilty.cpd.as_tabular()
+
+    # ...but the network still compiles, keeping the topology for inspection.
+    bn = BayesianNetwork.from_nodes([guilty])
+    assert not bn.is_complete
+    assert bn.pending_nodes() == (guilty,)
+    assert bn.compiled_cpd(guilty).log_table is None
+    assert bn.compiled_cpd(motive).log_table is not None   # the assigned node is fine
+
+    # solving is refused with an actionable message naming the offending node.
+    with pytest.raises(ValueError, match="unassigned edge weights"):
+        ExactSolver(bn)
+
+
+def test_assigning_the_last_weight_completes_the_network():
+    from probability_flow.core import BayesianNetwork
+
+    guilty = Node("Guilty", prior=0.5)
+    alibi = Node("Alibi", prior=0.6)
+    guilty.add_input(alibi)                       # pending
+    assert not BayesianNetwork.from_nodes([guilty]).is_complete
+
+    guilty2 = Node("Guilty", prior=0.5)
+    alibi2 = Node("Alibi", prior=0.6)
+    guilty2.add_input(alibi2, lr=2.0)             # now assigned
+    bn = BayesianNetwork.from_nodes([guilty2])
+    assert bn.is_complete
+    # P = E_alibi[sigmoid(logit(0.5) + alibi*log 2)] = 0.4*0.5 + 0.6*(2/3) = 0.6
+    assert np.isclose(ExactSolver(bn).prob(guilty2, 1), 0.6)

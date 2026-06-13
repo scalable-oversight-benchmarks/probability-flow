@@ -154,7 +154,10 @@ class Argument:
         from .argument import Axiom, Premise, _Claim
 
         bn = self.bn
-        solver = self.solver
+        # a pending argument (some edge weight unassigned) cannot be solved, so the
+        # posterior fields serialize as null; the topology round-trips regardless.
+        complete = bn.is_complete
+        solver = self.solver if complete else None
         claims = [c for c in _reachable(self.target) if isinstance(c, _Claim)]
         non_claim = [c for c in _reachable(self.target) if not isinstance(c, _Claim)]
         if non_claim:
@@ -178,16 +181,16 @@ class Argument:
             return name[:-3] if name.endswith("CPD") else name
 
         def node_dict(c: "_Claim") -> dict:
-            lo, hi = self.posterior_range(c)
+            lo, hi = self.posterior_range(c) if complete else (None, None)
             return {
                 "id": ids[c],
                 "type": type_of(c),
                 "label": c.name,
                 "desc": c.desc,
                 "prior": float(c.prior),
-                "posterior": float(solver.prob(c, 1)),
-                "min_posterior": float(lo),
-                "max_posterior": float(hi),
+                "posterior": float(solver.prob(c, 1)) if solver else None,
+                "min_posterior": None if lo is None else float(lo),
+                "max_posterior": None if hi is None else float(hi),
                 "input_groups_sizes": self.input_groups_sizes(c),
                 "cpd_type": cpd_type(c),
                 "revealable_to_judge": c.revealable_to_judge,

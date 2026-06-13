@@ -22,6 +22,14 @@ if TYPE_CHECKING:
     from .tabular import TabularCPD
 
 
+class PendingWeightError(ValueError):
+    """An edge exists but its weight (an LR, or a noisy activation) is not yet
+    assigned, so the CPD cannot be made into a probability table. Subclasses
+    `ValueError` so existing handlers still catch it; raised distinctly so
+    `BayesianNetwork.from_nodes` can tell a *pending* network (one still being
+    authored — topology drawn, weights TBD) from a genuinely malformed one."""
+
+
 class CPD(ABC):
     node: "Node"  # the node this CPD is for
 

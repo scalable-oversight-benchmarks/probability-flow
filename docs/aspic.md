@@ -113,7 +113,9 @@ Key shapes (all mirroring the core builder):
   intention, default prior, and (for axiom) a no-undermine flag.
 - `conclusion.support(src, lr)` / `conclusion.rebut(src, lr)` add a defeasible edge
   and **return `src`** (like core `add_input`), so an inline source can be built
-  further upstream. `src` may be a premise or another conclusion (chaining).
+  further upstream. `src` may be a premise or another conclusion (chaining). `lr`
+  may be **omitted** to declare the edge before its strength is known (see *Partial
+  arguments* below).
 - `conclusion.strict(src)` adds a strict edge and returns `src`.
 - `attacked.undermine(by=conclusion, lr=...)` attacks a premise. Mechanically a
   rebut (an `lr < 1` input into the attacked node), separated only for ASPIC
@@ -131,6 +133,30 @@ the attacked node; undercut attaches the undercutter at the downstream end of th
 attacked edge). So the whole graph is reachable by walking inputs from the root
 target, the same traversal `compile()` already performs, with no free functions
 and no dangling edge objects.
+
+### Partial arguments: drawing a graph mid-construction
+
+You can declare an edge before you know its strength: `support(src)` / `rebut(src)`
+/ `undermine(by)` accept no `lr`, recording the edge with `lr=None`. This is for
+inspecting a topology as you build it, before every weight is in.
+
+- **Compile / layout / render work.** `compile()` returns a `BayesianNetwork` that
+  keeps the full topology; pending nodes carry a `log_table=None` CPD. `bn.is_complete`
+  is `False` and `bn.pending_nodes()` lists them.
+- **The renderer degrades gracefully.** An unassigned edge draws **dashed and grey**
+  with no `lr=` label (distinct from a deliberate neutral `lr=1` edge). Premises show
+  their prior; a conclusion whose posterior cannot be computed is labelled with its
+  name alone — no number is invented.
+- **Solving is refused, clearly.** `ExactSolver` / `LoopySolver` (and anything that
+  builds one — `posterior`, `posterior_range`, `.solver`) raise a `ValueError` naming
+  the nodes with unassigned weights. Assign every `lr` (an `IndependentEvidenceCPD`
+  uses `lr=1.0` for a deliberately neutral edge) and the network becomes solvable.
+- **Serialization round-trips.** `to_json` writes `lr: null` for a pending edge and
+  null posteriors for the nodes; `from_json` rebuilds the same partial argument.
+
+The typed `PendingWeightError` (a `ValueError` subclass, exported from
+`probability_flow.core`) is what a CPD raises for a missing weight and what
+`from_nodes` catches to mark a node pending.
 
 ### Premise vs conclusion: intention plus warnings
 

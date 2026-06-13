@@ -47,6 +47,7 @@ class LoopySolver:
     ):
         if not 0.0 <= damping < 1.0:
             raise ValueError("damping must be in [0, 1)")
+        network.require_complete()
         self.network = network
         self.max_iters = max_iters
         self.tol = tol

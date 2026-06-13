@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Mapping
 import numpy as np
 
 from .._logmath import log_sigmoid, logit, normalize
-from .base import CPD
+from .base import CPD, PendingWeightError
 from .tabular import TabularCPD
 
 if TYPE_CHECKING:
@@ -83,7 +83,7 @@ class IndependentEvidenceCPD(CPD):
             raise ValueError("IndependentEvidenceCPD requires a binary node")
         for inp, lr in zip(self._inputs, self._lrs):
             if lr is None:
-                raise ValueError(
+                raise PendingWeightError(
                     f"input {inp!r} of {self.node!r} has no lr; pass "
                     "add_input(..., lr=...) (use lr=1.0 for a deliberately neutral edge)"
                 )

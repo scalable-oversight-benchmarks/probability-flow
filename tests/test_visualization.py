@@ -224,6 +224,40 @@ def test_renders_shared_and_undercut_graphs_without_error(tmp_path):
     assert bn_png.exists() and bn_png.stat().st_size > 0
 
 
+def test_marginals_degrades_to_priors_on_a_pending_network():
+    from probability_flow.aspic import Conclusion, Premise
+
+    c = Conclusion("Guilty")
+    m = Premise("Motive", prior=0.3)
+    a = Premise("Alibi", prior=0.7)
+    c.support(m, lr=5.0)
+    c.rebut(a)                       # pending: strength unknown
+    bn = c.compile()
+    assert not bn.is_complete
+
+    m_vals = marginals(bn)
+    # premises show their prior; the conclusion's posterior is omitted (uncomputable).
+    assert m_vals[m] == 0.3 and m_vals[a] == 0.7
+    assert c not in m_vals
+
+
+def test_partial_argument_and_network_render_without_error(tmp_path):
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    matplotlib.use("Agg")
+    from probability_flow.aspic import Conclusion, Premise
+
+    c = Conclusion("Guilty")
+    c.support(Premise("Motive", prior=0.3), lr=5.0)
+    c.support(Premise("Witness"))    # pending
+    c.rebut(Premise("Alibi", prior=0.7))   # pending
+    arg_png = tmp_path / "partial_arg.png"
+    bn_png = tmp_path / "partial_bn.png"
+    c.render(path=str(arg_png), legend=True)
+    c.compile().render(path=str(bn_png), legend=True)
+    assert arg_png.stat().st_size > 0 and bn_png.stat().st_size > 0
+
+
 # --- radial layout (root at centre, d-separated branches fan outward) ----------
 
 def _radial_graph():

@@ -41,7 +41,7 @@ class _Claim(Node):
 
     def __init__(self, name: str, prior: float = 0.5):
         super().__init__(name, prior=prior)
-        self._edges: list[tuple["Node", float, str]] = []  # (src, lr, kind)
+        self._edges: list[tuple["Node", "float | None", str]] = []  # (src, lr, kind)
         self._strict: list["Node"] = []                    # strict sources
         self._undercuts: list[tuple["Node", "Node"]] = []  # (attacked source, undercutter)
         self._no_undermine = False
@@ -63,21 +63,24 @@ class _Claim(Node):
 
     # --- defeasible and strict support (methods on the downstream conclusion) --
 
-    def support(self, src: "Node", lr: float) -> "Node":
+    def support(self, src: "Node", lr: "float | None" = None) -> "Node":
         """Add a defeasible argument *for* this conclusion (`lr > 1`). Returns
         `src`, so an inline source can be built further upstream, as with core
-        `add_input`."""
-        if not lr > 1:
+        `add_input`. `lr` may be omitted (`None`) to declare the edge before its
+        strength is known — the topology compiles and renders (dashed), but the
+        network cannot be solved until every weight is assigned."""
+        if lr is not None and not lr > 1:
             raise ValueError(
                 f"support lr must be > 1 (got {lr}); use rebut for an argument against"
             )
         self._require_new_edge(src)
-        self._edges.append((src, float(lr), "support"))
+        self._edges.append((src, None if lr is None else float(lr), "support"))
         return src
 
-    def rebut(self, src: "Node", lr: float) -> "Node":
-        """Add a defeasible argument *against* this conclusion (`0 < lr < 1`)."""
-        if not 0 < lr < 1:
+    def rebut(self, src: "Node", lr: "float | None" = None) -> "Node":
+        """Add a defeasible argument *against* this conclusion (`0 < lr < 1`). `lr`
+        may be omitted (`None`) to declare the edge before its strength is known."""
+        if lr is not None and not 0 < lr < 1:
             raise ValueError(
                 f"rebut lr must be in (0, 1) (got {lr}); use support for an argument for"
             )
@@ -89,7 +92,7 @@ class _Claim(Node):
                 stacklevel=2,
             )
         self._require_new_edge(src)
-        self._edges.append((src, float(lr), "rebut"))
+        self._edges.append((src, None if lr is None else float(lr), "rebut"))
         return src
 
     def strict(self, src: "Node") -> "Node":
@@ -101,18 +104,19 @@ class _Claim(Node):
 
     # --- attacks (also methods on the downstream node) ------------------------
 
-    def undermine(self, by: "Node", lr: float) -> "Node":
+    def undermine(self, by: "Node", lr: "float | None" = None) -> "Node":
         """Attack this premise with `by` (`0 < lr < 1`). Mechanically a rebut into
         the attacked node, named distinctly because it is the ASPIC-correct verb
-        for attacking a premise. An axiom cannot be undermined."""
+        for attacking a premise. An axiom cannot be undermined. `lr` may be omitted
+        (`None`) to declare the edge before its strength is known."""
         if self._no_undermine:
             raise ValueError(
                 f"cannot undermine {self.name!r}: an axiom has no defeasible premise to attack"
             )
-        if not 0 < lr < 1:
+        if lr is not None and not 0 < lr < 1:
             raise ValueError(f"undermine lr must be in (0, 1) (got {lr})")
         self._require_new_edge(by)
-        self._edges.append((by, float(lr), "undermine"))
+        self._edges.append((by, None if lr is None else float(lr), "undermine"))
         return by
 
     def undercut(self, source: "Node", by: "Node") -> "Node":

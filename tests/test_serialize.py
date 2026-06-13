@@ -60,6 +60,22 @@ def test_save_and_load(tmp_path):
     assert _posteriors(back) == _posteriors(arg)
 
 
+def test_pending_argument_roundtrips_with_null_lrs():
+    # an argument authored before its strengths are known: edges exist, lr is None.
+    from probability_flow.aspic import Conclusion, Premise
+
+    c = Conclusion("Guilty")
+    m = Premise("Motive", prior=0.3)
+    w = Premise("Witness")
+    c.support(m, lr=5.0)        # assigned
+    c.support(w)                # pending
+
+    back = Argument.from_json(c.assemble().to_json())
+    lrs = {src.name: lr for src, lr, _kind in back.target._edges}
+    assert lrs == {"Motive": 5.0, "Witness": None}
+    assert not back.bn.is_complete
+
+
 def test_loading_empty_or_invalid_json_fails_with_a_clear_message(tmp_path):
     empty = tmp_path / "empty.json"
     empty.write_text("")

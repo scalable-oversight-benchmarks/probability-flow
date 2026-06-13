@@ -18,6 +18,7 @@ from .core import (
     Node,
     NoisyAndCPD,
     NoisyOrCPD,
+    PendingWeightError,
     TabularCPD,
 )
 
@@ -38,4 +39,5 @@ __all__ = [
     "IndependentEvidenceCPD",
     "NoisyOrCPD",
     "NoisyAndCPD",
+    "PendingWeightError",
 ]

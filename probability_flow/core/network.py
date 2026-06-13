@@ -7,9 +7,11 @@ and snapshots each node's CPD as a log-table. Inference runs on this snapshot.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING, Iterable, Optional
 
 import numpy as np
+
+from .cpd.base import PendingWeightError
 
 if TYPE_CHECKING:
     from .cpd.base import CPD
@@ -19,7 +21,11 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class CompiledCPD:
     inputs: tuple["Node", ...]
-    log_table: np.ndarray      # shape (*input_cards, node_card), last axis normalizes
+    # the dense log-table (shape (*input_cards, node_card), last axis normalizes), or
+    # None when an edge's weight is still unassigned — a *pending* node, kept so a
+    # half-authored network can be inspected (topology, layout, drawing) before it is
+    # a solvable probabilistic model. Any attempt to solve such a network is refused.
+    log_table: Optional[np.ndarray]
     cpd: "CPD"                 # source distribution; the loopy solver asks it for messages
 
 
@@ -39,6 +45,30 @@ class BayesianNetwork:
 
     def compiled_cpd(self, node: "Node") -> CompiledCPD:
         return self._compiled[node]
+
+    @property
+    def is_complete(self) -> bool:
+        """Whether every node has its CPD fully specified (no pending edge weight).
+        A complete network can be solved; an incomplete one can still be inspected
+        and drawn (the renderer degrades gracefully), but not solved."""
+        return all(c.log_table is not None for c in self._compiled.values())
+
+    def pending_nodes(self) -> tuple["Node", ...]:
+        """The nodes whose CPD is not yet fully specified (an edge weight is unset)."""
+        return tuple(n for n in self._nodes if self._compiled[n].log_table is None)
+
+    def require_complete(self, action: str = "solve") -> None:
+        """Raise if any edge weight is unassigned — the guard the solvers call so a
+        half-authored network fails clearly here instead of deep in the math."""
+        pending = self.pending_nodes()
+        if pending:
+            names = ", ".join(repr(n.name) for n in pending[:5])
+            more = "" if len(pending) <= 5 else f" (+{len(pending) - 5} more)"
+            raise ValueError(
+                f"cannot {action}: {len(pending)} node(s) still have unassigned edge "
+                f"weights ({names}{more}). Assign every lr / activation, or just "
+                "render() the network to preview its topology."
+            )
 
     def render(self, **kwargs):
         """Draw this network with matplotlib. See
@@ -101,7 +131,15 @@ class BayesianNetwork:
         #    O(k) messages; arbitrary tables fall back to the dense default).
         compiled: dict["Node", CompiledCPD] = {}
         for n in topo:
-            tab = n.cpd.as_tabular()
+            try:
+                tab = n.cpd.as_tabular()
+            except PendingWeightError:
+                # an edge weight is still unassigned: keep the topology (so the node
+                # can be laid out and drawn) but mark the table pending. Solving is
+                # refused later by `require_complete`; drawing degrades gracefully.
+                compiled[n] = CompiledCPD(
+                    inputs=tuple(n.cpd.inputs), log_table=None, cpd=n.cpd)
+                continue
             compiled[n] = CompiledCPD(
                 inputs=tuple(tab.inputs),
                 log_table=np.asarray(tab.log_table, dtype=float),

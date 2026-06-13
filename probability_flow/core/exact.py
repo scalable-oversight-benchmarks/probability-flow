@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 class ExactSolver:
     def __init__(self, network: "BayesianNetwork"):
+        network.require_complete()
         self.network = network
 
     def marginal(

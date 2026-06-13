@@ -59,7 +59,15 @@ def marginals(bn, evidence=None) -> dict:
     (linear, every node in a single pass), the brute-force `ExactSolver` only on a
     loop (small graphs — it re-enumerates `2**n` per node, so it is what made
     rendering a large graph hang). With `evidence=None` these are the
-    prior-propagated marginals."""
+    prior-propagated marginals.
+
+    A *pending* network (some edge weight unassigned) cannot be propagated, so this
+    returns only what is known without inference — each input-less node's prior —
+    and omits every posterior that would need a complete model. The renderer then
+    labels those nodes with their name alone."""
+    if not bn.is_complete:
+        return {n: float(n.prior) for n in bn.nodes if not bn.compiled_cpd(n).inputs}
+
     from ..core import ExactSolver, LoopySolver
     from ..metrics import is_polytree
 
@@ -587,6 +595,9 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
                 "u": inp, "v": n, "label": edge_label(cpd, inp),
                 "color": color_for_lr(lr) if lr is not None else _NEUTRAL_EDGE,
                 "width": 2.0 if lr is not None else 1.4,
+                # an unassigned weight draws dashed: "edge exists, strength TBD",
+                # distinct from a deliberate neutral (lr=1) edge.
+                "style": "-" if lr is not None else "--",
             })
 
     def label_of(n):

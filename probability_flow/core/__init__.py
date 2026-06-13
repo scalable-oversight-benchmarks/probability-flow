@@ -9,6 +9,7 @@ from .cpd import (
     IndependentEvidenceCPD,
     NoisyAndCPD,
     NoisyOrCPD,
+    PendingWeightError,
     TabularCPD,
 )
 from .exact import ExactSolver
@@ -26,4 +27,5 @@ __all__ = [
     "IndependentEvidenceCPD",
     "NoisyOrCPD",
     "NoisyAndCPD",
+    "PendingWeightError",
 ]

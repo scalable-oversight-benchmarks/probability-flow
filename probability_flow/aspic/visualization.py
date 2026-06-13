@@ -10,7 +10,12 @@ from __future__ import annotations
 from typing import Mapping, Optional
 
 from ..visualization import draw_layered, marginals
-from ..visualization.image import _lr_colormap, _require_matplotlib, lr_colorbar_spec
+from ..visualization.image import (
+    _NEUTRAL_EDGE,
+    _lr_colormap,
+    _require_matplotlib,
+    lr_colorbar_spec,
+)
 from ..visualization.style import fmt
 from .argument import Axiom, Premise, _Claim
 from .compile import _reachable
@@ -64,8 +69,12 @@ def render_argument(
         # support/rebut/undermine coloured by LR; strict bold black. Emit each edge
         # then its undercutters, so the layout puts an undercutter beside the source
         # it attacks (v=c only sets the layout; the arrow lands on the source->c edge).
-        rows = [(src, {"u": src, "v": c, "label": f"lr={fmt(lr)}",
-                       "color": color_for_lr(lr), "style": "-", "width": 2.0})
+        # a defeasible edge whose lr is not yet assigned draws dashed and grey with
+        # no label ("edge exists, strength TBD"); an assigned one is coloured by lr.
+        rows = [(src, {"u": src, "v": c, "label": "" if lr is None else f"lr={fmt(lr)}",
+                       "color": _NEUTRAL_EDGE if lr is None else color_for_lr(lr),
+                       "style": "--" if lr is None else "-",
+                       "width": 1.4 if lr is None else 2.0})
                 for src, lr, _kind in c._edges]
         rows += [(s, {"u": s, "v": c, "label": "strict", **_STRICT}) for s in c._strict]
 
@@ -123,11 +132,13 @@ def _argument_legend(claims) -> list:
         node_row.append(("conclusion", {"marker": "o", "fill": _CONCLUSION}))
 
     edge_row = []
-    lrs = [lr for c in claims for _src, lr, _kind in c._edges]
+    lrs = [lr for c in claims for _src, lr, _kind in c._edges if lr is not None]
     if any(lr > 1 for lr in lrs):
         edge_row.append(("confirming", {"color": _CONFIRMING, "linestyle": "-"}))
     if any(lr < 1 for lr in lrs):
         edge_row.append(("disconfirming", {"color": _DISCONFIRMING, "linestyle": "-"}))
+    if any(lr is None for c in claims for _src, lr, _kind in c._edges):
+        edge_row.append(("unassigned", {"color": _NEUTRAL_EDGE, "linestyle": "--"}))
     if any(c._strict for c in claims):
         edge_row.append(("strict", {"color": _STRICT["color"], "linestyle": "-"}))
     if any(c._undercuts for c in claims):

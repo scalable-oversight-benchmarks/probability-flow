@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Mapping
 import numpy as np
 
 from .._logmath import normalize
-from .base import CPD
+from .base import CPD, PendingWeightError
 from .tabular import TabularCPD
 
 if TYPE_CHECKING:
@@ -58,7 +58,7 @@ class NoisyOrCPD(CPD):
     def as_tabular(self) -> TabularCPD:
         for inp, a in zip(self._inputs, self._activations):
             if a is None:
-                raise ValueError(
+                raise PendingWeightError(
                     f"input {inp!r} of {self.node!r} has no activation; pass "
                     "add_input(..., activation=...)"
                 )
