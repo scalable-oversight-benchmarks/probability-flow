@@ -53,20 +53,20 @@ def _radial_angles(bn, target, inputs_of, gap_frac):
         return order
 
     group_leaves = [dfs_leaves(list(g.parents)) for g in groups]
-    total = sum(len(gl) for gl in group_leaves) or 1
     ng = max(1, len(groups))
-    # gaps separate sectors only with more than one group; a single (fully shared)
-    # group gets the whole circle.
-    gap = 0.0 if ng <= 1 else gap_frac * 2 * np.pi / ng
-    usable = 2 * np.pi - gap * ng
+    # Give every independent branch an *equal* slot spaced evenly around the whole
+    # circle (not a contiguous, size-proportional arc), so a few large branches plus
+    # some singletons still spread around the root instead of bunching to one side
+    # and shoving the root off-centre. A gap between slots keeps branches distinct.
+    slot = 2 * np.pi / ng
+    half = slot * (1.0 - (gap_frac if ng > 1 else 0.0)) / 2.0
 
     leaf_angle: dict = {}
-    cur = 0.0
-    for gl in group_leaves:
-        span = usable * (len(gl) / total)
+    for gi, gl in enumerate(group_leaves):
+        centre = slot * (gi + 0.5)
+        m = max(1, len(gl))
         for k, leaf in enumerate(gl):
-            leaf_angle[leaf] = cur + span * ((k + 0.5) / max(1, len(gl)))
-        cur += span + gap
+            leaf_angle[leaf] = centre - half + 2 * half * ((k + 0.5) / m)
 
     ang: dict = {}
     nodes = list(bn.nodes)

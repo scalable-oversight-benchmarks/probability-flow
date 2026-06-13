@@ -253,6 +253,30 @@ def test_radial_positions_never_coincide():
             assert math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) > R_NODE
 
 
+def test_radial_spreads_branches_around_the_circle():
+    # several independent branches must fan around the whole circle rather than
+    # bunch into one arc (which shoves the root off-centre).
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        arg = _build(2, n_support=4, n_attack=2, max_depth=2, share_prob=0.0)
+    pos = radial_positions(arg.bn)
+    root = _sink(arg.bn)
+    angs = sorted(math.atan2(pos[n][1], pos[n][0]) % (2 * math.pi)
+                  for n in arg.bn.nodes if n is not root)
+    gaps = [(angs[(i + 1) % len(angs)] - angs[i]) % (2 * math.pi)
+            for i in range(len(angs))]
+    assert max(gaps) < math.radians(170)              # no big empty wedge
+
+
+def test_outward_rad_bows_a_cross_centre_edge():
+    from probability_flow.visualization.image import _outward_rad
+
+    a = (5 * math.cos(math.radians(60)), 5 * math.sin(math.radians(60)))
+    b = (5 * math.cos(math.radians(-60)), 5 * math.sin(math.radians(-60)))
+    assert _outward_rad(a, b, (0.0, 0.0)) != 0.0      # chord cuts the middle -> bow
+    assert _outward_rad((2.0, 0.0), (5.0, 0.0), (0.0, 0.0)) == 0.0  # radial -> straight
+
+
 def test_radial_renders_both_views(tmp_path):
     pytest.importorskip("matplotlib")
     import matplotlib

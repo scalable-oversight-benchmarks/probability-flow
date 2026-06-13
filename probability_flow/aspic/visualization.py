@@ -106,6 +106,7 @@ def render_argument(
         color_of=color_of, label_of=label_of, font=_ARG_FONT,
         ax=ax, title=title, path=path, emphasize=set(evidence or {}),
         positions=positions, orientation=orientation,
+        center=(0.0, 0.0) if layout == "radial" else None,
         colorbar=lr_colorbar_spec(all_lrs) if colorbar else None,
         legend=_argument_legend(claims) if legend else None,
     )

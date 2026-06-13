@@ -238,11 +238,45 @@ def _curve_clears(start, ctrl, end, obstacles, buffer):
     return True
 
 
-def _route_rad(start, end, obstacles, *, buffer=_CLEAR_BUFFER):
+def _outward_rad(start, end, center):
+    """An `arc3` rad that bows a long edge outward, away from `center`, when its
+    straight chord would dip through the middle — so a cross-figure edge (a shared
+    node reaching a consumer in a far sector of the radial layout) arcs around the
+    layout instead of cutting across its centre. `0.0` for a short or near-radial
+    edge, which is left straight."""
+    cx, cy = center
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    L2 = dx * dx + dy * dy
+    if L2 < 1e-9:
+        return 0.0
+    rA = math.hypot(start[0] - cx, start[1] - cy)
+    rB = math.hypot(end[0] - cx, end[1] - cy)
+    inner = min(rA, rB)
+    t = min(1.0, max(0.0, ((cx - start[0]) * dx + (cy - start[1]) * dy) / L2))
+    closest = math.hypot(start[0] + t * dx - cx, start[1] + t * dy - cy)
+    if inner < 1e-6 or closest >= 0.82 * inner:    # does not dip into the middle
+        return 0.0
+    chord = math.sqrt(L2)
+    mx, my = (start[0] + end[0]) / 2 - cx, (start[1] + end[1]) / 2 - cy
+    rM = math.hypot(mx, my) or 1e-9
+    align = (dy / chord * mx - dx / chord * my) / rM   # (dy,-dx) onto outward dir
+    if abs(align) < 0.2:                            # ~radial chord; bowing won't help
+        return 0.0
+    return max(-0.9, min(0.9, 2.0 * (inner - rM) / (chord * align)))
+
+
+def _route_rad(start, end, obstacles, *, buffer=_CLEAR_BUFFER, center=None):
     """Pick an `arc3` rad that bows the edge clear of any node its straight line
     would pass through. `0.0` when the straight edge is already clear (the common
     case, so trees and short edges are untouched). Bows away from the side the
-    blocking nodes sit on, taking the smallest curvature that clears them."""
+    blocking nodes sit on, taking the smallest curvature that clears them. With a
+    `center` (the radial layout's hub), a long edge that would cut across the middle
+    is instead bowed outward around it, as long as that still clears the nodes."""
+    if center is not None:
+        out = _outward_rad(start, end, center)
+        if out != 0.0 and _curve_clears(start, _ctrl_for_rad(start, end, out), end,
+                                         obstacles, buffer * 0.9):
+            return out
     dx, dy = end[0] - start[0], end[1] - start[1]
     L2 = dx * dx + dy * dy or 1.0
     blockers = []
@@ -320,6 +354,7 @@ def draw_layered(
     emphasize: Optional[set] = None,
     positions: Optional[Mapping] = None,
     orientation: str = "vertical",
+    center: Optional[tuple] = None,
 ):
     """Draw a layered DAG. By default the root sits at the bottom and the graph
     grows up; pass `orientation="horizontal"` to lay it out left to right with the
@@ -372,7 +407,7 @@ def draw_layered(
                 # bow the (solid) edge around any node it would otherwise cross.
                 obstacles = [(pos[n], R_NODE) for n in nodes
                              if n is not e["u"] and n is not e["v"]]
-                rad = _route_rad(start, end, obstacles)
+                rad = _route_rad(start, end, obstacles, center=center)
             _arrow(ax, start, end, color=e.get("color", _NEUTRAL_EDGE),
                    linestyle=e.get("style", "-"), lw=e.get("width", 1.7), rad=rad)
             if e.get("label"):
@@ -548,5 +583,5 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
         colorbar=lr_colorbar_spec(all_lrs) if colorbar else None,
         legend=_legend_entries(cpd_of.values()) if legend else None,
         emphasize=set(evidence or {}), positions=positions,
-        orientation=orientation,
+        orientation=orientation, center=(0.0, 0.0) if layout == "radial" else None,
     )
