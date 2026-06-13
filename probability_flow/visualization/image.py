@@ -9,9 +9,9 @@ centred over it). Nodes are drawn as data-coordinate patches (circle, or box for
 leaf premise), so their size relative to the spacing is fixed and arrowheads land
 exactly on the border.
 
-Node names are meant to be **short identifiers** — a node only has room for a couple
-of wrapped lines, so a longer name is truncated with an ellipsis (`LABEL_MAX_CHARS`
-/ `LABEL_MAX_LINES`, see `_fit_name`). Put the full claim text in `desc`, not the
+A node label is fit to the node by shrinking its font down to `MIN_FONT` (see
+`_fit_label`); only a name too long to fit even then is truncated with an ellipsis.
+Names still read best kept short — the full claim text belongs in `desc`, not the
 name.
 """
 from __future__ import annotations
@@ -31,10 +31,8 @@ R_NODE = 0.80            # node radius / box half-extent
 X_SPACING = 2.2          # horizontal gap between adjacent leaves
 Y_SPACING = 2.6          # vertical gap between layers
 IN_PER_UNIT = 0.62       # figure inches per data unit
-FONT = 6.5               # default label point size (the BN renderer's)
-WRAP = 13                # characters before a label line wraps
-LABEL_MAX_CHARS = 34     # node names longer than this are truncated with an ellipsis
-LABEL_MAX_LINES = 2      # ...and capped to this many wrapped lines, so they fit a node
+FONT = 6.5               # preferred label point size; shrinks (to MIN_FONT) to fit
+MIN_FONT = 3.6           # smallest label font before a name is truncated instead
 DPI = 200                # saved-image resolution
 _NEUTRAL_EDGE = "#9aa0a6"
 _OBSERVED_EDGE = "#c77d00"   # border for an observed (evidence) node
@@ -147,29 +145,58 @@ def _boundary(center, toward, marker, r=R_NODE):
     return (center[0] + ux * t, center[1] + uy * t)
 
 
-def _fit_name(name: str) -> list[str]:
-    """A node name, made to fit a node: truncated to `LABEL_MAX_CHARS` and wrapped to
-    at most `LABEL_MAX_LINES` lines, both with an ellipsis. A full-sentence name will
-    not fit a node — keep names short (the long text belongs in `desc`)."""
-    name = name.replace("->", " → ").replace("/", " / ")
-    if len(name) > LABEL_MAX_CHARS:
-        name = name[:LABEL_MAX_CHARS - 1].rstrip(" -→/") + "…"
-    lines = textwrap.fill(name, WRAP, break_long_words=False).split("\n")
-    if len(lines) > LABEL_MAX_LINES:
-        lines = lines[:LABEL_MAX_LINES]
-        lines[-1] = lines[-1][:WRAP - 1].rstrip() + "…"
-    return lines
+def _node_pt_radius(ax, fig, x, y) -> float:
+    """`R_NODE`'s on-screen size in points, so label fitting works at whatever scale
+    the figure ends up (the auto-sized canvas, or a big user-supplied one)."""
+    (x0, _), (x1, _) = ax.transData.transform([(x, y), (x + R_NODE, y)])
+    return abs(x1 - x0) * 72.0 / float(fig.dpi)
 
 
-def _wrap(text: str) -> str:
-    """Lay out a node label to fit the node: the name is truncated and wrapped (see
-    `_fit_name`); a trailing `P=…` / `prior=…` belief line is kept intact below it."""
+def _split_label(text: str):
+    """Separate a node label into its name and a trailing `P=…` / `prior=…` belief
+    line (kept intact, drawn below the name)."""
     lines = text.split("\n")
     if len(lines) >= 2 and "=" in lines[-1]:
-        name, tail = "\n".join(lines[:-1]), [lines[-1]]
-    else:
-        name, tail = text, []
-    return "\n".join(_fit_name(name) + tail)
+        return "\n".join(lines[:-1]), lines[-1]
+    return text, ""
+
+
+def _wrap_to(name: str, cols: int) -> list[str]:
+    name = name.replace("->", " → ").replace("/", " / ")
+    return textwrap.fill(name, max(4, cols), break_long_words=False).split("\n")
+
+
+# a serif glyph is ~0.52 of the point size wide; lines sit ~1.2 point sizes apart.
+_CHAR_W, _LINE_H = 0.52, 1.2
+
+
+def _fit_label(ax, fig, x, y, text: str, is_box: bool):
+    """Fit a node label inside the node by shrinking the font (down to `MIN_FONT`)
+    so a long name stays readable rather than overflowing; only a name too long even
+    at `MIN_FONT` is truncated with an ellipsis. Returns `(text, fontsize)`."""
+    name, belief = _split_label(text)
+    half = _node_pt_radius(ax, fig, x, y) * (0.92 if is_box else 0.74)  # usable radius
+    extra = 1 if belief else 0
+
+    f = FONT
+    while f >= MIN_FONT - 1e-9:
+        cols = max(4, int(2 * half / (_CHAR_W * f)))
+        lines = _wrap_to(name, cols)
+        widest = max((len(s) for s in lines + ([belief] if belief else [])), default=0)
+        if ((len(lines) + extra) * _LINE_H * f <= 2 * half
+                and widest * _CHAR_W * f <= 2 * half):
+            break
+        f -= 0.5
+    else:                                   # doesn't fit even at MIN_FONT: truncate
+        f = MIN_FONT
+        cols = max(4, int(2 * half / (_CHAR_W * f)))
+        rows = max(1, int(2 * half / (_LINE_H * f)) - extra)
+        lines = _wrap_to(name, cols)
+        if len(lines) > rows:
+            lines = lines[:rows]
+            lines[-1] = lines[-1][:cols - 1].rstrip() + "…"
+
+    return "\n".join(lines + ([belief] if belief else [])), f
 
 
 _CLEAR_BUFFER = 1.45      # an edge should clear a node's centre by this * R_NODE
@@ -308,6 +335,12 @@ def draw_layered(
             _, ax = plt.subplots(figsize=(w, h))
         fig = ax.figure
         ax.set_aspect("equal")
+        pad = R_NODE + 0.28
+        ax.set_xlim(min(xs) - pad, max(xs) + pad)
+        ax.set_ylim(min(ys) - pad, max(ys) + pad)
+        ax.axis("off")
+        fig.canvas.draw()                 # finalise the transform so label fitting
+        #                                   sees the real on-screen node size
 
         for e in edges:
             cu = pos[e["u"]]
@@ -348,13 +381,9 @@ def draw_layered(
                     ec=ec, lw=lw, zorder=2))
             else:
                 ax.add_patch(Circle((x, y), R_NODE, fc=color_of(n), ec=ec, lw=lw, zorder=2))
-            ax.text(x, y, _wrap(label_of(n)), fontsize=font, ha="center", va="center",
-                    zorder=4)
+            txt, fsz = _fit_label(ax, fig, x, y, label_of(n), marker_of(n) == "s")
+            ax.text(x, y, txt, fontsize=fsz, ha="center", va="center", zorder=4)
 
-        pad = R_NODE + 0.28
-        ax.set_xlim(min(xs) - pad, max(xs) + pad)
-        ax.set_ylim(min(ys) - pad, max(ys) + pad)
-        ax.axis("off")
         if title:
             ax.set_title(title, fontsize=font + 5, pad=3)
 
@@ -468,8 +497,8 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
     border. Pass `values={}` to skip the numbers. Likelihood-ratio edges are
     always coloured by their LR (red disconfirming, blue confirming); set
     `colorbar=True` for the LR scale and `legend=True` for the node-colour key.
-    Node names should be short — a longer name is truncated to fit the node (keep
-    the full claim text in `desc`)."""
+    A long node name shrinks its font to fit the node (and truncates only if it
+    still will not fit); names read best kept short, with the full text in `desc`."""
     if values is None:
         values = marginals(bn, evidence)
     if layout == "radial":

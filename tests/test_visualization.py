@@ -11,27 +11,43 @@ from probability_flow.aspic import ArgumentGenerator, StructuralParams
 from probability_flow.core import ExactSolver, LoopySolver
 from probability_flow.metrics import circuit_rank, is_polytree
 from probability_flow.visualization.image import (
-    LABEL_MAX_LINES,
+    FONT,
+    MIN_FONT,
     R_NODE,
     X_SPACING,
+    _fit_label,
     _layers,
     _positions,
     _route_rad,
-    _wrap,
     marginals,
 )
 from probability_flow.visualization.layout import _sink, radial_positions
 
 
-def test_long_node_names_are_truncated_to_fit():
-    # a full-sentence name cannot fit a node, so it is truncated and line-capped...
-    out = _wrap("the elevated train gave the witness a fleeting view\nP=0.60")
-    lines = out.split("\n")
-    assert lines[-1] == "P=0.60"                      # the belief line is kept intact
-    assert len(lines) - 1 <= LABEL_MAX_LINES          # the name is capped
-    assert "…" in out                                 # ...with an ellipsis
-    # a short name is left alone (beyond the kept belief line)
-    assert _wrap("Node 5\nP=0.3") == "Node 5\nP=0.3"
+def test_label_font_shrinks_for_long_names_then_truncates():
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(2.6, 2.6))
+    ax.set_aspect("equal")
+    ax.set_xlim(-3, 3)
+    ax.set_ylim(-3, 3)
+    fig.canvas.draw()
+    try:
+        short, sf = _fit_label(ax, fig, 0, 0, "Hi\nP=0.3", False)
+        mid = "the elevated train gave the witness a fleeting obstructed view\nP=0.60"
+        midtxt, mf = _fit_label(ax, fig, 0, 0, mid, False)
+        huge, hf = _fit_label(ax, fig, 0, 0, ("blah " * 300) + "\nP=0.5", False)
+    finally:
+        plt.close(fig)
+
+    assert sf == FONT                                 # a short name uses the full font
+    assert MIN_FONT <= mf < sf                        # a long one shrinks to fit
+    assert midtxt.endswith("P=0.60")                  # the belief line is kept
+    # a name too long to fit even at the floor font is truncated with an ellipsis
+    assert hf == MIN_FONT and "…" in huge and huge.endswith("P=0.5")
 
 
 def _build(seed, **kw):
