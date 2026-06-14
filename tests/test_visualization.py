@@ -333,6 +333,55 @@ def test_radial_spreads_branches_around_the_circle():
     assert max(gaps) < math.radians(170)              # no big empty wedge
 
 
+def test_radial_frames_warm_starts_and_lands_on_the_static_layout():
+    from probability_flow.aspic import Conclusion, Premise
+    from probability_flow.visualization.layout import radial_frames
+
+    c = Conclusion("Guilty")
+    m = Premise("Motive", prior=0.3)
+    w = Premise("Witness", prior=0.7)
+    c.support(m, lr=4.0)
+    c.support(w, lr=3.0)
+    before = radial_positions(c.compile(), c)
+
+    a = Premise("Alibi", prior=0.6)
+    c.rebut(a, lr=0.3)
+    frames = radial_frames(c.compile(), c, init=before)
+
+    assert len(frames) >= 2
+    nodes = set(c.compile().nodes)
+    assert all(set(f) == nodes for f in frames)             # every node in every frame
+    # the root stays pinned at the centre throughout
+    assert all(math.hypot(*f[c]) < 1e-9 for f in frames)
+    # an existing node only nudges: its first-frame spot is near where it was
+    assert math.hypot(frames[0][m][0] - before[m][0],
+                      frames[0][m][1] - before[m][1]) < 1.0
+    # the animation lands exactly on the canonical static layout
+    assert frames[-1] == radial_positions(c.compile(), c, init=before)
+
+
+def test_animate_build_writes_a_gif(tmp_path):
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("PIL")
+    import matplotlib
+    matplotlib.use("Agg")
+    from probability_flow.aspic import Conclusion, Premise
+    from probability_flow.visualization.animate import animate_build
+
+    c = Conclusion("Guilty")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")            # step 0 is a bare conclusion
+        states = [(c.compile(), c)]
+        for nm, lr in [("Motive", 4.0), ("Witness", 3.0)]:
+            c.support(Premise(nm, prior=0.4), lr=lr)
+            states.append((c.compile(), c))
+
+    out = tmp_path / "build.gif"
+    animate_build(states, str(out), iters=40, record_every=8)
+    from PIL import Image
+    assert out.stat().st_size > 0 and Image.open(str(out)).n_frames >= 3
+
+
 def test_outward_rad_bows_a_cross_centre_edge():
     from probability_flow.visualization.image import _outward_rad
 
