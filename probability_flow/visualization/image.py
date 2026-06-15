@@ -36,6 +36,7 @@ MIN_FONT = 3.6           # smallest label font before a name is truncated instea
 DPI = 200                # saved-image resolution
 _NEUTRAL_EDGE = "#9aa0a6"
 _OBSERVED_EDGE = "#c77d00"   # border for an observed (evidence) node
+_CORRELATION = "#2a9d8f"     # teal, undirected dashed: a CorrelatedEvidenceCPD coupling
 _SERIF = {"font.family": "serif",
           "font.serif": ["Times New Roman", "Times", "DejaVu Serif"],
           "mathtext.fontset": "dejavuserif"}
@@ -328,12 +329,20 @@ def _route_rad(start, end, obstacles, *, buffer=_CLEAR_BUFFER, center=None):
     return best_rad
 
 
-def _arrow(ax, start, end, *, color, linestyle, lw, rad=0.0):
+def _arrow(ax, start, end, *, color, linestyle, lw, rad=0.0, arrow=True):
     """Draw an arrow, optionally bowed by `rad` (matplotlib `arc3` curvature) to
     route around a node. A dashed/dotted edge is split into a dashed shaft and a
-    separate SOLID arrowhead, so the head never looks dashed (kept straight)."""
+    separate SOLID arrowhead, so the head never looks dashed (kept straight). With
+    `arrow=False` it is an undirected line (no head) — for symmetric relations
+    like a correlation coupling between two inputs."""
     from matplotlib.patches import FancyArrowPatch
 
+    if not arrow:
+        ax.add_patch(FancyArrowPatch(start, end, arrowstyle="-", linestyle=linestyle,
+                                     mutation_scale=15, shrinkA=0, shrinkB=0, lw=lw,
+                                     color=color, connectionstyle=f"arc3,rad={rad}",
+                                     zorder=1))
+        return
     if linestyle in ("-", "solid", None):
         ax.add_patch(FancyArrowPatch(start, end, arrowstyle="-|>", mutation_scale=15,
                                      shrinkA=0, shrinkB=0, lw=lw, color=color,
@@ -437,7 +446,8 @@ def draw_layered(
                              if n is not e["u"] and n is not e["v"]]
                 rad = _route_rad(start, end, obstacles, center=center)
             _arrow(ax, start, end, color=e.get("color", _NEUTRAL_EDGE),
-                   linestyle=e.get("style", "-"), lw=e.get("width", 1.7), rad=rad)
+                   linestyle=e.get("style", "-"), lw=e.get("width", 1.7), rad=rad,
+                   arrow=e.get("arrow", True))
             if e.get("label"):
                 f = e.get("label_pos", 0.5)             # fraction from start to end
                 mx, my = _bezier_point(start, _ctrl_for_rad(start, end, rad), end, f)
@@ -555,6 +565,9 @@ def _legend_entries(cpds) -> list:
         extra.append(("noisy-AND", {"marker": "o", "fill": "#f6dcdc"}))
     if any(isinstance(c, TabularCPD) for c in cpds):
         extra.append(("undercut splice", {"marker": "o", "fill": "#e6ddf3"}))
+    from ..core.cpd.correlated_evidence import CorrelatedEvidenceCPD
+    if any(isinstance(c, CorrelatedEvidenceCPD) and c.couplings for c in cpds):
+        extra.append(("correlation", {"color": _CORRELATION, "linestyle": "--"}))
     return [r for r in (basic, extra) if r]
 
 
@@ -586,6 +599,8 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
     all_lrs = [edge_lr(cpd_of[n], inp) for n in bn.nodes for inp in cpd_of[n].inputs]
     color_for_lr, _ = _lr_colormap(all_lrs)
 
+    from ..core.cpd.correlated_evidence import CorrelatedEvidenceCPD
+
     edges = []
     for n in bn.nodes:
         cpd = cpd_of[n]
@@ -599,6 +614,13 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
                 # distinct from a deliberate neutral (lr=1) edge.
                 "style": "-" if lr is not None else "--",
             })
+        # a CorrelatedEvidenceCPD also carries pairwise couplings between its
+        # inputs: an undirected dashed teal line, no arrowhead.
+        if isinstance(cpd, CorrelatedEvidenceCPD):
+            for (a, b), J in cpd.couplings.items():
+                edges.append({"u": a, "v": b, "arrow": False, "style": "--",
+                              "color": _CORRELATION, "width": 1.3,
+                              "label": "" if J is None else f"J={fmt(J)}"})
 
     def label_of(n):
         if n not in values:

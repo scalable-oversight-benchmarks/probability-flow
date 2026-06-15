@@ -78,26 +78,30 @@ class IndependentEvidenceCPD(CPD):
         self._inputs.append(input_node)
         self._lrs.append(None if lr is None else float(lr))
 
-    def as_tabular(self) -> TabularCPD:
-        if self.node.cardinality != 2:
-            raise ValueError("IndependentEvidenceCPD requires a binary node")
+    def _score_tensor(self) -> np.ndarray:
+        """The log-odds score table `score[s_1,...,s_k] = logit(prior) + sum_i s_i log(lr_i)`,
+        shape `(2,)*k`. Subclasses extend it (e.g. `CorrelatedEvidenceCPD` adds the
+        pairwise `J_ij s_i s_j` couplings). Raises `PendingWeightError` if any
+        weight is still unassigned."""
         for inp, lr in zip(self._inputs, self._lrs):
             if lr is None:
                 raise PendingWeightError(
                     f"input {inp!r} of {self.node!r} has no lr; pass "
                     "add_input(..., lr=...) (use lr=1.0 for a deliberately neutral edge)"
                 )
-
         k = len(self._inputs)
-        bias = logit(self.node.prior)
-
         # score[s_1, ..., s_k] = bias + sum_i s_i * log(lr_i), vectorized.
-        score = np.full((2,) * k, float(bias))
+        score = np.full((2,) * k, float(logit(self.node.prior)))
         for axis, lr in enumerate(self._lrs):
             idx = [slice(None)] * k
             idx[axis] = 1
             score[tuple(idx)] += np.log(lr)
+        return score
 
+    def as_tabular(self) -> TabularCPD:
+        if self.node.cardinality != 2:
+            raise ValueError("IndependentEvidenceCPD requires a binary node")
+        score = self._score_tensor()
         log_p1 = log_sigmoid(score)    # log sigmoid(score)
         log_p0 = log_sigmoid(-score)   # log (1 - sigmoid(score))
         log_table = np.stack([log_p0, log_p1], axis=-1)

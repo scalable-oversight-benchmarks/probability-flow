@@ -44,6 +44,9 @@ class _Claim(Node):
         self._edges: list[tuple["Node", "float | None", str]] = []  # (src, lr, kind)
         self._strict: list["Node"] = []                    # strict sources
         self._undercuts: list[tuple["Node", "Node"]] = []  # (attacked source, undercutter)
+        # (source_a, source_b, J): residual correlation between two defeasible
+        # sources of this conclusion, lowered to a CorrelatedEvidenceCPD coupling.
+        self._correlations: list[tuple["Node", "Node", "float | None"]] = []
         self._no_undermine = False
         # opaque, serialized but uninterpreted by the library (see docs/aspic.md):
         self.desc: str | None = None              # a longer description
@@ -126,6 +129,39 @@ class _Claim(Node):
         undercutter `by`."""
         self._undercuts.append((source, by))
         return by
+
+    def correlate(self, source_a: "Node", source_b: "Node",
+                  coupling: "float | None" = None) -> "_Claim":
+        """Declare residual correlation between two **defeasible sources** of this
+        conclusion — redundancy (two reports of one fact, a shared cause) or
+        synergy. Lowered to a pairwise `CorrelatedEvidenceCPD` coupling `J`:
+        negative discounts the pair (redundant / sub-additive), positive boosts it.
+        `J` is the engine-native quantity (a caller with a correlation or a pair of
+        conditional probabilities does the inverse map). `coupling` may be omitted
+        to scaffold the pair before its value is chosen. Returns self for chaining.
+
+        This overrides the core `Node.correlate`: a `_Claim` declares the pairing
+        against its argument sources here, and `compile` lowers it onto whichever
+        core node carries the defeasible inputs.
+        """
+        sources = {id(s) for s, _lr, kind in self._edges if kind in ("support", "rebut")}
+        for x in (source_a, source_b):
+            if id(x) not in sources:
+                raise ValueError(
+                    f"{getattr(x, 'name', x)!r} is not a support/rebut source of "
+                    f"{self.name!r}; correlate couples two of its defeasible sources"
+                )
+        if source_a is source_b:
+            raise ValueError("cannot correlate a source with itself")
+        if any({id(source_a), id(source_b)} == {id(a), id(b)}
+               for a, b, _J in self._correlations):
+            raise ValueError(
+                f"{source_a.name!r} and {source_b.name!r} are already correlated on "
+                f"{self.name!r}"
+            )
+        self._correlations.append(
+            (source_a, source_b, None if coupling is None else float(coupling)))
+        return self
 
     def compile(self) -> "BayesianNetwork":
         """Lower this argument (as the target) to a core `BayesianNetwork`."""
