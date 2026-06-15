@@ -42,6 +42,7 @@ dependencies = ["numpy"]
 
 [project.optional-dependencies]
 viz = ["matplotlib"]        # optional: the matplotlib renderers (arg.render() / bn.render())
+webui = ["fastapi", "uvicorn", "matplotlib"]   # optional: the browser network builder (webui/)
 jax = ["jax"]               # optional: posterior calibration + sensitivities (aspic/calibrate.py)
 dev = ["pytest", "ruff", "matplotlib"]   # matplotlib: the renderer tests + demos
 

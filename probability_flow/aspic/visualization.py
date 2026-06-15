@@ -26,6 +26,7 @@ _AXIOM = "#ffe6a8"
 _CONCLUSION = "#ffffff"
 _STRICT = {"color": "#222222", "style": "-", "width": 2.6}    # bold black (forcing)
 _UNDERCUT = {"color": "#7d3c98", "style": ":", "width": 1.6}  # purple, attacks an edge
+_CORRELATION = "#2a9d8f"   # teal, undirected dashed: residual correlation between sources
 _CONFIRMING = "#3b4cc0"     # coolwarm_r extremes, for the legend swatches
 _DISCONFIRMING = "#b40426"
 
@@ -91,6 +92,12 @@ def render_argument(
                 for by in bys:
                     edges.append({"u": by, "v": c, "attacks": (source, c), **_UNDERCUT})
 
+        # residual correlation between two sources: an undirected dashed coupling.
+        for a, b, coupling in getattr(c, "_correlations", []):
+            edges.append({"u": a, "v": b, "arrow": False, "style": "--",
+                          "color": _CORRELATION, "width": 1.3,
+                          "label": "" if coupling is None else f"J={fmt(coupling)}"})
+
     if values is None and beliefs:
         m = marginals(target.compile(), evidence)
         values = {c: m[c] for c in claims if c in m}
@@ -143,4 +150,6 @@ def _argument_legend(claims) -> list:
         edge_row.append(("strict", {"color": _STRICT["color"], "linestyle": "-"}))
     if any(c._undercuts for c in claims):
         edge_row.append(("undercut", {"color": _UNDERCUT["color"], "linestyle": ":"}))
+    if any(getattr(c, "_correlations", None) for c in claims):
+        edge_row.append(("correlation", {"color": _CORRELATION, "linestyle": "--"}))
     return [r for r in (node_row, edge_row) if r]

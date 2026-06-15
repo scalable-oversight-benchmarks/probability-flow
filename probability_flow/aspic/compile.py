@@ -166,6 +166,7 @@ def _lower(c: "_Claim") -> None:
         d = Node(f"{c.name}/defeasible", prior=c.prior)
         for src, lr in defeasible:
             d.add_input(src, lr=lr)
+        _apply_correlations(c, d, resolve)
         c.noisy_or(leak=0.0)
         for src in strict:
             c.add_input(src, activation=1.0)
@@ -173,3 +174,14 @@ def _lower(c: "_Claim") -> None:
     else:
         for src, lr in defeasible:
             c.add_input(src, lr=lr)
+        _apply_correlations(c, c, resolve)
+
+
+def _apply_correlations(c: "_Claim", host: "Node", resolve) -> None:
+    """Lower `c`'s declared source correlations onto `host` — the core node that
+    actually carries the defeasible inputs (the conclusion itself, or its hidden
+    `/defeasible` node when strict edges divorced it). Uses `Node.correlate`
+    explicitly: `c` overrides `correlate` with the argument-level declaration, so
+    the core coupling must be reached through the base class."""
+    for a, b, coupling in getattr(c, "_correlations", []):
+        Node.correlate(host, resolve(a), resolve(b), coupling=coupling)

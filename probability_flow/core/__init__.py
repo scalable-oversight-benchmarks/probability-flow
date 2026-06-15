@@ -6,6 +6,7 @@ and query with the `ExactSolver` (later: loopy BP).
 from .bp import LoopySolver
 from .cpd import (
     CPD,
+    CorrelatedEvidenceCPD,
     IndependentEvidenceCPD,
     NoisyAndCPD,
     NoisyOrCPD,
@@ -25,6 +26,7 @@ __all__ = [
     "CPD",
     "TabularCPD",
     "IndependentEvidenceCPD",
+    "CorrelatedEvidenceCPD",
     "NoisyOrCPD",
     "NoisyAndCPD",
     "PendingWeightError",

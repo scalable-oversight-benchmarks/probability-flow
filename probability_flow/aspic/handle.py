@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from ..core import BayesianNetwork, Node
     from .argument import _Claim
 
-SCHEMA_VERSION = "0.1"
+SCHEMA_VERSION = "0.2"   # 0.2 adds the optional `correlations` array
 
 # Above this many nodes the brute-force ExactSolver fallback (2**n joint
 # enumeration, used only on non-polytree arguments) gets painfully slow. See the
@@ -223,8 +223,19 @@ class Argument:
             for src in c._strict:
                 edges.append(edge(src, "strict", None))
 
+        # residual correlations between two defeasible sources of a conclusion
+        # (lowered to CorrelatedEvidenceCPD couplings); not source->target edges.
+        correlations = []
+        for c in claims:
+            for a, b, coupling in getattr(c, "_correlations", []):
+                correlations.append({
+                    "target": ids[c],
+                    "sources": [ids[a], ids[b]],
+                    "coupling": None if coupling is None else float(coupling),
+                })
+
         return {"version": SCHEMA_VERSION, "target": ids[self.target],
-                "nodes": nodes, "edges": edges}
+                "nodes": nodes, "edges": edges, "correlations": correlations}
 
     def to_json(self, *, indent: int = 2) -> str:
         return json.dumps(self.to_dict(), indent=indent)
@@ -269,6 +280,11 @@ class Argument:
             if ed.get("label") is not None or ed.get("revealable_to_judge") is not None:
                 edge_meta[ed["id"]] = {"label": ed.get("label"),
                                        "revealable_to_judge": ed.get("revealable_to_judge")}
+
+        for cor in data.get("correlations", []):
+            a, b = cor["sources"]
+            by_id[cor["target"]].correlate(
+                by_id[a], by_id[b], coupling=cor.get("coupling"))
 
         arg = cls(by_id[data["target"]])
         arg._edge_meta = edge_meta

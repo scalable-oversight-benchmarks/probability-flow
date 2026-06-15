@@ -93,6 +93,27 @@ class Node:
             )
         self._cpd = cpd
 
+    def correlate(self, input_a, input_b, coupling: float | None = None) -> "Node":
+        """Couple two of this node's inputs, accounting for redundancy / shared
+        cause; returns self for chaining. Upgrades the default
+        `IndependentEvidenceCPD` to a `CorrelatedEvidenceCPD` in place (preserving
+        the lrs already wired with `add_input`), then records the pairwise coupling
+        `J` (negative = redundant / sub-additive, positive = synergistic). Both
+        endpoints must already be inputs. `coupling` may be omitted to scaffold the
+        pair before its value is set.
+        """
+        from .cpd.correlated_evidence import CorrelatedEvidenceCPD
+
+        if not isinstance(self._cpd, CorrelatedEvidenceCPD):
+            if not isinstance(self._cpd, IndependentEvidenceCPD):
+                raise TypeError(
+                    f"correlate requires the default independent-evidence CPD; "
+                    f"{type(self._cpd).__name__} does not support couplings"
+                )
+            self._cpd = CorrelatedEvidenceCPD.from_independent(self._cpd)
+        self._cpd.add_coupling(input_a, input_b, coupling)
+        return self
+
     def noisy_or(self, leak: float = 0.0) -> "Node":
         """Make this node a noisy-OR of its inputs; returns self for chaining.
 

@@ -22,6 +22,8 @@ import numpy as np
 
 from .image import R_NODE, _layers
 
+_COLLIDE = 2.3   # hard-core collision kicks in within this * R_NODE (the min node gap)
+
 
 def _sink(bn):
     """The root: the one node that feeds nothing (no outgoing edge)."""
@@ -86,23 +88,30 @@ def _radial_angles(bn, target, inputs_of, gap_frac):
 
 
 def _relax(pos, R, root_i, ea, eb, sa, sb, mod, k_anchor, *, iters, L0,
-           k_rep=2.2, k_spring=0.7, k_sib=0.45):
+           k_rep=2.2, k_spring=0.7, k_sib=0.45, k_coll=1.4, record=False):
     """Equilibrium-distance relaxation on the angle. All pairs repel (short range,
     harder across d-separated groups via `mod`); related pairs — argument edges
     (`ea→eb`) and co-input siblings (`sa,sb`) — sit on springs with rest length
     `L0`, so they are pushed apart when closer and pulled together when farther,
-    which clusters a branch instead of spreading it maximally. A weak anchor to the
-    radial-tree start (`pos0`) keeps a connected blob from collapsing off-centre,
-    and the radius is re-snapped to the depth ring each step so all of this acts
-    angularly and the root stays at the centre."""
+    which clusters a branch instead of spreading it maximally. Below `_COLLIDE`
+    every pair gets a stiff extra push (the charge's hard core), so the simulation
+    keeps nodes from overlapping on its own rather than relying on a post-hoc snap.
+    A weak anchor to the start (`pos0`) keeps a connected blob from collapsing
+    off-centre, and the radius is re-snapped to the depth ring each step so all of
+    this acts angularly and the root stays at the centre. With `record`, returns
+    `(final, [pos per iteration])` — the trajectory to animate."""
     keep = R > 0
     pos0 = pos.copy()
+    d_min = _COLLIDE * R_NODE
+    frames = []
     for it in range(iters):
         diff = pos[:, None, :] - pos[None, :, :]
         d2 = (diff ** 2).sum(-1) + 1e-3
-        rep = k_rep * mod / d2
-        np.fill_diagonal(rep, 0.0)
-        disp = (rep[..., None] * diff / np.sqrt(d2)[..., None]).sum(1)
+        d = np.sqrt(d2)
+        # soft long-range repulsion + a hard-core collision push within d_min.
+        mag = k_rep * mod / d2 + k_coll * np.maximum(0.0, d_min - d)
+        np.fill_diagonal(mag, 0.0)
+        disp = (mag[..., None] * diff / d[..., None]).sum(1)
         for ia, ib, k in ((ea, eb, k_spring), (sa, sb, k_sib)):
             if len(ia):
                 dv = pos[ib] - pos[ia]
@@ -117,7 +126,9 @@ def _relax(pos, R, root_i, ea, eb, sa, sb, mod, k_anchor, *, iters, L0,
         pos[root_i] = [0.0, 0.0]
         r = np.hypot(pos[:, 0], pos[:, 1]) + 1e-9
         pos[keep] = (pos[keep] / r[keep, None]) * R[keep, None]
-    return pos
+        if record:
+            frames.append(pos.copy())
+    return (pos, frames) if record else pos
 
 
 def _separate_ring(angles, tiebreak, g):
@@ -162,12 +173,15 @@ def _separate_rings(pos, R):
     return pos
 
 
-def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
-                     gap_frac=0.22, k_anchor=0.18, dsep_rep=1.8):
-    """`{node: (x, y)}` for a root-centred radial layout. `target` defaults to the
-    network's sink (its root). With `relax`, related nodes settle at an equilibrium
-    distance (clustering each branch) while the root stays centred and depths stay
-    ringed. Deterministic."""
+def _setup(bn, target, *, ring, gap_frac, k_anchor, dsep_rep, init):
+    """Assemble everything the relaxation needs: resolved target, ring radii `R`,
+    spring index arrays, the d-separation repulsion modulation `mod`, the anchor
+    weight, and the initial positions. With `init` (a previous `{node: (x, y)}`),
+    existing nodes start where they were and a new node spawns at the mean of its
+    already-placed neighbours — a *warm start*, so adding a node nudges the layout
+    locally instead of recomputing it from scratch. `r0` is each node's starting
+    radius (the previous radius, or a new node's spawn radius), used to ease the
+    radial transition when a node's depth ring changes."""
     from ..metrics import d_separated_groups
 
     target = target if target is not None else _sink(bn)
@@ -185,35 +199,103 @@ def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
 
     ang = _radial_angles(bn, target, inputs_of, gap_frac)
     R = depth * ring
+    root_i = idx[target]
     pos = np.array([[R[idx[n]] * np.cos(ang[n]), R[idx[n]] * np.sin(ang[n])]
                     for n in nodes])
-    root_i = idx[target]
     pos[root_i] = [0.0, 0.0]
 
-    if relax:
-        groups = d_separated_groups(bn, target)
-        ng = max(1, len(groups))
-        # many independent branches balance themselves around the root, so a light
-        # anchor lets them cluster; few (a densely shared blob) have nothing to fan,
-        # so anchor hard to the radial-tree to keep the root central.
-        anchor = k_anchor * (1.0 + 8.0 / ng ** 2)
-        grp = np.full(len(nodes), -1)
-        for gi, g in enumerate(groups):
-            for n in g.nodes:
-                if grp[idx[n]] == -1:
-                    grp[idx[n]] = gi
-        same = grp[:, None] == grp[None, :]
-        known = (grp[:, None] >= 0) & (grp[None, :] >= 0)
-        mod = np.where(known & ~same, dsep_rep, 1.0)
+    if init is not None:                       # warm start from the previous layout
+        consumers: dict = {n: [] for n in nodes}
+        for n in nodes:
+            for inp in inputs_of[n]:
+                consumers[inp].append(n)
+        for n in nodes:
+            i = idx[n]
+            if n in init:
+                pos[i] = [float(init[n][0]), float(init[n][1])]
+            else:                              # new node: spawn at its neighbours,
+                nb = [init[m] for m in inputs_of[n] + consumers[n] if m in init]
+                if nb:                         # nudged toward its own ring sector so
+                    #                            it never starts exactly on the centre
+                    pos[i] = 0.85 * np.mean(nb, axis=0) + 0.15 * pos[i]
+        pos[root_i] = [0.0, 0.0]
+    r0 = np.hypot(pos[:, 0], pos[:, 1])
 
-        ea = np.array([idx[i] for n in nodes for i in inputs_of[n]], dtype=int)
-        eb = np.array([idx[n] for n in nodes for _ in inputs_of[n]], dtype=int)
-        sibs = {(min(idx[i], idx[j]), max(idx[i], idx[j]))
-                for n in nodes for a, i in enumerate(inputs_of[n])
-                for j in inputs_of[n][a + 1:]}
-        sa = np.array([s[0] for s in sibs], dtype=int)
-        sb = np.array([s[1] for s in sibs], dtype=int)
-        pos = _relax(pos, R, root_i, ea, eb, sa, sb, mod, anchor,
-                     iters=iters, L0=ring)
-    pos = _separate_rings(pos, R)             # guarantee no two nodes overlap
-    return {n: (float(pos[idx[n], 0]), float(pos[idx[n], 1])) for n in nodes}
+    groups = d_separated_groups(bn, target)
+    ng = max(1, len(groups))
+    # many independent branches balance themselves around the root, so a light
+    # anchor lets them cluster; few (a densely shared blob) have nothing to fan,
+    # so anchor hard to the radial-tree to keep the root central.
+    anchor = k_anchor * (1.0 + 8.0 / ng ** 2)
+    grp = np.full(len(nodes), -1)
+    for gi, g in enumerate(groups):
+        for n in g.nodes:
+            if grp[idx[n]] == -1:
+                grp[idx[n]] = gi
+    same = grp[:, None] == grp[None, :]
+    known = (grp[:, None] >= 0) & (grp[None, :] >= 0)
+    mod = np.where(known & ~same, dsep_rep, 1.0)
+
+    ea = np.array([idx[i] for n in nodes for i in inputs_of[n]], dtype=int)
+    eb = np.array([idx[n] for n in nodes for _ in inputs_of[n]], dtype=int)
+    sibs = {(min(idx[i], idx[j]), max(idx[i], idx[j]))
+            for n in nodes for a, i in enumerate(inputs_of[n])
+            for j in inputs_of[n][a + 1:]}
+    sa = np.array([s[0] for s in sibs], dtype=int)
+    sb = np.array([s[1] for s in sibs], dtype=int)
+    return {"target": target, "nodes": nodes, "idx": idx, "R": R, "r0": r0,
+            "root_i": root_i, "pos": pos, "ea": ea, "eb": eb, "sa": sa, "sb": sb,
+            "mod": mod, "anchor": anchor, "ring": ring}
+
+
+def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
+                     gap_frac=0.22, k_anchor=0.18, dsep_rep=1.8, init=None):
+    """`{node: (x, y)}` for a root-centred radial layout. `target` defaults to the
+    network's sink (its root). With `relax`, related nodes settle at an equilibrium
+    distance (clustering each branch) while the root stays centred and depths stay
+    ringed. `init` warm-starts from a previous layout (see `_setup`); without it the
+    result is deterministic."""
+    s = _setup(bn, target, ring=ring, gap_frac=gap_frac, k_anchor=k_anchor,
+               dsep_rep=dsep_rep, init=init)
+    pos = s["pos"]
+    if relax:
+        pos = _relax(pos, s["R"], s["root_i"], s["ea"], s["eb"], s["sa"], s["sb"],
+                     s["mod"], s["anchor"], iters=iters, L0=ring)
+    pos = _separate_rings(pos, s["R"])         # guarantee no two nodes overlap
+    idx = s["idx"]
+    return {n: (float(pos[idx[n], 0]), float(pos[idx[n], 1])) for n in s["nodes"]}
+
+
+def radial_frames(bn, target=None, *, init=None, ring=2.9, iters=240,
+                  record_every=6, gap_frac=0.22, k_anchor=0.18, dsep_rep=1.8,
+                  ease=True):
+    """A list of `{node: (x, y)}` snapshots tracing the force relaxation from `init`
+    (the previous layout) to the settled layout — the trajectory to animate, like
+    Obsidian's graph breathing when a node is added. Existing nodes barely move; a
+    new node spawns at its attachment point and glides out to its depth ring (its
+    radius eased from the spawn radius to the ring, so a depth change reads as a
+    smooth slide rather than a teleport). The final frame is exactly the canonical
+    static `radial_positions`, so the animation lands on the real layout."""
+    s = _setup(bn, target, ring=ring, gap_frac=gap_frac, k_anchor=k_anchor,
+               dsep_rep=dsep_rep, init=init)
+    _, frames = _relax(s["pos"], s["R"], s["root_i"], s["ea"], s["eb"], s["sa"],
+                       s["sb"], s["mod"], s["anchor"], iters=iters, L0=ring,
+                       record=True)
+    frames = frames[::max(1, record_every)]
+    nodes, idx, R, r0, root_i = (s["nodes"], s["idx"], s["R"], s["r0"], s["root_i"])
+    out = []
+    T = len(frames)
+    for t, arr in enumerate(frames):
+        frac = (t + 1) / T
+        e = frac * frac * (3 - 2 * frac) if ease else frac     # smoothstep
+        f = {}
+        for n in nodes:
+            i = idx[n]
+            a = np.arctan2(arr[i, 1], arr[i, 0])
+            rad = (1 - e) * r0[i] + e * R[i]                   # ease the radius
+            f[n] = (float(rad * np.cos(a)), float(rad * np.sin(a)))
+        f[nodes[root_i]] = (0.0, 0.0)
+        out.append(f)
+    out.append(radial_positions(bn, target, ring=ring, gap_frac=gap_frac,
+                                k_anchor=k_anchor, dsep_rep=dsep_rep, init=init))
+    return out

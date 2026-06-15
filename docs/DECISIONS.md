@@ -83,6 +83,18 @@ a noisy-OR — there is no `Node.combiner` attribute.
 - `IndependentEvidenceCPD` — the canonical "uncorrelated sources of evidence"
   model: `logit P(node=1 | inputs) = logit(prior) + Σ_{active i} log(LRᵢ)`.
   Adding weights of evidence is Bayes for independent likelihood ratios. Default.
+- `CorrelatedEvidenceCPD` — its pairwise generalization: the same score plus
+  couplings `+ Σ_{(i,j)} Jᵢⱼ sᵢsⱼ` (the full pairwise Ising energy on the input
+  sites). A negative `Jᵢⱼ` discounts a redundant pair (sub-additive when both
+  fire); positive is synergistic. The coupling lives *inside the one CPD factor*,
+  so it adds no graph edge and no BP loop, and the sigmoid keeps the table valid
+  for any real `J` (no coherence constraint). With no couplings it is its parent
+  exactly. Messages are exact-dense below the fan-in threshold and a *cluster
+  fold* above it — coupled inputs are partitioned into connected components, each
+  enumerated exactly (`2^|C|`) and folded as an independent block, so the
+  no-coupling case reduces to the parent's `_score_dist` and sparse couplings stay
+  `O(k)`. Set with `node.correlate(a, b, coupling=J)`; at the ASPIC layer,
+  `conclusion.correlate(source_a, source_b, coupling=J)`.
 - `TabularCPD` — arbitrary dense table; inherently 2^k for k binary inputs. The
   fallback and the reference behind `as_tabular()`.
 - `NoisyOrCPD` — `P(node=1|x) = 1 - (1-leak)·∏_{present}(1-activationᵢ)`; the

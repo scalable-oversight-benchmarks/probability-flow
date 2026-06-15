@@ -188,7 +188,10 @@ The argument graph stays mutable until `compile()`, mirroring the core builder.
 4. For each undermine, turn the target premise into an `IndependentEvidence` node
    and add the underminer as an `lr < 1` input.
 5. Wire all remaining defeasible edges as `add_input(src, lr=...)`.
-6. Call `target.compile()` on the core graph and return the `BayesianNetwork`.
+6. For each declared source correlation, `Node.correlate(host, a, b, J)` on the
+   node that carries the defeasible inputs (the conclusion, or its hidden `D` when
+   strict edges divorced them) — upgrading it to a `CorrelatedEvidenceCPD`.
+7. Call `target.compile()` on the core graph and return the `BayesianNetwork`.
 
 Validation at compile: the graph is a DAG (the core compiler already checks);
 support `lr > 1`, rebut `lr < 1`; undermine targets an ordinary premise, not an
@@ -359,6 +362,16 @@ OR-combined), `lr` (the defeasible weight; `null` for `strict`), and
 `revealable_to_judge`. At this layer a single `lr` suffices because activation
 probabilities and dense tables only appear after lowering — those belong to the
 separate (future) core-network serializer.
+
+A **correlation** (schema `0.2`+, optional `correlations` array): residual
+dependence between two defeasible sources of one conclusion, declared with
+`conclusion.correlate(source_a, source_b, coupling=J)` and lowered to a
+`CorrelatedEvidenceCPD` coupling. Each entry is `{target, sources: [a, b],
+coupling}` where `coupling` is the engine-native pairwise `J` (negative =
+redundant / sub-additive; `null` while unassigned). It is *not* a `source ->
+target` edge (it joins two sources), so it lives in its own array; the conclusion's
+`cpd_type` reads `CorrelatedEvidence`. Absent in `0.1` files, which still load
+(the reader defaults the array to empty).
 
 `revealable_to_judge` and `desc` are opaque: carried through faithfully but
 **not interpreted** by the library; their semantics are a separate decision.
