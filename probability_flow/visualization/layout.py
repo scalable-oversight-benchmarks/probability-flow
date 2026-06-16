@@ -103,17 +103,19 @@ def _radial_angles(bn, target, inputs_of, gap_frac):
 
 
 def _relax(pos, R, root_i, ea, eb, sa, sb, mod, k_anchor, *, iters, L0,
-           k_rep=2.2, k_spring=0.7, k_sib=0.45, k_coll=1.4, record=False):
-    """Equilibrium-distance relaxation on the angle. All pairs repel (short range,
-    harder across d-separated groups via `mod`); related pairs — argument edges
-    (`ea→eb`) and co-input siblings (`sa,sb`) — sit on springs with rest length
-    `L0`, so they are pushed apart when closer and pulled together when farther,
-    which clusters a branch instead of spreading it maximally. Below `_COLLIDE`
-    every pair gets a stiff extra push (the charge's hard core), so the simulation
-    keeps nodes from overlapping on its own rather than relying on a post-hoc snap.
-    A weak anchor to the start (`pos0`) keeps a connected blob from collapsing
-    off-centre, and the radius is re-snapped to the depth ring each step so all of
-    this acts angularly and the root stays at the centre. With `record`, returns
+           k_rep=2.2, k_spring=0.0, k_sib=0.0, k_coll=1.4, record=False):
+    """Angular relaxation that *evens out* the spacing the d-separation assignment
+    produced, without disturbing its global spread. All pairs repel (short range,
+    harder across d-separated groups via `mod`), and below `_COLLIDE` get a stiff
+    hard-core push, so nodes settle to even gaps and never overlap. A weak anchor to
+    the start (`pos0`) holds the assignment's balance, and the radius is re-snapped
+    to the depth ring each step so it all acts angularly with the root at the centre.
+
+    The edge / co-input springs (`ea→eb`, `sa,sb`) default OFF (`k_spring=k_sib=0`):
+    on this fixed-radius layout a spring pulling connected nodes to a rest length
+    collapses a branch's angular spread into a lopsided clump (it suits a *free*
+    layout, not concentric rings). Clustering instead comes from the assignment,
+    which already lays each subtree in a contiguous arc. With `record`, returns
     `(final, [pos per iteration])` — the trajectory to animate."""
     keep = R > 0
     pos0 = pos.copy()
@@ -128,7 +130,7 @@ def _relax(pos, R, root_i, ea, eb, sa, sb, mod, k_anchor, *, iters, L0,
         np.fill_diagonal(mag, 0.0)
         disp = (mag[..., None] * diff / d[..., None]).sum(1)
         for ia, ib, k in ((ea, eb, k_spring), (sa, sb, k_sib)):
-            if len(ia):
+            if k and len(ia):                        # springs off by default (see above)
                 dv = pos[ib] - pos[ia]
                 L = np.hypot(dv[:, 0], dv[:, 1]) + 1e-9
                 f = (k * (L - L0) / L)[:, None] * dv
@@ -365,11 +367,12 @@ def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
                      gap_frac=0.22, k_anchor=0.18, dsep_rep=1.8, init=None,
                      uncross=True):
     """`{node: (x, y)}` for a root-centred radial layout. `target` defaults to the
-    network's sink (its root). With `relax`, related nodes settle at an equilibrium
-    distance (clustering each branch) while the root stays centred and depths stay
-    ringed. With `uncross`, a final pass reorders loop nodes to cut edge crossings
-    (a no-op on polytrees, gated so it never adds crossings). `init` warm-starts from
-    a previous layout (see `_setup`); the result is deterministic across processes."""
+    network's sink (its root). The d-separation assignment fans each branch around
+    the root; with `relax`, repulsion then evens out the angular spacing (without
+    collapsing that spread — see `_relax`) while depths stay ringed. With `uncross`,
+    a final pass reorders loop nodes to cut edge crossings (a no-op on polytrees,
+    gated so it never adds crossings). `init` warm-starts from a previous layout
+    (see `_setup`); the result is deterministic across processes."""
     s = _setup(bn, target, ring=ring, gap_frac=gap_frac, k_anchor=k_anchor,
                dsep_rep=dsep_rep, init=init)
     pos = s["pos"]

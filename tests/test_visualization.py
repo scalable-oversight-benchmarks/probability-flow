@@ -359,6 +359,33 @@ def test_radial_uneven_branches_keep_the_root_central():
     assert math.hypot(cx, cy) < 2.0                   # ring spacing is 2.9
 
 
+def test_relax_does_not_collapse_the_root_children_to_one_side():
+    # the equilibrium springs used to pull connected branches together, dragging the
+    # root's direct children into one hemisphere (the root ended up at the edge of
+    # its own cloud). The relax must now only even out spacing, never worsen balance.
+    import numpy as np
+
+    from probability_flow.aspic import Conclusion, Premise
+    r = Conclusion("root")
+    for b in range(4):                                # four branches of differing depth
+        c = Conclusion(f"c{b}")
+        r.support(c, lr=2.0) if b % 2 == 0 else r.rebut(c, lr=0.5)
+        prev = c
+        for d in range(b):                            # branch b is b levels deep
+            nxt = Conclusion(f"c{b}_{d}")
+            prev.support(nxt, lr=2.0)
+            prev = nxt
+        prev.support(Premise(f"p{b}", prior=0.5), lr=2.0)
+    bn = r.compile()
+
+    def offset(pos):
+        pts = [pos[n] for n in bn.nodes if n is not r]
+        return math.hypot(np.mean([p[0] for p in pts]), np.mean([p[1] for p in pts]))
+    relaxed = offset(radial_positions(bn, r, relax=True, uncross=False))
+    raw = offset(radial_positions(bn, r, relax=False, uncross=False))
+    assert relaxed <= raw + 0.3        # relax evens spacing, must not collapse balance
+
+
 def test_separate_ring_preserves_wide_gaps():
     # closing an overlap must not drag well-separated nodes inward (the old snap
     # collapsed the whole ring to a minimal arc, the root cause of the lopsidedness).
