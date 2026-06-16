@@ -333,6 +333,47 @@ def test_radial_spreads_branches_around_the_circle():
     assert max(gaps) < math.radians(170)              # no big empty wedge
 
 
+def test_radial_uneven_branches_keep_the_root_central():
+    # one big branch plus two small ones must not pile to one side: the node
+    # cloud's centroid stays near the pinned root (it was ~3.2 rings off before the
+    # proportional-slot + spread-preserving fixes).
+    import numpy as np
+
+    from probability_flow.aspic import Conclusion, Premise
+    r = Conclusion("root")
+    big = Conclusion("big")
+    r.rebut(big, lr=0.5)
+    for j in range(5):
+        big.support(Premise(f"b{j}", prior=0.5), lr=2.0)
+    for nm in ("s1", "s2"):
+        c = Conclusion(nm)
+        r.support(c, lr=2.0)
+        c.support(Premise(nm + "p", prior=0.5), lr=2.0)
+    bn = r.compile()
+    pos = radial_positions(bn, r)
+    pts = [pos[n] for n in bn.nodes if n is not r]
+    cx, cy = np.mean([p[0] for p in pts]), np.mean([p[1] for p in pts])
+    assert math.hypot(cx, cy) < 2.0                   # ring spacing is 2.9
+
+
+def test_separate_ring_preserves_wide_gaps():
+    # closing an overlap must not drag well-separated nodes inward (the old snap
+    # collapsed the whole ring to a minimal arc, the root cause of the lopsidedness).
+    from probability_flow.visualization.layout import _separate_ring
+    g = math.radians(20)
+    angles = [0.0, 0.05, math.radians(150), math.radians(250)]
+    out = _separate_ring(angles, [0, 1, 2, 3], g)
+    twopi = 2 * math.pi
+
+    def near(a, b):
+        return abs((a - b + math.pi) % twopi - math.pi)
+    assert near(out[2], angles[2]) < math.radians(8)  # far nodes keep their angle
+    assert near(out[3], angles[3]) < math.radians(8)
+    a = sorted(o % twopi for o in out)
+    gaps = [(a[(i + 1) % 4] - a[i]) % twopi for i in range(4)]
+    assert min(gaps) >= g - 1e-6                       # but the overlap is opened
+
+
 def test_radial_frames_warm_starts_and_lands_on_the_static_layout():
     from probability_flow.aspic import Conclusion, Premise
     from probability_flow.visualization.layout import radial_frames

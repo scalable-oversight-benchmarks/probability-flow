@@ -54,21 +54,27 @@ def _radial_angles(bn, target, inputs_of, gap_frac):
             rec(p)
         return order
 
-    group_leaves = [dfs_leaves(list(g.parents)) for g in groups]
-    ng = max(1, len(groups))
-    # Give every independent branch an *equal* slot spaced evenly around the whole
-    # circle (not a contiguous, size-proportional arc), so a few large branches plus
-    # some singletons still spread around the root instead of bunching to one side
-    # and shoving the root off-centre. A gap between slots keeps branches distinct.
-    slot = 2 * np.pi / ng
-    half = slot * (1.0 - (gap_frac if ng > 1 else 0.0)) / 2.0
+    group_leaves = [gl for gl in (dfs_leaves(list(g.parents)) for g in groups) if gl]
+    group_leaves = group_leaves or [[]]
+    ng = len(group_leaves)
+    # Give each independent branch a contiguous arc whose width is *proportional to
+    # its leaf count*, laid around the whole circle with a gap between branches. This
+    # keeps the leaf density uniform around the root: a big branch fans across a wide
+    # arc instead of being crammed into the same slot as a singleton (which piled the
+    # big branch to one side and shoved the root off-centre). A small inter-branch gap
+    # keeps them visually distinct.
+    total = sum(len(gl) for gl in group_leaves) or 1
+    gap = (gap_frac * 2 * np.pi / ng) if ng > 1 else 0.0
+    span = 2 * np.pi - gap * ng                     # arc left for the branches
 
     leaf_angle: dict = {}
-    for gi, gl in enumerate(group_leaves):
-        centre = slot * (gi + 0.5)
+    cursor = gap / 2.0
+    for gl in group_leaves:
+        width = span * (len(gl) / total)
         m = max(1, len(gl))
         for k, leaf in enumerate(gl):
-            leaf_angle[leaf] = centre - half + 2 * half * ((k + 0.5) / m)
+            leaf_angle[leaf] = cursor + width * ((k + 0.5) / m)
+        cursor += width + gap
 
     ang: dict = {}
     nodes = list(bn.nodes)
@@ -132,11 +138,14 @@ def _relax(pos, R, root_i, ea, eb, sa, sb, mod, k_anchor, *, iters, L0,
 
 
 def _separate_ring(angles, tiebreak, g):
-    """Guarantee a minimum angular gap `g` between nodes on one ring. Untouched if
-    they are already at least `g` apart (the common case — the relax spread them);
-    otherwise laid out at a uniform gap starting after the largest empty arc and
-    recentred on the original mean, so distinct nodes never coincide even when the
-    angle assignment is degenerate (a disconnected / malformed sub-graph)."""
+    """Guarantee a minimum angular gap `g` between nodes on one ring while
+    **preserving the spread** the layout already has. Untouched if every pair is
+    already `g` apart (the common case). Otherwise only the crowded clusters are
+    pushed open — large gaps are kept — by cutting the circle at its widest gap and
+    enforcing the minimum gap along the resulting line. The old behaviour collapsed
+    the whole ring to a minimal arc centred on the mean, which turned a few
+    too-close nodes into a lopsided pile by dragging well-separated nodes inward.
+    Falls back to uniform spacing only if the preserved gaps genuinely cannot fit."""
     n = len(angles)
     if n < 2:
         return list(angles)
@@ -146,15 +155,35 @@ def _separate_ring(angles, tiebreak, g):
     gaps = [(a[(k + 1) % n] - a[k]) % twopi for k in range(n)]
     if min(gaps) >= g - 1e-9:
         return list(angles)
-    g = min(g, twopi / n)                          # even spacing if it cannot fit
-    c = int(np.argmax(gaps))                        # start just after the largest gap
+    g = min(g, twopi / n)                          # can't fit more than this
+    c = int(np.argmax(gaps))                        # cut after the widest gap (the seam)
     seq = [order[(c + 1 + k) % n] for k in range(n)]
-    start = angles[seq[0]]
-    placed = {seq[k]: start + k * g for k in range(n)}
-    cm = float(np.arctan2(np.mean([np.sin(t) for t in angles]),
-                          np.mean([np.cos(t) for t in angles])))
-    shift = cm - (start + (n - 1) / 2.0 * g)        # recentre, don't rotate the ring
-    return [placed[i] + shift for i in range(n)]
+    b = [angles[seq[0]] % twopi]
+    for k in range(1, n):                           # unwrap into an increasing line
+        nxt = angles[seq[k]] % twopi
+        while nxt < b[-1]:
+            nxt += twopi
+        b.append(nxt)
+    lo = b[0]
+    for _ in range(200):                            # push only the overlapping pairs
+        moved = 0.0
+        for k in range(n - 1):
+            d = g - (b[k + 1] - b[k])
+            if d > 1e-12:
+                b[k] -= d / 2.0
+                b[k + 1] += d / 2.0
+                moved = max(moved, d / 2.0)
+        if b[0] < lo:                               # keep the seam anchored
+            sh = lo - b[0]
+            b = [v + sh for v in b]
+        if moved < 1e-9:
+            break
+    if (twopi - (b[-1] - b[0])) < g - 1e-9:         # seam closed up: can't preserve
+        b = [lo + k * g for k in range(n)]          # fall back to uniform spacing
+    out = [0.0] * n
+    for k, i in enumerate(seq):
+        out[i] = b[k]
+    return out
 
 
 def _separate_rings(pos, R):
