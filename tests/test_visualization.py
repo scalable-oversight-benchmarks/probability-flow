@@ -3,7 +3,10 @@ the generator now produces. matplotlib is optional, so the rendering tests skip
 without it; the pure-layout test needs only the geometry.
 """
 import math
+import os
 import random
+import subprocess
+import sys
 import warnings
 
 import pytest
@@ -372,6 +375,62 @@ def test_separate_ring_preserves_wide_gaps():
     a = sorted(o % twopi for o in out)
     gaps = [(a[(i + 1) % 4] - a[i]) % twopi for i in range(4)]
     assert min(gaps) >= g - 1e-6                       # but the overlap is opened
+
+
+def test_layout_is_deterministic_across_processes():
+    # the layout iterated d-separation groups / parents in set order, which Python
+    # randomises per process — the same network could lay out differently run to run.
+    # Run it under several PYTHONHASHSEEDs and require an identical fingerprint.
+    script = (
+        "import warnings; warnings.simplefilter('ignore');"
+        "from probability_flow.aspic import Conclusion, Premise;"
+        "from probability_flow.visualization.layout import radial_positions;"
+        "import math;"
+        "r=Conclusion('R'); a=Conclusion('A'); b=Conclusion('B');"
+        "r.rebut(a, lr=0.5); r.support(b, lr=2.0);"
+        "sh=Premise('S', prior=0.5); a.support(sh, lr=2.0); b.support(sh, lr=2.0);"
+        "[a.support(Premise('p%d'%i, prior=0.5), lr=2.0) for i in range(3)];"
+        "p=radial_positions(r.compile(), r);"
+        "print(round(sum(math.hypot(*v) for v in p.values()), 6),"
+        "      round(sum(v[0]*7+v[1]*3 for v in p.values()), 6))"
+    )
+    env = {**os.environ, "PYTHONPATH": os.getcwd()}
+    outs = set()
+    for seed in ("0", "1", "2", "3"):
+        r = subprocess.run([sys.executable, "-c", script], capture_output=True,
+                           text=True, env={**env, "PYTHONHASHSEED": seed})
+        outs.add(r.stdout.strip())
+    assert len(outs) == 1, outs
+
+
+def test_uncross_skips_polytrees_and_never_adds_crossings():
+    from probability_flow.aspic import Conclusion, Premise
+    from probability_flow.visualization.layout import _count_crossings, radial_positions
+
+    # a polytree has no loop nodes, so the uncross pass must leave it byte-identical
+    tree = Conclusion("T")
+    for i in range(4):
+        tree.support(Premise(f"p{i}", prior=0.5), lr=2.0)
+    assert radial_positions(tree.compile(), tree, uncross=True) == \
+           radial_positions(tree.compile(), tree, uncross=False)
+
+    # a shared-premise graph (a loop): uncrossing must not increase crossings
+    r = Conclusion("R")
+    a = Conclusion("A")
+    b = Conclusion("B")
+    r.rebut(a, lr=0.5)
+    r.support(b, lr=2.0)
+    sh = Premise("S", prior=0.5)
+    a.support(sh, lr=2.0)
+    b.support(sh, lr=2.0)
+    for i in range(3):
+        a.support(Premise(f"q{i}", prior=0.5), lr=2.0)
+    b.support(Premise("v", prior=0.5), lr=2.0)
+    bn = r.compile()
+    edges = [(i, n) for n in bn.nodes for i in bn.compiled_cpd(n).inputs]
+    plain = radial_positions(bn, r, uncross=False)
+    fixed = radial_positions(bn, r, uncross=True)
+    assert _count_crossings(edges, fixed) <= _count_crossings(edges, plain)
 
 
 def test_radial_frames_warm_starts_and_lands_on_the_static_layout():

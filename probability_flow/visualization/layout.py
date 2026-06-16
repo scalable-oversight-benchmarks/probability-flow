@@ -34,9 +34,12 @@ def _sink(bn):
 
 def _radial_angles(bn, target, inputs_of, gap_frac):
     from ..metrics import d_separated_groups
-    from ..metrics._util import ancestors
 
-    groups = d_separated_groups(bn, target)
+    # Sort the groups and their parents by node id. d_separated_groups returns sets,
+    # whose iteration order is hash-seed-dependent; without this the whole layout
+    # (and its crossing count) varies between processes for the same network.
+    groups = sorted(d_separated_groups(bn, target),
+                    key=lambda g: min(n.id for n in g.nodes))
 
     def dfs_leaves(parents):
         seen, order = set(), []
@@ -54,42 +57,48 @@ def _radial_angles(bn, target, inputs_of, gap_frac):
             rec(p)
         return order
 
-    group_leaves = [gl for gl in (dfs_leaves(list(g.parents)) for g in groups) if gl]
-    group_leaves = group_leaves or [[]]
-    ng = len(group_leaves)
-    # Give each independent branch a contiguous arc whose width is *proportional to
-    # its leaf count*, laid around the whole circle with a gap between branches. This
-    # keeps the leaf density uniform around the root: a big branch fans across a wide
-    # arc instead of being crammed into the same slot as a singleton (which piled the
-    # big branch to one side and shoved the root off-centre). A small inter-branch gap
-    # keeps them visually distinct.
-    total = sum(len(gl) for gl in group_leaves) or 1
+    group_nodes = [(g, dfs_leaves(sorted(g.parents, key=lambda n: n.id)))
+                   for g in groups]
+    group_nodes = [(g, gl) for g, gl in group_nodes if gl]
+    nodes = list(bn.nodes)
+    if not group_nodes:                             # no leaf reaches the root
+        return {n: 2.0 * np.pi * i / max(1, len(nodes)) for i, n in enumerate(nodes)}
+
+    ng = len(group_nodes)
+    # Each branch gets a contiguous arc whose width is proportional to its NODE count
+    # (not just its leaf count), so a deep, node-heavy branch fans across a wide arc
+    # rather than collapsing into a narrow spoke that drags the layout off-centre.
+    # Leaves spread evenly inside the arc; a small inter-branch gap keeps branches
+    # distinct.
+    total = sum(len(g.nodes) for g, _ in group_nodes) or 1
     gap = (gap_frac * 2 * np.pi / ng) if ng > 1 else 0.0
-    span = 2 * np.pi - gap * ng                     # arc left for the branches
+    span = 2 * np.pi - gap * ng
 
     leaf_angle: dict = {}
     cursor = gap / 2.0
-    for gl in group_leaves:
-        width = span * (len(gl) / total)
+    for g, gl in group_nodes:
+        width = span * (len(g.nodes) / total)
         m = max(1, len(gl))
         for k, leaf in enumerate(gl):
             leaf_angle[leaf] = cursor + width * ((k + 0.5) / m)
         cursor += width + gap
 
-    ang: dict = {}
-    nodes = list(bn.nodes)
-    for i, n in enumerate(nodes):
-        cone = ancestors(bn, n) | {n}
-        ls = [c for c in cone if not inputs_of[c] and c in leaf_angle]
-        if ls:
-            xs = float(np.mean([np.cos(leaf_angle[c]) for c in ls]))
-            ys = float(np.mean([np.sin(leaf_angle[c]) for c in ls]))
-            ang[n] = float(np.arctan2(ys, xs))
+    # Tidy-tree internal placement: work bottom-up (deepest first; a node's inputs
+    # are always strictly deeper, so they are placed first) and set each internal
+    # node to the circular mean of its DIRECT children's angles. A node then sits
+    # centred over its inputs and a branching subtree fans out, instead of every
+    # internal node collapsing onto its whole subtree's leaf-centroid.
+    layer = _layers(nodes, [{"u": i, "v": n} for n in nodes for i in inputs_of[n]])
+    ang: dict = dict(leaf_angle)
+    for n in sorted(nodes, key=lambda x: (-layer.get(x, 0), x.id)):
+        if n in ang:
+            continue
+        ch = [ang[i] for i in inputs_of[n] if i in ang]
+        if ch:
+            ang[n] = float(np.arctan2(sum(np.sin(c) for c in ch),
+                                      sum(np.cos(c) for c in ch)))
         else:
-            # a node with no reachable leaf (a disconnected / malformed sub-graph that
-            # never reaches the root): spread these distinctly rather than stacking
-            # them all at angle 0.
-            ang[n] = 2.0 * np.pi * i / max(1, len(nodes))
+            ang[n] = 2.0 * np.pi * nodes.index(n) / max(1, len(nodes))
     return ang
 
 
@@ -267,9 +276,9 @@ def _setup(bn, target, *, ring, gap_frac, k_anchor, dsep_rep, init):
 
     ea = np.array([idx[i] for n in nodes for i in inputs_of[n]], dtype=int)
     eb = np.array([idx[n] for n in nodes for _ in inputs_of[n]], dtype=int)
-    sibs = {(min(idx[i], idx[j]), max(idx[i], idx[j]))
-            for n in nodes for a, i in enumerate(inputs_of[n])
-            for j in inputs_of[n][a + 1:]}
+    sibs = sorted({(min(idx[i], idx[j]), max(idx[i], idx[j]))
+                   for n in nodes for a, i in enumerate(inputs_of[n])
+                   for j in inputs_of[n][a + 1:]})    # sorted: stable across processes
     sa = np.array([s[0] for s in sibs], dtype=int)
     sb = np.array([s[1] for s in sibs], dtype=int)
     return {"target": target, "nodes": nodes, "idx": idx, "R": R, "r0": r0,
@@ -277,13 +286,90 @@ def _setup(bn, target, *, ring, gap_frac, k_anchor, dsep_rep, init):
             "mod": mod, "anchor": anchor, "ring": ring}
 
 
+def _segs_cross(a, b, c, d):
+    """Whether open segments a-b and c-d properly cross (shared endpoints excluded
+    by the caller)."""
+    def ccw(p, q, r):
+        return (r[1] - p[1]) * (q[0] - p[0]) - (q[1] - p[1]) * (r[0] - p[0])
+    return ((ccw(c, d, a) > 0) != (ccw(c, d, b) > 0) and
+            (ccw(a, b, c) > 0) != (ccw(a, b, d) > 0))
+
+
+def _count_crossings(edges, pos):
+    """Number of edge pairs whose straight segments cross. `edges` are `(u, v)`
+    node pairs; edges sharing an endpoint are skipped (they meet, not cross)."""
+    n = 0
+    for i in range(len(edges)):
+        u1, v1 = edges[i]
+        for j in range(i + 1, len(edges)):
+            u2, v2 = edges[j]
+            if u1 is u2 or u1 is v2 or v1 is u2 or v1 is v2:
+                continue
+            if _segs_cross(pos[u1], pos[v1], pos[u2], pos[v2]):
+                n += 1
+    return n
+
+
+def _uncross_loops(bn, pos, target):
+    """Reduce edge crossings by reordering only the nodes that *can* cross — those
+    on a ring that contains a loop / shared node (a node with >1 parent or >1 child;
+    in a polytree there are none, so it is skipped untouched). For each such ring it
+    tries the consumer/parent **barycentre** order and keeps it only if the total
+    crossing count strictly drops (a do-no-harm gate, so a clean layout can never be
+    made worse). Crossings come only from non-tree structure, so this leaves the
+    tree-like majority of every graph exactly where it was."""
+    from ..metrics import is_polytree
+    if is_polytree(bn):
+        return pos
+    pos = dict(pos)
+    edges = [(i, n) for n in bn.nodes for i in bn.compiled_cpd(n).inputs]
+    consumers: dict = {n: [] for n in bn.nodes}
+    for n in bn.nodes:
+        for i in bn.compiled_cpd(n).inputs:
+            consumers[i].append(n)
+
+    def ang(n):
+        return np.arctan2(pos[n][1], pos[n][0]) % (2 * np.pi)
+
+    rings: dict = {}
+    for n in bn.nodes:
+        r = round(float(np.hypot(*pos[n])), 6)
+        if r > 1e-9:
+            rings.setdefault(r, []).append(n)
+    loop_rings = sorted(r for r, mem in rings.items()
+                        if any(len(consumers[n]) > 1
+                               or len(bn.compiled_cpd(n).inputs) > 1 for n in mem))
+    for _ in range(4):
+        for r in loop_rings:
+            mem = rings[r]
+            if len(mem) < 2:
+                continue
+            slots = sorted(ang(n) for n in mem)
+
+            def bary(n):
+                nb = consumers[n] + list(bn.compiled_cpd(n).inputs)
+                if not nb:
+                    return ang(n)
+                return float(np.arctan2(sum(np.sin(ang(m)) for m in nb),
+                                        sum(np.cos(ang(m)) for m in nb))) % (2 * np.pi)
+            order = sorted(mem, key=lambda n: (bary(n), n.id))   # n.id: deterministic
+            trial = dict(pos)
+            for n, a in zip(order, slots):
+                trial[n] = (r * np.cos(a), r * np.sin(a))
+            if _count_crossings(edges, trial) < _count_crossings(edges, pos):
+                pos = trial
+    return pos
+
+
 def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
-                     gap_frac=0.22, k_anchor=0.18, dsep_rep=1.8, init=None):
+                     gap_frac=0.22, k_anchor=0.18, dsep_rep=1.8, init=None,
+                     uncross=True):
     """`{node: (x, y)}` for a root-centred radial layout. `target` defaults to the
     network's sink (its root). With `relax`, related nodes settle at an equilibrium
     distance (clustering each branch) while the root stays centred and depths stay
-    ringed. `init` warm-starts from a previous layout (see `_setup`); without it the
-    result is deterministic."""
+    ringed. With `uncross`, a final pass reorders loop nodes to cut edge crossings
+    (a no-op on polytrees, gated so it never adds crossings). `init` warm-starts from
+    a previous layout (see `_setup`); the result is deterministic across processes."""
     s = _setup(bn, target, ring=ring, gap_frac=gap_frac, k_anchor=k_anchor,
                dsep_rep=dsep_rep, init=init)
     pos = s["pos"]
@@ -292,7 +378,10 @@ def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
                      s["mod"], s["anchor"], iters=iters, L0=ring)
     pos = _separate_rings(pos, s["R"])         # guarantee no two nodes overlap
     idx = s["idx"]
-    return {n: (float(pos[idx[n], 0]), float(pos[idx[n], 1])) for n in s["nodes"]}
+    out = {n: (float(pos[idx[n], 0]), float(pos[idx[n], 1])) for n in s["nodes"]}
+    if uncross:
+        out = _uncross_loops(bn, out, s["target"])
+    return out
 
 
 def radial_frames(bn, target=None, *, init=None, ring=2.9, iters=240,
@@ -326,5 +415,6 @@ def radial_frames(bn, target=None, *, init=None, ring=2.9, iters=240,
         f[nodes[root_i]] = (0.0, 0.0)
         out.append(f)
     out.append(radial_positions(bn, target, ring=ring, gap_frac=gap_frac,
-                                k_anchor=k_anchor, dsep_rep=dsep_rep, init=init))
+                                k_anchor=k_anchor, dsep_rep=dsep_rep, init=init,
+                                uncross=False))   # a discrete reorder would jump
     return out
