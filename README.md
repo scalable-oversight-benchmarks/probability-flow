@@ -84,6 +84,13 @@ combiner) from the *object* that implements it (the CPD).
   sources of evidence: `logit P(node=1) = logit(prior) + sum of log(lr)` over the
   active inputs. Adding weights of evidence is Bayes' rule for independent
   likelihood ratios. Set per edge with `add_input(x, lr=...)`.
+- **CorrelatedEvidenceCPD**. Independent evidence plus pairwise couplings, for
+  *redundant* inputs the additive rule would otherwise double-count (two reports of
+  one fact, two clues from a shared cause): it adds a pairwise term
+  `+ sum J_ij s_i s_j` (a negative `J` makes two inputs sub-additive when both fire,
+  a positive one synergistic). The coupling lives inside the single CPD factor, so
+  it adds no edge to the graph and no loop to the solver, and stays a valid
+  distribution for any real `J`.
 - **NoisyOrCPD**. "Any one cause can fire the effect":
   `P(node=0) = (1 - leak) * product of (1 - activation)` over present causes.
   Declared with `node.noisy_or(leak=...)` and `add_input(cause, activation=...)`.

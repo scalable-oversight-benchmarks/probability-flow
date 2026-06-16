@@ -10,7 +10,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "probability-flow"
-version = "0.2.0"
+version = "0.3.0"
 description = "A from-scratch, modular discrete Bayesian-network library."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -42,7 +42,6 @@ dependencies = ["numpy"]
 
 [project.optional-dependencies]
 viz = ["matplotlib"]        # optional: the matplotlib renderers (arg.render() / bn.render())
-webui = ["fastapi", "uvicorn", "matplotlib"]   # optional: the browser network builder (webui/)
 jax = ["jax"]               # optional: posterior calibration + sensitivities (aspic/calibrate.py)
 dev = ["pytest", "ruff", "matplotlib"]   # matplotlib: the renderer tests + demos
 
@@ -51,11 +50,16 @@ Homepage = "https://github.com/scalable-oversight-benchmarks/probability-flow"
 Repository = "https://github.com/scalable-oversight-benchmarks/probability-flow"
 Issues = "https://github.com/scalable-oversight-benchmarks/probability-flow/issues"
 
+# webui/ is an unfinished browser builder; it lives in the repo but is not shipped
+# yet (it would also drag fastapi/uvicorn into the release). Re-add it as a `[web]`
+# extra once it is ready.
 [tool.hatch.build.targets.wheel]
 packages = ["probability_flow"]
+exclude = ["probability_flow/webui"]
 
 [tool.hatch.build.targets.sdist]
 include = ["/probability_flow", "/README.md", "/LICENSE", "/pyproject.toml"]
+exclude = ["probability_flow/webui"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
