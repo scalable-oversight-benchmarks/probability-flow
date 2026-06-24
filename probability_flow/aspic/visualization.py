@@ -27,6 +27,7 @@ _CONCLUSION = "#ffffff"
 _STRICT = {"color": "#222222", "style": "-", "width": 2.6}    # bold black (forcing)
 _UNDERCUT = {"color": "#7d3c98", "style": ":", "width": 1.6}  # purple, attacks an edge
 _CORRELATION = "#2a9d8f"   # teal, undirected dashed: residual correlation between sources
+_CONJUNCTION = "#9c6a00"   # amber, solid "&": conjuncts into one noisy-AND gate
 _CONFIRMING = "#3b4cc0"     # coolwarm_r extremes, for the legend swatches
 _DISCONFIRMING = "#b40426"
 
@@ -98,6 +99,18 @@ def render_argument(
                           "color": _CORRELATION, "width": 1.3,
                           "label": "" if coupling is None else f"J={fmt(coupling)}"})
 
+        # conjunctive support: N sources feeding one noisy-AND gate. Drawn as
+        # same-coloured solid "&" edges converging on the conclusion (the group
+        # fires only if every conjunct holds); the first edge carries the group's
+        # lr/rule so the joint strength is shown once.
+        for srcs, lr, _leak, rule in getattr(c, "_conjunctions", []):
+            head = "&" if lr is None else f"& lr={fmt(lr)}"
+            if rule:
+                head = f"{head}\n{rule}"
+            for i, src in enumerate(srcs):
+                edges.append({"u": src, "v": c, "label": head if i == 0 else "&",
+                              "color": _CONJUNCTION, "style": "-", "width": 2.0})
+
     if values is None and beliefs:
         m = marginals(target.compile(), evidence)
         values = {c: m[c] for c in claims if c in m}
@@ -113,7 +126,8 @@ def render_argument(
     def label_of(c):
         if c not in values:
             return c.name
-        prefix = "prior" if (not c._edges and not c._strict and not evidence) else "P"
+        is_leaf = not c._edges and not c._strict and not getattr(c, "_conjunctions", [])
+        prefix = "prior" if (is_leaf and not evidence) else "P"
         return f"{c.name}\n{prefix}={fmt(values[c])}"
 
     return draw_layered(
@@ -152,4 +166,6 @@ def _argument_legend(claims) -> list:
         edge_row.append(("undercut", {"color": _UNDERCUT["color"], "linestyle": ":"}))
     if any(getattr(c, "_correlations", None) for c in claims):
         edge_row.append(("correlation", {"color": _CORRELATION, "linestyle": "--"}))
+    if any(getattr(c, "_conjunctions", None) for c in claims):
+        edge_row.append(("conjunction (&)", {"color": _CONJUNCTION, "linestyle": "-"}))
     return [r for r in (node_row, edge_row) if r]

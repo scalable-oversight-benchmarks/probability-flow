@@ -47,6 +47,11 @@ class _Claim(Node):
         # (source_a, source_b, J): residual correlation between two defeasible
         # sources of this conclusion, lowered to a CorrelatedEvidenceCPD coupling.
         self._correlations: list[tuple["Node", "Node", "float | None"]] = []
+        # (sources, lr, leak, rule): a conjunctive support group — the sources
+        # JOINTLY support this conclusion through one noisy-AND inference (the
+        # deduction rule), lowered to a hidden NoisyAnd gate fed in as one lr.
+        self._conjunctions: list[
+            tuple[list["Node"], "float | None", float, "str | None"]] = []
         self._no_undermine = False
         # opaque, serialized but uninterpreted by the library (see docs/aspic.md):
         self.desc: str | None = None              # a longer description
@@ -56,8 +61,13 @@ class _Claim(Node):
         """At most one argumentative edge joins a pair of claims. This is what lets
         an undercut be addressed by its endpoints and keeps serialized edge ids
         (`source->target`) unique."""
-        if any(s is src for s, _lr, _kind in self._edges) or any(
-            s is src for s in self._strict
+        in_conj = any(
+            s is src for srcs, _lr, _leak, _rule in self._conjunctions for s in srcs
+        )
+        if (
+            any(s is src for s, _lr, _kind in self._edges)
+            or any(s is src for s in self._strict)
+            or in_conj
         ):
             raise ValueError(
                 f"{self.name!r} already has an edge from {src.name!r}; at most one "
@@ -79,6 +89,51 @@ class _Claim(Node):
         self._require_new_edge(src)
         self._edges.append((src, None if lr is None else float(lr), "support"))
         return src
+
+    def support_all(
+        self,
+        srcs: "list[Node]",
+        lr: "float | None" = None,
+        leak: float = 0.0,
+        rule: "str | None" = None,
+    ) -> "list[Node]":
+        """Conjunctive support: `srcs` JOINTLY support this conclusion through a
+        single noisy-AND inference — the deduction fires only when *all* the sources
+        hold. This is the faithful mapping of a deductive entailment step: N
+        antecedent siblings plus one inference rule yield one deduced conclusion,
+        the shape of every node in a MuSR-style reasoning tree. Returns `srcs`, so
+        inline sources can be built further upstream (as with `support`).
+
+        Lowered (see `compile.py`) to a hidden `NoisyAnd` gate over `srcs`, each at
+        activation 1 — the gate is the logical AND, firing iff every source holds —
+        fed into this conclusion as a single `lr` support. So all the evidential
+        strength is the one `lr > 1` (where the inference rule's re-elicited weight
+        lands), and the conclusion keeps its prior and composes with ordinary
+        `support` / `rebut` edges. `leak` is the rule's fallibility:
+        `P(fire | all sources hold) = 1 - leak`. `rule` is an optional label for the
+        inference licence (carried for audit / rendering, not interpreted). `lr` may
+        be omitted (`None`) to scaffold the group before its strength is known.
+        """
+        srcs = list(srcs)
+        if len(srcs) < 2:
+            raise ValueError(
+                "support_all needs >= 2 sources (it is a conjunction); use support "
+                "for a single argument"
+            )
+        if len({id(s) for s in srcs}) != len(srcs):
+            raise ValueError("support_all sources must be distinct")
+        if lr is not None and not lr > 1:
+            raise ValueError(
+                f"support_all lr must be > 1 (got {lr}); it is conjunctive support"
+            )
+        if not 0.0 <= leak <= 1.0:
+            raise ValueError("leak must be a probability in [0, 1]")
+        for src in srcs:
+            self._require_new_edge(src)
+        self._conjunctions.append(
+            (srcs, None if lr is None else float(lr), float(leak), rule)
+        )
+        return srcs
 
     def rebut(self, src: "Node", lr: "float | None" = None) -> "Node":
         """Add a defeasible argument *against* this conclusion (`0 < lr < 1`). `lr`

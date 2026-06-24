@@ -3,11 +3,19 @@
 Numbers are seeded on docs/aspic.md and old_notebooks/undercut/undercut_connector.tex
 (the connector line 0.9 - 0.4u, exact at u=0.5 -> 0.70).
 """
+import warnings
+
 import numpy as np
 import pytest
 
 from probability_flow.aspic import ArgumentWarning, Axiom, Conclusion, Premise
-from probability_flow.core import ExactSolver, NoisyOrCPD, TabularCPD
+from probability_flow.core import (
+    ExactSolver,
+    IndependentEvidenceCPD,
+    NoisyAndCPD,
+    NoisyOrCPD,
+    TabularCPD,
+)
 
 
 def solver_for(target):
@@ -253,3 +261,97 @@ def test_second_edge_between_a_pair_is_rejected():
     p.undermine(by=liar, lr=0.3)
     with pytest.raises(ValueError, match="already has an edge"):
         p.undermine(by=liar, lr=0.2)
+
+
+# --- conjunctive support: support_all -> hidden NoisyAnd gate --------------
+
+def test_conjunction_fires_only_when_all_present():
+    # C <- AND(a, b) with rule strength lr=9; both present -> gate=1 -> sigma(log 9).
+    c = Conclusion("C", prior=0.5)
+    a, b = Premise("a", 0.5), Premise("b", 0.5)
+    c.support_all([a, b], lr=9)
+    slv = solver_for(c)
+    assert np.isclose(slv.prob(c, 1, evidence={a: 1, b: 1}), 0.9)   # both present
+    assert np.isclose(slv.prob(c, 1, evidence={a: 1, b: 0}), 0.5)   # one absent -> prior
+    assert np.isclose(slv.prob(c, 1, evidence={a: 0, b: 0}), 0.5)
+
+
+def test_conjunction_requires_every_antecedent():
+    # three-way AND: all three present clears the bar; dropping any one collapses it.
+    c = Conclusion("C", prior=0.5)
+    a, b, d = Premise("a", 0.5), Premise("b", 0.5), Premise("d", 0.5)
+    c.support_all([a, b, d], lr=27)
+    slv = solver_for(c)
+    assert np.isclose(slv.prob(c, 1, evidence={a: 1, b: 1, d: 1}), 27 / 28)  # logit + log27
+    assert np.isclose(slv.prob(c, 1, evidence={a: 1, b: 1, d: 0}), 0.5)
+
+
+def test_conjunction_leak_softens_a_certain_firing():
+    # leak=0.5: gate fires w.p. 0.5 even with both present -> 0.5*0.9 + 0.5*0.5 = 0.70.
+    c = Conclusion("C", prior=0.5)
+    a, b = Premise("a", 1.0), Premise("b", 1.0)
+    c.support_all([a, b], lr=9, leak=0.5)
+    assert np.isclose(solver_for(c).prob(c, 1), 0.70)
+
+
+def test_conjunction_pools_with_independent_support_and_rebut():
+    # one AND group (lr 9) + an independent support (lr 3) + a rebut (lr 1/3),
+    # all sources certain: log-odds add to log 9 + log 3 - log 3 = log 9 -> 0.9.
+    c = Conclusion("C", prior=0.5)
+    a, b = Premise("a", 1.0), Premise("b", 1.0)
+    c.support_all([a, b], lr=9)
+    c.support(Premise("e", 1.0), lr=3)
+    c.rebut(Premise("r", 1.0), lr=1 / 3)
+    assert np.isclose(solver_for(c).prob(c, 1), 0.9)
+
+
+def test_conjunction_lowers_to_hidden_noisy_and_public_stays_independent():
+    c = Conclusion("C", prior=0.5)
+    c.support_all([Premise("a", 1.0), Premise("b", 1.0)], lr=9)
+    bn = c.compile()
+    # public conclusion keeps its additive CPD; the gate is a hidden NoisyAnd.
+    assert isinstance(bn.compiled_cpd(c).cpd, IndependentEvidenceCPD)
+    gates = [n for n in bn.nodes if isinstance(bn.compiled_cpd(n).cpd, NoisyAndCPD)]
+    assert len(gates) == 1 and gates[0].name == "C/conj[0]"
+
+
+def test_conjunction_only_conclusion_does_not_warn_as_leaf():
+    c = Conclusion("C", prior=0.5)
+    c.support_all([Premise("a", 1.0), Premise("b", 1.0)], lr=9)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ArgumentWarning)         # no leaf warning
+        solver_for(c).prob(c, 1)
+
+
+def test_conjunction_under_a_strict_edge_divorces_onto_D():
+    # C carries a conjunction (host = hidden D) and a strict edge that forces it.
+    c = Conclusion("C", prior=0.5)
+    c.support_all([Premise("a", 1.0), Premise("b", 1.0)], lr=9)
+    s = c.strict(Premise("S", 0.5))
+    slv = solver_for(c)
+    assert np.isclose(slv.prob(c, 1, evidence={s: 0}), 0.9)     # backbone = D's AND
+    assert np.isclose(slv.prob(c, 1, evidence={s: 1}), 1.0)     # strict forces
+
+
+def test_conjunction_pending_lr_compiles_but_refuses_to_solve():
+    c = Conclusion("C", prior=0.5)
+    c.support_all([Premise("a", 1.0), Premise("b", 1.0)])       # no lr yet
+    bn = c.compile()
+    assert not bn.is_complete
+    with pytest.raises(ValueError):
+        ExactSolver(bn)
+
+
+def test_support_all_validates():
+    c = Conclusion("C", prior=0.5)
+    a = Premise("a", 1.0)
+    with pytest.raises(ValueError, match=">= 2"):
+        c.support_all([a], lr=9)
+    with pytest.raises(ValueError, match="distinct"):
+        c.support_all([a, a], lr=9)
+    with pytest.raises(ValueError, match="lr must be > 1"):
+        c.support_all([a, Premise("b", 1.0)], lr=0.5)
+    # a source already used by a plain support cannot rejoin via a conjunction.
+    c.support(a, lr=4)
+    with pytest.raises(ValueError, match="already has an edge"):
+        c.support_all([a, Premise("b2", 1.0)], lr=9)

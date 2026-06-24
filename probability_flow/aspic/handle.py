@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from ..core import BayesianNetwork, Node
     from .argument import _Claim
 
-SCHEMA_VERSION = "0.2"   # 0.2 adds the optional `correlations` array
+SCHEMA_VERSION = "0.3"   # 0.2 adds `correlations`; 0.3 adds `conjunctions`
 
 # Above this many nodes the brute-force ExactSolver fallback (2**n joint
 # enumeration, used only on non-polytree arguments) gets painfully slow. See the
@@ -234,8 +234,23 @@ class Argument:
                     "coupling": None if coupling is None else float(coupling),
                 })
 
+        # conjunctive support groups: N sources jointly support a conclusion through
+        # one noisy-AND inference (lowered to a hidden NoisyAnd gate). Not pairwise
+        # source->target edges, so they live in their own array (like correlations).
+        conjunctions = []
+        for c in claims:
+            for srcs, lr, leak, rule in getattr(c, "_conjunctions", []):
+                conjunctions.append({
+                    "target": ids[c],
+                    "sources": [ids[s] for s in srcs],
+                    "lr": None if lr is None else float(lr),
+                    "leak": float(leak),
+                    "rule": rule,
+                })
+
         return {"version": SCHEMA_VERSION, "target": ids[self.target],
-                "nodes": nodes, "edges": edges, "correlations": correlations}
+                "nodes": nodes, "edges": edges, "correlations": correlations,
+                "conjunctions": conjunctions}
 
     def to_json(self, *, indent: int = 2) -> str:
         return json.dumps(self.to_dict(), indent=indent)
@@ -285,6 +300,14 @@ class Argument:
             a, b = cor["sources"]
             by_id[cor["target"]].correlate(
                 by_id[a], by_id[b], coupling=cor.get("coupling"))
+
+        for conj in data.get("conjunctions", []):
+            by_id[conj["target"]].support_all(
+                [by_id[s] for s in conj["sources"]],
+                lr=conj.get("lr"),
+                leak=conj.get("leak", 0.0),
+                rule=conj.get("rule"),
+            )
 
         arg = cls(by_id[data["target"]])
         arg._edge_meta = edge_meta

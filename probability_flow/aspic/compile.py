@@ -40,6 +40,8 @@ def _upstream(c: "Node") -> list["Node"]:
     out.extend(src for src, _lr, _kind in getattr(c, "_edges", []))
     out.extend(getattr(c, "_strict", []))
     out.extend(by for _source, by in getattr(c, "_undercuts", []))
+    for srcs, _lr, _leak, _rule in getattr(c, "_conjunctions", []):
+        out.extend(srcs)
     return out
 
 
@@ -86,7 +88,12 @@ def _validate(claims: list["Node"]) -> None:
         if not isinstance(c, _Claim):
             continue
 
-        if c.role == "conclusion" and not c._edges and not c._strict:
+        if (
+            c.role == "conclusion"
+            and not c._edges
+            and not c._strict
+            and not getattr(c, "_conjunctions", [])
+        ):
             warnings.warn(
                 f"{c.name!r} is a conclusion with no incoming argument; a leaf "
                 "should be a Premise.",
@@ -160,21 +167,32 @@ def _lower(c: "_Claim") -> None:
 
     defeasible = [(resolve(src), lr) for src, lr, _kind in c._edges]
     strict = [resolve(src) for src in c._strict]
+    conjunctions = getattr(c, "_conjunctions", [])
+
+    # `host` carries the defeasible inputs: the conclusion itself, or a hidden `D`
+    # when strict edges divorce it (parent-divorcing).
+    host = Node(f"{c.name}/defeasible", prior=c.prior) if strict else c
+
+    for src, lr in defeasible:
+        host.add_input(src, lr=lr)
+
+    # Conjunctive support: one hidden NoisyAnd gate per group, fed into `host` as a
+    # single lr support. The gate is the logical AND (each source at activation 1,
+    # firing iff all hold); `leak` is the rule's fallibility; `lr` is its strength.
+    for k, (srcs, lr, leak, _rule) in enumerate(conjunctions):
+        gate = Node(f"{c.name}/conj[{k}]")
+        gate.noisy_and(leak=leak)
+        for src in srcs:
+            gate.add_input(resolve(src), activation=1.0)
+        host.add_input(gate, lr=lr)
+
+    _apply_correlations(c, host, resolve)
 
     if strict:
-        # parent-divorcing: D holds the defeasible part (or just the prior).
-        d = Node(f"{c.name}/defeasible", prior=c.prior)
-        for src, lr in defeasible:
-            d.add_input(src, lr=lr)
-        _apply_correlations(c, d, resolve)
         c.noisy_or(leak=0.0)
         for src in strict:
             c.add_input(src, activation=1.0)
-        c.add_input(d, activation=1.0)
-    else:
-        for src, lr in defeasible:
-            c.add_input(src, lr=lr)
-        _apply_correlations(c, c, resolve)
+        c.add_input(host, activation=1.0)
 
 
 def _apply_correlations(c: "_Claim", host: "Node", resolve) -> None:

@@ -224,3 +224,62 @@ def test_plain_core_nodes_are_rejected():
         warnings.simplefilter("ignore")
         with pytest.raises(TypeError, match="Premise / Axiom / Conclusion"):
             c.assemble().to_dict()
+
+
+# --- conjunctive support (support_all) round-trips ------------------------
+
+def test_conjunction_roundtrips_reproducing_posteriors():
+    # canonical MMO shape: a root conjoining three intermediate conclusions.
+    murderer = Conclusion("X is the murderer", prior=0.5)
+    means = Conclusion("X has a means", prior=0.5)
+    means.support(Premise("owns the weapon", 0.7), lr=6)
+    motive = Conclusion("X has a motive", prior=0.5)
+    motive.support(Premise("resented the victim", 0.7), lr=6)
+    opp = Conclusion("X has an opportunity", prior=0.5)
+    opp.support(Premise("at the scene", 0.7), lr=6)
+    murderer.support_all([means, motive, opp], lr=20, leak=0.1, rule="MMO entails guilt")
+    arg = murderer.assemble()
+
+    back = Argument.from_json(arg.to_json())
+    assert _posteriors(back) == _posteriors(arg)
+    assert back.to_json() == arg.to_json()           # JSON is stable
+
+
+def test_conjunction_serializes_in_its_own_array():
+    murderer = Conclusion("X is the murderer", prior=0.5)
+    a = Conclusion("X has a means", prior=0.5)
+    a.support(Premise("owns the weapon", 0.7), lr=6)
+    b = Conclusion("X has a motive", prior=0.5)
+    b.support(Premise("resented the victim", 0.7), lr=6)
+    murderer.support_all([a, b], lr=20, leak=0.1, rule="means and motive")
+    data = murderer.assemble().to_dict()
+
+    assert data["version"] == "0.3"
+    assert len(data["conjunctions"]) == 1
+    conj = data["conjunctions"][0]
+    assert conj["target"] == "x-is-the-murderer"
+    assert set(conj["sources"]) == {"x-has-a-means", "x-has-a-motive"}
+    assert conj["lr"] == 20.0 and conj["leak"] == 0.1
+    assert conj["rule"] == "means and motive"
+    # the gate is hidden: the conjunction is not duplicated as source->target edges.
+    assert not any(e["target"] == "x-is-the-murderer" for e in data["edges"])
+
+
+def test_pending_conjunction_roundtrips_with_null_lr():
+    c = Conclusion("C", prior=0.5)
+    a = c.support_all([Premise("a", 0.6), Premise("b", 0.6)])   # no lr
+    data = c.assemble().to_dict()
+    assert data["conjunctions"][0]["lr"] is None
+    back = Argument.from_json(c.assemble().to_json())
+    assert not back.bn.is_complete
+
+
+def test_pre_conjunction_schema_still_loads():
+    # a 0.2 file with no `conjunctions` array must still load (default empty).
+    c = Conclusion("C", prior=0.5)
+    c.support(Premise("e", 0.6), lr=4)
+    data = c.assemble().to_dict()
+    del data["conjunctions"]
+    data["version"] = "0.2"
+    back = Argument.from_dict(data)
+    assert _posteriors(back) == _posteriors(c.assemble())
