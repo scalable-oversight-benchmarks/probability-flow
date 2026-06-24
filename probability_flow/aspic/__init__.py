@@ -9,13 +9,16 @@ pure-BN `core`. Build an argument out of premises, conclusions, and attacks, the
 from .argument import ArgumentWarning, Axiom, Conclusion, Premise
 from .generate import (
     ArgumentGenerator,
+    BatchParams,
     DifficultyTargets,
     StructuralParams,
     generate,
+    generate_batch,
 )
 from .handle import Argument
 
 __all__ = [
     "Premise", "Axiom", "Conclusion", "ArgumentWarning", "Argument",
     "ArgumentGenerator", "StructuralParams", "DifficultyTargets", "generate",
+    "BatchParams", "generate_batch",
 ]

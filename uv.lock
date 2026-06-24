@@ -635,9 +635,15 @@ dev = [
 ]
 jax = [
     { name = "jax" },
+    { name = "scipy" },
 ]
 viz = [
     { name = "matplotlib" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
 ]
 
 [package.metadata]
@@ -648,8 +654,12 @@ requires-dist = [
     { name = "numpy" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "ruff", marker = "extra == 'dev'" },
+    { name = "scipy", marker = "extra == 'jax'" },
 ]
 provides-extras = ["viz", "jax", "dev"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=9.0.3" }]
 
 [[package]]
 name = "pygments"

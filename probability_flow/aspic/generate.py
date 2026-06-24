@@ -23,12 +23,17 @@ prior to a *target posterior value* by bisection, grows to a target claim count
 constructively, and screens realized depth. The branch-level methods
 (`add_support_branch` / `add_attack_branch`) are usable directly to hand-script a
 template.
+
+Phase-1 batch generation: use `StructuralParams.independent_only()` to get the
+baseline preset (no strict/undercut/undermine/axiom edges) and `generate_batch` to
+produce N graphs in parallel with isolated per-graph seeds.
 """
 from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+import warnings
+from dataclasses import dataclass, field
 from typing import Optional
 
 from .argument import Axiom, Conclusion, Premise, _Claim
@@ -71,6 +76,28 @@ class StructuralParams:
     def n_groups(self) -> int:
         return self.n_support + self.n_attack
 
+    @classmethod
+    def independent_only(cls, **overrides) -> "StructuralParams":
+        """Phase-1 preset: purely independent-evidence CPDs.
+
+        Pins ``strict_prob = undercut_prob = undermine_prob = axiom_prob = 0`` so
+        every node compiles to an ``IndependentEvidenceCPD`` — no NoisyOr splices,
+        no undercut AND-NOT gates, no axioms. The graph is a polytree of defeasible
+        support / rebut edges only, and every metric is exact.
+
+        The d-sep guardrail is satisfied by keeping ``n_support + n_attack`` in
+        [1, 3] (the default is 2+1 = 3 groups). Pass overrides to relax any field,
+        e.g. ``StructuralParams.independent_only(n_support=1, n_attack=0)``.
+        """
+        defaults = dict(
+            strict_prob=0.0,
+            undercut_prob=0.0,
+            undermine_prob=0.0,
+            axiom_prob=0.0,
+        )
+        defaults.update(overrides)
+        return cls(**defaults)
+
     def __post_init__(self):
         if self.n_support < 0 or self.n_attack < 0:
             raise ValueError("n_support and n_attack must be >= 0")
@@ -93,6 +120,46 @@ class DifficultyTargets:
     min_manipulability: Optional[float] = None
     min_depth: Optional[int] = None          # realized longest input-path into the root
     d_sep_groups: Optional[int] = None       # realized d-separated group count (for share mode)
+    max_d_sep_groups: Optional[int] = None   # upper bound on d-sep group count
+
+
+@dataclass
+class BatchParams:
+    """Parameters for batch generation via ``generate_batch``.
+
+    Attributes
+    ----------
+    n : int
+        Number of graphs to generate.
+    seeds : list[int] or None
+        Explicit per-graph seeds (length must equal ``n`` when provided).
+        Defaults to ``list(range(n))`` so seed i produces graph i.
+    max_attempts_per_graph : int
+        Rejection budget passed to each ``generate()`` call.
+    on_failure : str
+        One of ``"skip"`` (default), ``"warn"``, or ``"raise"``.
+        Controls what happens when a seed exhausts its budget.
+    n_jobs : int
+        Number of parallel worker processes (``multiprocessing.Pool``).
+        Default 1 (serial). See OQ3 in graph-generation-spec.md before
+        enabling parallelism with an optimize fallback.
+    """
+
+    n: int = 1000
+    seeds: Optional[list] = None
+    max_attempts_per_graph: int = 200
+    on_failure: str = "skip"
+    n_jobs: int = 1
+
+    def __post_init__(self):
+        if self.on_failure not in ("skip", "warn", "raise"):
+            raise ValueError(
+                f"on_failure must be 'skip', 'warn', or 'raise'; got {self.on_failure!r}"
+            )
+        if self.seeds is not None and len(self.seeds) != self.n:
+            raise ValueError(
+                f"seeds has {len(self.seeds)} entries but n={self.n}"
+            )
 
 
 class ArgumentGenerator:
@@ -363,8 +430,12 @@ def generate(seed: Optional[int] = None, *,
         # cycle, so fall back to the exact solver (keep share-mode graphs small).
         p_root = (LoopySolver if is_polytree(bn) else ExactSolver)(bn).prob(arg.target, 1)
 
-        if tgt.d_sep_groups is not None and \
-                len(d_separated_groups(bn, arg.target)) != tgt.d_sep_groups:
+        n_dsep = len(d_separated_groups(bn, arg.target))
+        if tgt.d_sep_groups is not None and n_dsep != tgt.d_sep_groups:
+            continue
+        if tgt.max_d_sep_groups is not None and n_dsep > tgt.max_d_sep_groups:
+            if verbose:
+                print(f"attempt {attempt}: d_sep_groups {n_dsep} > max {tgt.max_d_sep_groups}")
             continue
         if tgt.posterior_side == "above" and not p_root > tgt.threshold:
             continue
@@ -395,3 +466,99 @@ def generate(seed: Optional[int] = None, *,
         "(move threshold toward 0.5, widen posterior_tol, lower min_manipulability/"
         "min_depth) or raise max_attempts"
     )
+
+
+def generate_batch(
+    batch: BatchParams,
+    structural: Optional[StructuralParams] = None,
+    targets: Optional[DifficultyTargets] = None,
+    verbose: bool = False,
+) -> "tuple[list[Argument], list[tuple[int, Exception]]]":
+    """Batch-generate ``batch.n`` ``Argument`` objects.
+
+    Each graph is generated by ``generate(seed=s, structural=structural,
+    targets=targets, max_attempts=batch.max_attempts_per_graph)``.  Seeds default
+    to ``0, 1, …, n-1`` or use ``batch.seeds`` for explicit per-graph seeds.
+
+    Parameters
+    ----------
+    batch : BatchParams
+        Controls count, seeds, failure policy, and parallelism.
+    structural : StructuralParams or None
+        Structural shape.  None uses ``StructuralParams()`` defaults.
+    targets : DifficultyTargets or None
+        Difficulty filters.  None uses unconstrained defaults.
+    verbose : bool
+        Forward to each ``generate`` call for per-attempt logging.
+
+    Returns
+    -------
+    args : list[Argument]
+        Accepted arguments, length <= ``batch.n`` when ``on_failure='skip'``.
+    failures : list[tuple[int, Exception]]
+        (seed, error) pairs for seeds that exhausted their budget.
+        Always empty when ``on_failure='raise'``.
+
+    Raises
+    ------
+    RuntimeError
+        If any seed fails and ``batch.on_failure == 'raise'``.
+    """
+    seeds = batch.seeds if batch.seeds is not None else list(range(batch.n))
+
+    def _one(seed: int):
+        try:
+            return generate(
+                seed=seed,
+                structural=structural,
+                targets=targets,
+                max_attempts=batch.max_attempts_per_graph,
+                verbose=verbose,
+            )
+        except Exception as exc:
+            return exc
+
+    accepted: list[Argument] = []
+    failures: list[tuple[int, Exception]] = []
+
+    if batch.n_jobs == 1:
+        for s in seeds:
+            result = _one(s)
+            if isinstance(result, Exception):
+                failures.append((s, result))
+                if batch.on_failure == "raise":
+                    raise result
+                if batch.on_failure == "warn":
+                    warnings.warn(
+                        f"generate_batch: seed {s} failed: {result}",
+                        stacklevel=2,
+                    )
+            else:
+                accepted.append(result)
+    else:
+        # Parallelise with spawn-safe multiprocessing (avoid JAX fork issues, OQ3).
+        import multiprocessing as mp
+
+        ctx = mp.get_context("spawn")
+        with ctx.Pool(batch.n_jobs) as pool:
+            results = pool.map(_one, seeds)
+        for s, result in zip(seeds, results):
+            if isinstance(result, Exception):
+                failures.append((s, result))
+                if batch.on_failure == "raise":
+                    raise result
+                if batch.on_failure == "warn":
+                    warnings.warn(
+                        f"generate_batch: seed {s} failed: {result}",
+                        stacklevel=2,
+                    )
+            else:
+                accepted.append(result)
+
+    if verbose and failures:
+        print(
+            f"generate_batch: {len(failures)} seeds failed, "
+            f"{len(accepted)} accepted out of {batch.n} requested."
+        )
+
+    return accepted, failures

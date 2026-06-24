@@ -42,7 +42,7 @@ dependencies = ["numpy"]
 
 [project.optional-dependencies]
 viz = ["matplotlib"]        # optional: the matplotlib renderers (arg.render() / bn.render())
-jax = ["jax"]               # optional: posterior calibration + sensitivities (aspic/calibrate.py)
+jax = ["jax", "scipy"]      # optional: posterior calibration + sensitivities (aspic/calibrate.py) + value optimizer (aspic/optimize.py)
 dev = ["pytest", "ruff", "matplotlib"]   # matplotlib: the renderer tests + demos
 
 [project.urls]
@@ -75,3 +75,8 @@ select = ["E", "F", "I"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["probability_flow"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+]

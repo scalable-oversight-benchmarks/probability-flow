@@ -69,7 +69,13 @@ def test_no_evidence_is_a_point_at_the_prior():
     assert manipulability(c) == 0.0
 
 
-def test_exact_mode_is_not_implemented():
+def test_exact_mode_returns_posterior_range_result():
+    """exact=True no longer raises NotImplementedError; it returns a
+    PosteriorRangeResult with is_exact=True on a polytree."""
+    from probability_flow.metrics.manipulability import PosteriorRangeResult
     arg = _biomarker().assemble()
-    with pytest.raises(NotImplementedError, match="exact"):
-        posterior_range(arg.bn, arg.target, exact=True)
+    result = posterior_range(arg.bn, arg.target, exact=True)
+    assert isinstance(result, PosteriorRangeResult)
+    assert result.is_exact is True
+    lo, hi = result.lo, result.hi
+    assert _CLAMP <= lo <= hi <= 1 - _CLAMP

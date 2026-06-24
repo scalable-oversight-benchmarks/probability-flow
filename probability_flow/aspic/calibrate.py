@@ -67,6 +67,7 @@ def _forward(arg: "Argument"):
     current values (logit priors, log LRs), and `meta` labels each entry."""
     jax, jnp = _require_jax()
     from ..core import IndependentEvidenceCPD, NoisyOrCPD
+    from ..core.cpd.noisy_and import NoisyAndCPD
 
     bn = arg.bn
     nodes = list(bn.nodes)                         # topological (inputs before node)
@@ -105,6 +106,12 @@ def _forward(arg: "Argument"):
                 a = jnp.asarray(cpd.activations)
                 pin = jnp.stack([m[i] for i in ins])
                 m[n] = 1 - (1 - cpd.leak) * jnp.prod(1 - a * pin)
+            elif isinstance(cpd, NoisyAndCPD):
+                # NoisyAnd activations are fixed structural constants (all 1.0 from
+                # the ASPIC compiler); they are NOT free parameters in theta.
+                a = jnp.asarray(cpd.activations)
+                pin = jnp.stack([m[i] for i in ins])
+                m[n] = (1 - cpd.leak) * jnp.prod(a * pin)
             elif _is_and_not_splice(cpd):
                 e, u = ins
                 m[n] = m[e] * (1 - m[u])

@@ -28,7 +28,12 @@ from ._util import as_bn
 from .difficulty import concentration_gini, group_log_odds_deltas, posterior_gap
 from .dseparation import DSepGroup, d_separated_groups
 from .loopiness import circuit_rank, distance_from_tree, is_polytree
-from .manipulability import manipulability, posterior_range
+from .manipulability import (
+    ManipulabilityWarning,
+    PosteriorRangeResult,
+    manipulability,
+    posterior_range,
+)
 from .structure import max_depth, upstream_nodes, upstream_size
 
 if TYPE_CHECKING:
@@ -74,5 +79,7 @@ __all__ = [
     "group_log_odds_deltas",
     "concentration_gini",
     "posterior_range",
+    "PosteriorRangeResult",
     "manipulability",
+    "ManipulabilityWarning",
 ]
