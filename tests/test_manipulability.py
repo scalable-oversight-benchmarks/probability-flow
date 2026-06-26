@@ -3,7 +3,6 @@ that the range is a valid OUTER bound: it must contain the true (full-disclosure
 posterior, and min <= max. Specific small graphs pin the numbers.
 """
 import numpy as np
-import pytest
 
 from probability_flow.aspic import Conclusion, Premise
 from probability_flow.metrics.manipulability import manipulability, posterior_range

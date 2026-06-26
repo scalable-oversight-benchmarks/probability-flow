@@ -25,16 +25,14 @@ manipulability-monotonicity.md):
 from __future__ import annotations
 
 import itertools
-import math
 import warnings
-from typing import Optional
 
 import numpy as np
 import pytest
 
 from probability_flow.aspic import Conclusion, Premise
-from probability_flow.core import IndependentEvidenceCPD, NoisyOrCPD, Node, TabularCPD
-from probability_flow.metrics._util import ancestors, as_bn
+from probability_flow.core import IndependentEvidenceCPD, NoisyOrCPD, TabularCPD
+from probability_flow.metrics._util import as_bn
 from probability_flow.metrics.loopiness import circuit_rank
 from probability_flow.metrics.manipulability import (
     ManipulabilityWarning,
@@ -571,7 +569,7 @@ class TestReconvergent:
     def test_exact_issues_warning(self):
         target = self._graph()
         with pytest.warns(ManipulabilityWarning, match="reconvergent"):
-            result = posterior_range(target, exact=True)
+            posterior_range(target, exact=True)
 
     def test_exact_returns_is_exact_false(self):
         target = self._graph()

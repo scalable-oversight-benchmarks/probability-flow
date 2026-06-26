@@ -73,6 +73,11 @@ extend-exclude = ["*.ipynb"]
 [tool.ruff.lint]
 select = ["E", "F", "I"]
 
+[tool.ruff.lint.per-file-ignores]
+# tools/ holds dev-only visualization scripts (not shipped in the wheel); wide
+# data/config tables and title strings read better unwrapped.
+"tools/**" = ["E501"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["probability_flow"]
 

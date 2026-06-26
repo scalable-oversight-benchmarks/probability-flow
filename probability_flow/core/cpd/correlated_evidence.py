@@ -46,7 +46,9 @@ if TYPE_CHECKING:
 # couplings reduces to the independent fold bit-for-bit.
 
 
-def _components_over(indices: list[int], couplings: dict) -> list[tuple[list[int], list[tuple[int, int, float]]]]:
+def _components_over(
+    indices: list[int], couplings: dict
+) -> list[tuple[list[int], list[tuple[int, int, float]]]]:
     """Partition `indices` into connected components under the coupling edges that
     fall within `indices`. Returns [(members, internal_edges)], members as the
     original input positions, internal_edges as (i, j, J)."""

@@ -36,8 +36,16 @@ from probability_flow.metrics import (
 )
 
 # Sharing turns the forest into a DAG with shared parents (real undirected loops).
-LOOPY_KW = dict(n_support=2, n_attack=2, max_depth=3, max_fanin=2, fanin_prob=0.6,
-                share_prob=0.8, undercut_prob=0.15, undermine_prob=0.15)
+# A loop now requires two sub-arguments WITHIN ONE branch to reconverge on a shared
+# child (the corrected within-branch-only sharing — it never merges the root's
+# separate branches, preserving root d-separation). That needs depth >= 3 inside a
+# branch, so a shallow many-branch config (the old max_depth=3, 2+2 branches) rarely
+# loops *and* its few loopy graphs blow past ORACLE_NODES. One support + one attack
+# branch, each pinned to depth 3 with fan-in and high share_prob, loops densely while
+# staying small: 17 of 60 seeds yield a loopy graph <= ORACLE_NODES (nodes 10-15),
+# all with the d-sep group count intact at n_support + n_attack = 2.
+LOOPY_KW = dict(n_support=1, n_attack=1, min_depth=3, max_depth=3, max_fanin=2,
+                fanin_prob=0.7, share_prob=0.85, undercut_prob=0.15, undermine_prob=0.15)
 NOSHARE_KW = dict(n_support=2, n_attack=2, max_depth=3, max_fanin=2, share_prob=0.0)
 ORACLE_NODES = 15                      # 2**15 joint enumeration is cheap
 

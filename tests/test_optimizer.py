@@ -17,15 +17,13 @@ import pytest
 pytest.importorskip("jax")
 pytest.importorskip("scipy")
 
-from probability_flow.aspic import generate, StructuralParams  # noqa: E402
+from probability_flow.aspic import StructuralParams, generate  # noqa: E402
 from probability_flow.aspic.argument import Conclusion, Premise  # noqa: E402
 from probability_flow.aspic.optimize import (  # noqa: E402
     InfeasibleTargetError,
-    OptimizeError,
     achievable_interval,
     optimize,
 )
-
 
 # ---------------------------------------------------------------------------
 # Small graph fixtures

@@ -233,7 +233,6 @@ def _check_feasibility(p_root_jax, theta0_np, lo_full, hi_full, is_free, target)
 
     Returns ``(p_min, p_max, is_feasible)``.
     """
-    import numpy as np
 
     free_indices = [i for i, f in enumerate(is_free) if f]
 

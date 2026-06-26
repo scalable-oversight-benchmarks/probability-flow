@@ -131,8 +131,10 @@ def test_cluster_fold_matches_dense_exactly_when_no_rebinning():
     # base message to machine precision in BOTH directions.
     h = Node("H", prior=0.4)
     a, b, c, d = Node("A"), Node("B"), Node("C"), Node("D")
-    h.add_input(a, lr=2.0); h.add_input(b, lr=0.5)
-    h.add_input(c, lr=3.0); h.add_input(d, lr=1.5)
+    h.add_input(a, lr=2.0)
+    h.add_input(b, lr=0.5)
+    h.add_input(c, lr=3.0)
+    h.add_input(d, lr=1.5)
     h.correlate(a, b, coupling=-0.7)
     h.correlate(c, d, coupling=0.4)
     cpd = h.cpd

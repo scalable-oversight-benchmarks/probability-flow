@@ -267,7 +267,7 @@ def test_conjunction_serializes_in_its_own_array():
 
 def test_pending_conjunction_roundtrips_with_null_lr():
     c = Conclusion("C", prior=0.5)
-    a = c.support_all([Premise("a", 0.6), Premise("b", 0.6)])   # no lr
+    c.support_all([Premise("a", 0.6), Premise("b", 0.6)])   # no lr
     data = c.assemble().to_dict()
     assert data["conjunctions"][0]["lr"] is None
     back = Argument.from_json(c.assemble().to_json())

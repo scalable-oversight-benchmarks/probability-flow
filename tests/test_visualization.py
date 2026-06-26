@@ -198,11 +198,19 @@ def test_marginals_is_polytree_aware_and_fast():
     for n in tree.bn.nodes:
         assert abs(m[n] - ref[n][1]) < 1e-12
 
+    # A genuinely loopy graph small enough (<=13 nodes) for the ExactSolver cross
+    # check. Within-branch reconvergence (the only kind the corrected generator
+    # produces) needs depth >= 3 inside one branch for two paths to rejoin, so a
+    # single deep (max_depth=4) supporting branch with fan-in and high share_prob
+    # loops densely while staying small: seed 0 already yields an 11-node loop, and
+    # ~40/42 of the <=13-node graphs in this sweep are loopy.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         loopy = next(a for s in range(60)
-                     for a in [_build(s, n_support=2, n_attack=1, max_depth=2,
-                                      max_fanin=2, share_prob=0.9)]
+                     for a in [_build(s, n_support=1, n_attack=0, min_depth=4,
+                                      max_depth=4, max_fanin=2, fanin_prob=0.8,
+                                      share_prob=0.9, undercut_prob=0.0,
+                                      undermine_prob=0.0)]
                      if circuit_rank(a.bn) >= 1 and len(a.bn.nodes) <= 13)
     ml = marginals(loopy.bn)
     ex = ExactSolver(loopy.bn)

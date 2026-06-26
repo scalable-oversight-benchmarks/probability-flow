@@ -24,13 +24,12 @@ from probability_flow.aspic import (
     generate,
     generate_batch,
 )
+from probability_flow.aspic.argument import Axiom, _Claim
 from probability_flow.aspic.compile import _reachable
-from probability_flow.aspic.argument import _Claim, Axiom
 from probability_flow.core import IndependentEvidenceCPD, LoopySolver, NoisyOrCPD
 from probability_flow.core.cpd.tabular import TabularCPD
 from probability_flow.metrics.dseparation import d_separated_groups
 from probability_flow.metrics.loopiness import circuit_rank
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -419,7 +418,8 @@ def test_phase1_demo(capsys):
     Prints a table of: seed, #nodes (upstream_size+1), #edges, achieved posterior.
     Confirms the Phase-1 artifact end-to-end.
     """
-    from probability_flow.metrics import upstream_size, max_depth as md
+    from probability_flow.metrics import max_depth as md
+    from probability_flow.metrics import upstream_size
 
     TARGETS = [0.2, 0.3, 0.35, 0.4, 0.5, 0.6, 0.65, 0.7, 0.8, 0.9]
     p = StructuralParams.independent_only()
@@ -442,10 +442,6 @@ def test_phase1_demo(capsys):
             n_nodes = upstream_size(arg.bn, arg.target) + 1
             depth = md(arg.bn, arg.target)
             dsep = len(d_separated_groups(arg.bn, arg.target))
-            n_edges = sum(
-                len(c._edges) + len(c._strict)
-                for c in _reachable(arg.target) if isinstance(c, _Claim)
-            )
             print(f"{i * 7:>5}  {t:>7.2f}  {achieved:>9.4f}  "
                   f"{n_nodes:>7}  {depth:>6}  {dsep:>5}")
             # Assertions

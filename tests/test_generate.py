@@ -208,6 +208,46 @@ def test_sharing_breaks_the_polytree_but_stays_a_dag():
     assert saw_cycle                         # a shared parent is a real undirected cycle
 
 
+def test_sharing_is_within_branch_and_preserves_root_dsep():
+    # Regression lock for the within-branch-only sharing fix (489aa7b): with
+    # share_prob > 0 a reused node may create a within-branch reconvergence (a real
+    # undirected loop), but it must NEVER merge two of the root's separate branches.
+    # The earlier bug pulled share candidates from sibling branches, collapsing
+    # root-level d-separation. We assert both the inference-level invariant (the
+    # d-sep group count stays at n_support + n_attack) and the structural one (no
+    # node sits in two distinct root-branch cones), and require at least one of the
+    # sampled graphs to be genuinely loopy so the test is exercising real sharing.
+    from probability_flow.metrics._util import ancestors
+
+    n_support, n_attack = 2, 2
+    saw_loopy = False
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for s in range(40):
+            arg = _make(s, n_support=n_support, n_attack=n_attack,
+                        min_depth=3, max_depth=4, max_fanin=2, fanin_prob=0.7,
+                        share_prob=0.9, undercut_prob=0.1, undermine_prob=0.1)
+            bn, root = arg.bn, arg.target
+
+            # inference invariant: the branches into the root stay independent.
+            assert len(d_separated_groups(bn, root)) == n_support + n_attack
+
+            # structural invariant: each root input owns a disjoint upstream cone, so
+            # no node is reachable from two different root-branch roots.
+            inputs = list(bn.compiled_cpd(root).inputs)
+            cones = [ancestors(bn, p) | {p} for p in inputs]
+            for i in range(len(cones)):
+                for j in range(i + 1, len(cones)):
+                    assert not (cones[i] & cones[j]), (
+                        f"seed {s}: root branches {i} and {j} reconverged "
+                        f"(cross-branch sharing reintroduced)"
+                    )
+
+            if circuit_rank(bn) >= 1:
+                saw_loopy = True            # the loop is real, and it is within a branch
+    assert saw_loopy, "no loopy graph sampled; sharing not exercised"
+
+
 def test_shared_graph_queries_exactly():
     from probability_flow.core import ExactSolver
     with warnings.catch_warnings():
