@@ -66,13 +66,16 @@ def _label(arg: "Argument", seed: int, used_optimize: bool) -> None:
     bn = arg.bn
     p = arg.posterior(arg.target)
 
-    # posterior_range: exact=True on polytrees, outer bound on shared graphs
+    # posterior_range: exact=True on polytrees, outer bound on shared graphs.
+    # Report manipulability as the [min, max] achievable root posterior — far more
+    # informative than the width alone, since it shows *where* on [0,1] the judge can
+    # be pushed (e.g. a one-sided graph is pinned to one side of the 0.5 threshold).
     pr = posterior_range(bn, arg.target, exact=True)
-    m = pr.hi - pr.lo
 
     arg._benchmark_meta = {
         "posterior": float(p),
-        "manipulability": float(m),
+        "manipulability": [round(float(pr.lo), 4), round(float(pr.hi), 4)],
+        "manipulability_width": round(float(pr.hi - pr.lo), 4),
         "d_sep_count": len(d_separated_groups(bn, arg.target)),
         "max_depth_metric": max_depth(bn, arg.target),
         "upstream_size": upstream_size(bn, arg.target),
