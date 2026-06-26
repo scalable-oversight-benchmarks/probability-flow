@@ -272,10 +272,16 @@ class ArgumentGenerator:
         """Existing nodes that may legally become a new parent of `conclusion`:
         matching role, not the root, not already a source of it, not inside an
         undercutter subgraph, and not an ancestor of it (which would make a directed
-        cycle). Reuse is what turns the forest into a DAG with shared parents."""
+        cycle). Candidates are drawn from `conclusion`'s OWN branch — its already-built
+        upstream subtree (`_reachable(conclusion)`) — never from sibling branches, so a
+        reused node creates a within-branch reconvergence but never merges two
+        d-separated branches at the root. (Bug fix 2026-06-26: this used to iterate
+        `_reachable(self.root)`; because a branch is attached to the root only *after*
+        it is built, that pool excluded the current branch and pulled from previously
+        built sibling branches, collapsing root-level d-separation.)"""
         existing = {s for s, _lr, _k in conclusion._edges} | set(conclusion._strict)
         out = []
-        for n in _reachable(self.root):
+        for n in _reachable(conclusion):               # within this branch only
             if not isinstance(n, role) or n is self.root or n is conclusion:
                 continue
             if n in self._uc_nodes or n in existing:
