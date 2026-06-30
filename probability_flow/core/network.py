@@ -78,6 +78,75 @@ class BayesianNetwork:
 
         return render(self, **kwargs)
 
+    def tree(self, target: "Node" = None, *, max_depth: int = None) -> str:
+        """An indented, `tree(1)`-style text drawing of the network: each sink
+        (target) on its own, with its inputs nested beneath it and the per-edge
+        parameter (`lr=` / `a=`) and node prior annotated.
+
+        This is exact only on a **polytree** — where every node has a single
+        consumer, the nesting is the graph. On a loopy / shared graph a node feeds
+        more than one place; it is expanded once (the first time it is reached) and
+        every later reference is shown collapsed with a `↑` marker, so the drawing
+        stays finite and readable but is no longer the whole structure. Use
+        `render()` for the faithful picture there.
+
+        `target` restricts the drawing to one sink's cone (default: every sink).
+        `max_depth` caps the nesting (`None` = unbounded).
+        """
+        from ..visualization.style import edge_label
+
+        if target is not None:
+            roots = [target]
+        else:
+            consumed: set["Node"] = set()
+            for n in self._nodes:
+                consumed.update(self._compiled[n].inputs)
+            roots = [n for n in self._nodes if n not in consumed]
+
+        seen: set["Node"] = set()
+        lines: list[str] = []
+
+        def walk(node: "Node", prefix: str, connector: str, elabel: str,
+                 depth: int) -> None:
+            shared = node in seen
+            bits = ([elabel] if elabel else []) + [f"p={node.prior:.2f}"]
+            if shared:
+                bits.append("↑")
+            lines.append(f"{prefix}{connector}{node.name}  " + "  ".join(bits))
+            if shared:
+                return
+            seen.add(node)
+            if max_depth is not None and depth >= max_depth:
+                return
+            cpd = self._compiled[node].cpd
+            inputs = self._compiled[node].inputs
+            child_prefix = prefix + ("" if connector == "" else
+                                     ("    " if connector.startswith("└") else "│   "))
+            for i, inp in enumerate(inputs):
+                last = i == len(inputs) - 1
+                walk(inp, child_prefix, "└── " if last else "├── ",
+                     edge_label(cpd, inp), depth + 1)
+
+        for r in roots:
+            walk(r, "", "", "", 0)
+        return "\n".join(lines)
+
+    def __str__(self) -> str:
+        return self.tree()
+
+    def __repr__(self) -> str:
+        try:
+            from ..metrics import is_polytree
+
+            shape = "polytree" if is_polytree(self) else "loopy"
+        except Exception:
+            shape = "?"
+        body = self.tree()
+        if body.count("\n") + 1 > 200:        # keep an accidental repr of a huge net sane
+            body = "\n".join(body.splitlines()[:200]) + "\n  … (truncated; use .tree())"
+        header = f"BayesianNetwork: {len(self._nodes)} nodes, {shape}"
+        return f"{header}\n{body}" if body else header
+
     def max_depth(self, node: "Node" = None) -> int:
         """Longest directed input-path ending at `node` (a premise is depth 0); the
         network-wide maximum when `node` is None. Delegates to

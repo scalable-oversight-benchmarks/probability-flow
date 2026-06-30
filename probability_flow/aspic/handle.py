@@ -69,6 +69,14 @@ class Argument:
         self._solver = None                     # cached; see the `solver` property
         self._edge_meta: dict[str, dict] = {}   # edge id -> {label, revealable_to_judge}
 
+    def __repr__(self) -> str:
+        # Side-effect-free: walks the argument edges (cheap) without compiling or
+        # solving, so reprs are safe in a debugger / on a pending argument.
+        from .argument import _Claim
+
+        claims = sum(1 for c in _reachable(self.target) if isinstance(c, _Claim))
+        return f"Argument(target={self.target.name!r}, claims={claims})"
+
     # --- compiled network and queries -------------------------------------
 
     @property
