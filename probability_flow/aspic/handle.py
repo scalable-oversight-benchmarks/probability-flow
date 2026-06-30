@@ -112,10 +112,14 @@ class Argument:
                 self._solver = ExactSolver(self.bn)
         return self._solver
 
-    def posterior(self, node: "Node", evidence=None) -> float:
-        """`P(node = 1 | evidence)` under the compiled network (see `solver` for
-        how the solver is chosen)."""
-        return self.solver.prob(node, 1, evidence=evidence)
+    def posterior(self, node: "Node" = None, evidence=None) -> float:
+        """`P(node = 1 | evidence)` under the compiled network. `node` defaults to
+        the argument's target, so `arg.posterior()` is the root posterior — the
+        common case — and `arg.posterior(other)` queries any other claim. (See
+        `solver` for how the solver is chosen; querying state 1 is the convention,
+        drop to `arg.solver` for the full distribution.)"""
+        return self.solver.prob(self.target if node is None else node, 1,
+                                evidence=evidence)
 
     def render(self, **kwargs):
         """Draw the argument view (see `aspic.visualization`); `self.bn.render()`

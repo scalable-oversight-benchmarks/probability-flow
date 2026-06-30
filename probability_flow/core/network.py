@@ -216,3 +216,23 @@ class BayesianNetwork:
             )
 
         return cls(tuple(topo), compiled)
+
+
+def require_network(obj: object) -> "BayesianNetwork":
+    """Guard the solvers take on construction: return `obj` if it is a compiled
+    `BayesianNetwork`, else raise a `TypeError` that points at the likely fix.
+
+    The solvers run on the compiled network, not on the authoring `Node` or the
+    `aspic.Argument` handle. Passing one of those used to surface as a confusing
+    `AttributeError` deep inside the solver (it called a `BayesianNetwork` method
+    on the wrong object); this turns it into a message that names the fix."""
+    if isinstance(obj, BayesianNetwork):
+        return obj
+    hint = ""
+    if hasattr(obj, "bn"):            # e.g. an aspic.Argument handle
+        hint = "; did you mean <argument>.bn?"
+    elif hasattr(obj, "compile"):     # e.g. a Node
+        hint = "; did you mean <node>.compile()?"
+    raise TypeError(
+        f"expected a compiled BayesianNetwork, got {type(obj).__name__}{hint}"
+    )

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Mapping, Optional
 import numpy as np
 
 from .._logmath import normalize
+from ..network import require_network
 from .message import uniform
 
 if TYPE_CHECKING:
@@ -47,6 +48,7 @@ class LoopySolver:
     ):
         if not 0.0 <= damping < 1.0:
             raise ValueError("damping must be in [0, 1)")
+        network = require_network(network)
         network.require_complete()
         self.network = network
         self.max_iters = max_iters

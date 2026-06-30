@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Mapping, Optional
 import numpy as np
 
 from ._logmath import logsumexp
+from .network import require_network
 
 if TYPE_CHECKING:
     from .network import BayesianNetwork
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
 class ExactSolver:
     def __init__(self, network: "BayesianNetwork"):
+        network = require_network(network)
         network.require_complete()
         self.network = network
 
