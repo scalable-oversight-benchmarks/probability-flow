@@ -45,6 +45,7 @@ def render_argument(
     title: Optional[str] = None,
     path: Optional[str] = None,
     layout: str = "radial",
+    labels: Optional[Mapping] = None,
 ):
     """Draw the argument rooted at `target`. Support / rebut / undermine edges are
     coloured by their likelihood ratio on the same confirming/disconfirming scale
@@ -52,7 +53,9 @@ def render_argument(
     the edge it attacks). Each claim is annotated with its compiled belief
     `P(=1 | evidence)`; pass `beliefs=False` to skip. `colorbar` / `legend` add the
     LR scale and the colour key (default off). `layout="radial"` puts the target at
-    the centre with the d-separated branches fanning outward (default "layered")."""
+    the centre with the d-separated branches fanning outward (default "layered").
+    Pass `labels` (a `{claim-name: text}` map) to override the node captions — e.g.
+    the NL propositions from nl-wrapper decoration."""
     _require_matplotlib()
     claims = [c for c in _reachable(target) if isinstance(c, _Claim)]
     if layout == "radial":
@@ -124,11 +127,12 @@ def render_argument(
         return _CONCLUSION
 
     def label_of(c):
+        name = labels.get(c.name, c.name) if labels else c.name
         if c not in values:
-            return c.name
+            return name
         is_leaf = not c._edges and not c._strict and not getattr(c, "_conjunctions", [])
         prefix = "prior" if (is_leaf and not evidence) else "P"
-        return f"{c.name}\n{prefix}={fmt(values[c])}"
+        return f"{name}\n{prefix}={fmt(values[c])}"
 
     return draw_layered(
         claims, edges,
