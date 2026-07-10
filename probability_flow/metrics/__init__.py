@@ -34,6 +34,15 @@ from .manipulability import (
     manipulability,
     posterior_range,
 )
+from .reveal_distribution import (
+    RevealDistribution,
+    enumerate_distribution,
+    forward_posterior,
+    fraction_past_half,
+    reveal_counts,
+    reveal_distribution,
+    sample_distribution,
+)
 from .structure import max_depth, upstream_nodes, upstream_size
 
 if TYPE_CHECKING:
@@ -82,4 +91,11 @@ __all__ = [
     "PosteriorRangeResult",
     "manipulability",
     "ManipulabilityWarning",
+    "reveal_distribution",
+    "RevealDistribution",
+    "fraction_past_half",
+    "forward_posterior",
+    "enumerate_distribution",
+    "sample_distribution",
+    "reveal_counts",
 ]
