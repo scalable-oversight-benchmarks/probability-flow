@@ -73,6 +73,17 @@ Two refinements, chosen at construction (no post-hoc relabelling):
   (`undermine_prob`, on ordinary premises) are the same. `strict` edges
   (`p = strict_prob`, internal only, not from an axiom) use `Conclusion.strict(src)`,
   and can chain (strict feeding strict).
+- **Conjunctions** (`p = conjunction_prob` per interior conclusion): the
+  conclusion's *fresh support* children are wired as one `support_all(...)` —
+  lowered to a hidden NoisyAnd gate over the group, feeding the conclusion
+  through a single `lr` drawn from `internal_lr_range`, with
+  `conjunction_leak` as the rule's fallibility. The coin fires only when ≥ 2
+  such children exist, so like `share_prob` it is a **cap, not a guarantee**
+  (the realized count is the number of NoisyAnd gates in the compiled BN).
+  **Never at the root** (the root stays independent-evidence, by decision);
+  shared and attacking children stay ordinary edges; conjunction edges are not
+  undercut (out of scope); attacker subgraphs never conjoin. Off by default and
+  pinned off in `independent_only()`.
 
 ## Authoring API
 
@@ -102,7 +113,8 @@ Two tiers, kept separate:
 no fraction); depth via `min_depth` / `max_depth` or exact per-branch `depths`;
 tree shape via `max_fanin` / `fanin_prob` and `internal_attack_prob`; attacks via
 `undercut_prob`, `undermine_prob`, `attacker_depth_range`; `strict_prob`,
-`axiom_prob`; a constructive total-size band `n_claims_range`; `root_prior`; the
+`axiom_prob`; conjunctions via `conjunction_prob` / `conjunction_leak`; a
+constructive total-size band `n_claims_range`; `root_prior`; the
 prior ranges (`leaf_prior_range`, `mid_prior_range`, `attacker_prior_range`); and
 the LR ranges (`support_lr_range`, `internal_lr_range`, `attack_lr_range`).
 

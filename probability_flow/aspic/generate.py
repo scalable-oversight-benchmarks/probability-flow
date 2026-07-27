@@ -61,6 +61,13 @@ class StructuralParams:
     undercut_prob: float = 0.15              # per edge
     undermine_prob: float = 0.15             # per ordinary premise
     strict_prob: float = 0.1                 # per internal support edge (-> noisy-OR)
+    conjunction_prob: float = 0.0            # per interior conclusion: its fresh support
+                                             # children become ONE support_all conjunction
+                                             # (needs >= 2 to fire; never the root; the
+                                             # realized count is the number of NoisyAnd
+                                             # gates in the compiled BN)
+    conjunction_leak: float = 0.0            # rule fallibility of generated conjunctions:
+                                             # P(gate fires | all antecedents) = 1 - leak
     axiom_prob: float = 0.2                  # per leaf
     attacker_depth_range: tuple = (1, 1)     # undercutter / underminer depth (1 = bare premise)
     n_claims_range: Optional[tuple] = None   # constructive total argument-claim band
@@ -94,6 +101,7 @@ class StructuralParams:
             undercut_prob=0.0,
             undermine_prob=0.0,
             axiom_prob=0.0,
+            conjunction_prob=0.0,
         )
         defaults.update(overrides)
         return cls(**defaults)
@@ -246,17 +254,46 @@ class ArgumentGenerator:
         node instead of a fresh one — a shared parent, which makes the graph
         non-polytree (a within-branch cycle) or collapses d-sep groups (across
         branches). Each child attaches by support, or by attack with
-        `internal_attack_prob`."""
+        `internal_attack_prob`.
+
+        With `conjunction_prob > 0` a conclusion may instead group its *fresh
+        support* children into a single `support_all` conjunction (lowered to a
+        hidden NoisyAnd gate). The coin needs >= 2 such children to fire, so like
+        `share_prob` it is a cap, not a guarantee — the realized count is the
+        number of NoisyAnd gates in the compiled BN. Shared and attacking
+        children stay ordinary edges; conjoined children are not decorated
+        (undercutting a conjunction edge is deliberately out of scope). The root
+        is never conjunctive: `_populate` only ever runs on interior conclusions,
+        and the assert pins that invariant."""
+        assert conclusion is not self.root, "the root never receives a conjunction"
         n_extra = sum(self.rng.random() < self.p.fanin_prob
                       for _ in range(self.p.max_fanin))
         heights = [height - 1] + [self.rng.randint(0, height - 1) for _ in range(n_extra)]
+        # Draw the conjunction coin only when the knob is on, so the default
+        # setting consumes no randomness and old seeds reproduce exactly.
+        # Isolated (attacker) subgraphs never conjoin, matching their
+        # no-share / no-decorate contract.
+        conjoin = (not isolated and self.p.conjunction_prob > 0
+                   and self.rng.random() < self.p.conjunction_prob)
+        group = []
         for j, h in enumerate(heights):
             child, shared = self._child(conclusion, h, allow_share=not isolated and j > 0)
             polarity = ("attack" if self.rng.random() < self.p.internal_attack_prob
                         else "support")
+            if conjoin and polarity == "support" and not shared:
+                group.append(child)
+                continue
             self._attach(conclusion, child, polarity)
             if not isolated and not shared:        # a reused node already has structure
                 self._decorate(conclusion, child)
+        if len(group) >= 2:
+            conclusion.support_all(group, lr=self._lr(*self.p.internal_lr_range),
+                                   leak=self.p.conjunction_leak)
+        else:                                      # a lone collected child: ordinary support
+            for child in group:
+                self._attach(conclusion, child, "support")
+                if not isolated:
+                    self._decorate(conclusion, child)
 
     def _child(self, conclusion, height: int, *, allow_share: bool):
         """Either reuse an eligible existing node (probability `share_prob`) or build a
