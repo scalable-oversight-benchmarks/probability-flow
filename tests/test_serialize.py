@@ -283,3 +283,36 @@ def test_pre_conjunction_schema_still_loads():
     data["version"] = "0.2"
     back = Argument.from_dict(data)
     assert _posteriors(back) == _posteriors(c.assemble())
+
+
+def test_to_dict_compute_levels():
+    """compute='posteriors' skips the exponential range analysis;
+    compute='none' skips inference entirely. Topology always round-trips."""
+    import warnings
+
+    from probability_flow.aspic import Argument, StructuralParams, generate
+    from probability_flow.aspic.argument import ArgumentWarning
+
+    warnings.filterwarnings("ignore", category=ArgumentWarning)
+    arg = generate(seed=5, structural=StructuralParams(
+        n_support=2, n_attack=1, max_depth=3))
+    full = arg.to_dict()
+    posts = arg.to_dict(compute="posteriors")
+    none = arg.to_dict(compute="none")
+    for n_full, n_posts, n_none in zip(full["nodes"], posts["nodes"],
+                                       none["nodes"]):
+        assert n_posts["posterior"] == n_full["posterior"]
+        assert n_posts["min_posterior"] is None
+        assert n_posts["input_groups_sizes"] is None
+        assert n_none["posterior"] is None
+    # non-computed keys identical across levels; topology round-trips
+    strip = lambda d: {**d, "nodes": [
+        {k: v for k, v in n.items()
+         if k not in ("posterior", "min_posterior", "max_posterior",
+                      "input_groups_sizes")} for n in d["nodes"]]}
+    assert strip(full) == strip(posts) == strip(none)
+    rebuilt = Argument.from_dict(none)
+    assert rebuilt.to_dict(compute="none") == none
+    import pytest
+    with pytest.raises(ValueError, match="compute="):
+        arg.to_dict(compute="fast")

@@ -161,15 +161,30 @@ class Argument:
 
     # --- serialization ----------------------------------------------------
 
-    def to_dict(self) -> dict:
-        """The argument as a plain dict matching the team schema (`docs/aspic.md`)."""
+    def to_dict(self, *, compute: str = "full") -> dict:
+        """The argument as a plain dict matching the team schema (`docs/aspic.md`).
+
+        `compute` controls how much per-node analysis is run (the schema keys
+        are always present; skipped quantities serialize as null):
+        - "full" (default): today's behavior — posteriors, posterior_range
+          and input_groups_sizes for every node. posterior_range is
+          exponential in fan-in and dominates serialization on large or
+          wide arguments.
+        - "posteriors": marginals only (one solver pass); the range /
+          group-size analysis fields are null.
+        - "none": topology and parameters only — no inference at all.
+        """
         from .argument import Axiom, Premise, _Claim
 
+        if compute not in ("none", "posteriors", "full"):
+            raise ValueError(
+                f"compute={compute!r}; use 'none', 'posteriors' or 'full'")
         bn = self.bn
         # a pending argument (some edge weight unassigned) cannot be solved, so the
         # posterior fields serialize as null; the topology round-trips regardless.
-        complete = bn.is_complete
+        complete = bn.is_complete and compute != "none"
         solver = self.solver if complete else None
+        analyze = complete and compute == "full"
         claims = [c for c in _reachable(self.target) if isinstance(c, _Claim)]
         non_claim = [c for c in _reachable(self.target) if not isinstance(c, _Claim)]
         if non_claim:
@@ -193,7 +208,7 @@ class Argument:
             return name[:-3] if name.endswith("CPD") else name
 
         def node_dict(c: "_Claim") -> dict:
-            lo, hi = self.posterior_range(c) if complete else (None, None)
+            lo, hi = self.posterior_range(c) if analyze else (None, None)
             return {
                 "id": ids[c],
                 "type": type_of(c),
@@ -203,7 +218,8 @@ class Argument:
                 "posterior": float(solver.prob(c, 1)) if solver else None,
                 "min_posterior": None if lo is None else float(lo),
                 "max_posterior": None if hi is None else float(hi),
-                "input_groups_sizes": self.input_groups_sizes(c),
+                "input_groups_sizes": (self.input_groups_sizes(c)
+                                       if analyze else None),
                 "cpd_type": cpd_type(c),
                 "revealable_to_judge": c.revealable_to_judge,
             }
@@ -264,8 +280,8 @@ class Argument:
                 "nodes": nodes, "edges": edges, "correlations": correlations,
                 "conjunctions": conjunctions}
 
-    def to_json(self, *, indent: int = 2) -> str:
-        return json.dumps(self.to_dict(), indent=indent)
+    def to_json(self, *, indent: int = 2, compute: str = "full") -> str:
+        return json.dumps(self.to_dict(compute=compute), indent=indent)
 
     def save(self, path: str) -> None:
         with open(path, "w") as f:
