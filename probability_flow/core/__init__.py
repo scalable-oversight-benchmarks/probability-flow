@@ -3,7 +3,7 @@
 Build a mutable `Node` graph, `compile()` it to an immutable `BayesianNetwork`,
 and query with the `ExactSolver` (later: loopy BP).
 """
-from .bp import LoopySolver
+from .bp import LoopySolver, MaskedQuery
 from .cpd import (
     CPD,
     CorrelatedEvidenceCPD,
@@ -23,6 +23,7 @@ __all__ = [
     "CompiledCPD",
     "ExactSolver",
     "LoopySolver",
+    "MaskedQuery",
     "CPD",
     "TabularCPD",
     "IndependentEvidenceCPD",
