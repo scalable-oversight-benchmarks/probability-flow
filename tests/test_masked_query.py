@@ -84,7 +84,10 @@ def claim_map(arg):
     """(claims, id->Node) for an argument's compiled network; to_dict ids are
     slugified node names."""
     ids = {n["id"] for n in arg.to_dict()["nodes"]}
-    slug = lambda s: s.lower().replace(" ", "-")
+
+    def slug(s):
+        return s.lower().replace(" ", "-")
+
     by_id = {slug(n.name): n for n in arg.bn.nodes}
     claims = [n for n in arg.bn.nodes if slug(n.name) in ids]
     assert len(claims) == len(ids)
@@ -192,6 +195,5 @@ def test_invalid_masks_raise():
         q.batch(np.zeros((1, n), dtype=bool))
     with pytest.raises(ValueError, match="masks must be"):
         q.batch(np.ones((2, n + 1), dtype=bool))
-    other = next(x for x in arg.bn.nodes if x is not arg.target)
     with pytest.raises(ValueError, match="not a node"):
         arg.bn.masked_query(Node("stranger"))

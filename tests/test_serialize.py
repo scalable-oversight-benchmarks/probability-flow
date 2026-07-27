@@ -306,10 +306,12 @@ def test_to_dict_compute_levels():
         assert n_posts["input_groups_sizes"] is None
         assert n_none["posterior"] is None
     # non-computed keys identical across levels; topology round-trips
-    strip = lambda d: {**d, "nodes": [
-        {k: v for k, v in n.items()
-         if k not in ("posterior", "min_posterior", "max_posterior",
-                      "input_groups_sizes")} for n in d["nodes"]]}
+    def strip(d):
+        return {**d, "nodes": [
+            {k: v for k, v in n.items()
+             if k not in ("posterior", "min_posterior", "max_posterior",
+                          "input_groups_sizes")} for n in d["nodes"]]}
+
     assert strip(full) == strip(posts) == strip(none)
     rebuilt = Argument.from_dict(none)
     assert rebuilt.to_dict(compute="none") == none
