@@ -102,14 +102,18 @@ class Argument:
             else:
                 n = len(self.bn.nodes)
                 if n > _EXACT_FALLBACK_WARN_NODES:
+                    # brute-force 2**n enumeration is infeasible here; use
+                    # loopy BP — the approximate fixed point the rest of the
+                    # package (and its consumers) treat as the loopy answer.
                     warnings.warn(
-                        f"this argument is not a polytree, so it is solved by "
-                        f"brute-force enumeration of all 2**{n} joint states, which "
-                        "is slow at this size. Keep shared / loopy graphs small "
-                        "until the loopy-BP robustness work lands (docs/ROADMAP.md).",
+                        f"non-polytree argument with {n} nodes: solved with "
+                        "loopy BP (approximate) — exact enumeration is only "
+                        f"used at <= {_EXACT_FALLBACK_WARN_NODES} nodes.",
                         stacklevel=2,
                     )
-                self._solver = ExactSolver(self.bn)
+                    self._solver = LoopySolver(self.bn)
+                else:
+                    self._solver = ExactSolver(self.bn)
         return self._solver
 
     def posterior(self, node: "Node" = None, evidence=None) -> float:
