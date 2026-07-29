@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Optional
 
-from ..core import ExactSolver, IndependentEvidenceCPD, Node
+from ..core import IndependentEvidenceCPD, LoopySolver, Node
 from ._util import as_bn
 from .dseparation import d_separated_groups
 
@@ -81,7 +81,10 @@ def group_log_odds_deltas(bn_or_target, target: Optional["NodeT"] = None) -> lis
         synth = Node(f"{target.name} (isolated)", prior=0.5)
         for parent in g.parents:
             synth.add_input(parent, lr=lr_of[parent])
-        p = ExactSolver(synth.compile()).prob(synth, 1)
+        # LoopySolver: the synthetic target's cone is the group's full
+        # upstream cone, which can exceed ExactSolver's 2**n range even on
+        # polytrees (where BP is exact anyway)
+        p = LoopySolver(synth.compile()).prob(synth, 1)
         p = min(1 - _CLAMP, max(_CLAMP, p))
         deltas.append(math.log(p / (1 - p)))
     return deltas

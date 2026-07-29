@@ -69,14 +69,13 @@ def marginals(bn, evidence=None) -> dict:
     if not bn.is_complete:
         return {n: float(n.prior) for n in bn.nodes if not bn.compiled_cpd(n).inputs}
 
-    from ..core import ExactSolver, LoopySolver
-    from ..metrics import is_polytree
+    from ..core import LoopySolver
 
-    if is_polytree(bn):
-        m = LoopySolver(bn).marginals(evidence)
-        return {n: float(m[n][1]) for n in bn.nodes}
-    solver = ExactSolver(bn)
-    return {n: solver.prob(n, 1, evidence=evidence) for n in bn.nodes}
+    # one BP propagation answers every node; on loopy graphs the beliefs are
+    # the package's standard approximate answer (the old per-node ExactSolver
+    # loop was 2**n each and made rendering large loopy graphs hang)
+    m = LoopySolver(bn).marginals(evidence)
+    return {n: float(m[n][1]) for n in bn.nodes}
 
 
 def _layers(nodes: Sequence, edges: Sequence[dict]) -> dict:

@@ -78,6 +78,18 @@ class BayesianNetwork:
 
         return render(self, **kwargs)
 
+    def masked_query(self, node: "Node", **kwargs):
+        """Compile-once plan for batched subset-posterior queries:
+        `q = bn.masked_query(target)`, then `q.batch(masks)` evaluates
+        P(target) for many induced sub-networks at once (a node absent from a
+        mask contributes nothing, as if the sub-network had been rebuilt over
+        the subset). See `probability_flow.core.bp.masked.MaskedQuery` for
+        the masking contract and the `max_iters` / `tol` / `damping` knobs
+        (defaults mirror `LoopySolver`)."""
+        from .bp.masked import MaskedQuery
+
+        return MaskedQuery(self, node, **kwargs)
+
     def tree(self, target: "Node" = None, *, max_depth: int = None) -> str:
         """An indented, `tree(1)`-style text drawing of the network: each sink
         (target) on its own, with its inputs nested beneath it and the per-edge

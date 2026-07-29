@@ -213,9 +213,14 @@ def test_marginals_is_polytree_aware_and_fast():
                                       undermine_prob=0.0)]
                      if circuit_rank(a.bn) >= 1 and len(a.bn.nodes) <= 13)
     ml = marginals(loopy.bn)
+    # loopy beliefs are the package's standard LoopySolver answer (one BP
+    # propagation for all nodes; the old per-node ExactSolver loop was 2**n
+    # each and hung on large loopy graphs) — and stay close to exact here
+    lp = LoopySolver(loopy.bn)
     ex = ExactSolver(loopy.bn)
     for n in loopy.bn.nodes:
-        assert abs(ml[n] - ex.prob(n, 1)) < 1e-9
+        assert abs(ml[n] - lp.prob(n, 1)) < 1e-9
+        assert abs(ml[n] - ex.prob(n, 1)) < 0.05    # BP approximation quality
 
 
 def test_renders_shared_and_undercut_graphs_without_error(tmp_path):

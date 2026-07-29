@@ -388,14 +388,15 @@ def _calibrate_root_prior(root, target: float, tol: float,
     root prior) and may push it outside the nominal structural range; the planned
     JAX path (docs/generation.md) does a projected multi-parameter solve instead.
     """
-    from ..core import ExactSolver, LoopySolver
-    from ..metrics import is_polytree
+    from ..core import LoopySolver
 
     def posterior(p: float) -> float:
         root.prior = float(p)
         bn = root.compile()
-        solver = LoopySolver if is_polytree(bn) else ExactSolver   # share mode -> exact
-        return solver(bn).prob(root, 1)
+        # LoopySolver throughout: exact on polytrees, and on loopy candidates
+        # it is the same (approximate) posterior every later consumer reads —
+        # ExactSolver here was exponential and hung at realistic sizes.
+        return LoopySolver(bn).prob(root, 1)
 
     if not posterior(lo) - tol <= target <= posterior(hi) + tol:
         return False
@@ -442,8 +443,8 @@ def generate(seed: Optional[int] = None, *,
     (`n_support`/`n_attack`, depth, features) is set directly; the difficulty
     targets are screened, and `target_posterior` is reached by calibrating the root
     prior. Raises `RuntimeError` if no graph passes within `max_attempts`."""
-    from ..core import ExactSolver, LoopySolver
-    from ..metrics import d_separated_groups, is_polytree, manipulability, max_depth
+    from ..core import LoopySolver
+    from ..metrics import d_separated_groups, manipulability, max_depth
 
     params = structural or StructuralParams()
     tgt = targets or DifficultyTargets()
@@ -469,9 +470,12 @@ def generate(seed: Optional[int] = None, *,
 
         arg = g.build()
         bn = arg.bn
-        # a polytree (no sharing) -> loopy BP is exact and linear; sharing makes a
-        # cycle, so fall back to the exact solver (keep share-mode graphs small).
-        p_root = (LoopySolver if is_polytree(bn) else ExactSolver)(bn).prob(arg.target, 1)
+        # LoopySolver for every candidate: exact on polytrees; on loopy
+        # (share-mode) graphs it is the graph's OBSERVABLE posterior — the one
+        # posterior()/to_dict report — so the filters act on what consumers
+        # will read. (The old ExactSolver branch was 2**n and hung the
+        # generator at realistic loopy sizes.)
+        p_root = LoopySolver(bn).prob(arg.target, 1)
 
         n_dsep = len(d_separated_groups(bn, arg.target))
         if tgt.d_sep_groups is not None and n_dsep != tgt.d_sep_groups:
