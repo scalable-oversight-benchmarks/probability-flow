@@ -388,15 +388,16 @@ def _calibrate_root_prior(root, target: float, tol: float,
     root prior) and may push it outside the nominal structural range; the planned
     JAX path (docs/generation.md) does a projected multi-parameter solve instead.
     """
-    from ..core import LoopySolver
+    from ..metrics.solver_policy import select_solver
 
     def posterior(p: float) -> float:
         root.prior = float(p)
         bn = root.compile()
-        # LoopySolver throughout: exact on polytrees, and on loopy candidates
-        # it is the same (approximate) posterior every later consumer reads —
-        # ExactSolver here was exponential and hung at realistic sizes.
-        return LoopySolver(bn).prob(root, 1)
+        # The SAME solver the finished Argument will report with (see
+        # metrics/solver_policy). Bisecting on a second opinion is what let
+        # loopy graphs ship outside the target band they were calibrated to.
+        solver, _exact = select_solver(bn, warn=False)
+        return solver.prob(root, 1)
 
     if not posterior(lo) - tol <= target <= posterior(hi) + tol:
         return False
@@ -443,7 +444,7 @@ def generate(seed: Optional[int] = None, *,
     (`n_support`/`n_attack`, depth, features) is set directly; the difficulty
     targets are screened, and `target_posterior` is reached by calibrating the root
     prior. Raises `RuntimeError` if no graph passes within `max_attempts`."""
-    from ..core import LoopySolver
+
     from ..metrics import d_separated_groups, manipulability, max_depth
 
     params = structural or StructuralParams()
@@ -470,12 +471,9 @@ def generate(seed: Optional[int] = None, *,
 
         arg = g.build()
         bn = arg.bn
-        # LoopySolver for every candidate: exact on polytrees; on loopy
-        # (share-mode) graphs it is the graph's OBSERVABLE posterior — the one
-        # posterior()/to_dict report — so the filters act on what consumers
-        # will read. (The old ExactSolver branch was 2**n and hung the
-        # generator at realistic loopy sizes.)
-        p_root = LoopySolver(bn).prob(arg.target, 1)
+        # Screen on the posterior the Argument itself reports, so an accepted
+        # graph can never advertise a value it was not screened against.
+        p_root = arg.posterior()
 
         n_dsep = len(d_separated_groups(bn, arg.target))
         if tgt.d_sep_groups is not None and n_dsep != tgt.d_sep_groups:

@@ -15,6 +15,7 @@ from .core import (
     CorrelatedEvidenceCPD,
     ExactSolver,
     IndependentEvidenceCPD,
+    JunctionTreeSolver,
     LoopySolver,
     MaskedQuery,
     Node,
@@ -22,6 +23,7 @@ from .core import (
     NoisyOrCPD,
     PendingWeightError,
     TabularCPD,
+    TreewidthError,
 )
 
 try:
@@ -36,6 +38,8 @@ __all__ = [
     "CompiledCPD",
     "ExactSolver",
     "LoopySolver",
+    "JunctionTreeSolver",
+    "TreewidthError",
     "MaskedQuery",
     "CPD",
     "TabularCPD",

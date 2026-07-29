@@ -104,10 +104,12 @@ def test_polytree_serialization_uses_loopy_and_matches_exact():
         assert n["posterior"] == pytest.approx(exact.prob(node, 1), abs=1e-6)
 
 
-def test_loopy_graph_falls_back_to_exact_solver():
+def test_loopy_graph_is_solved_exactly():
     # a non-disjoint undercut (shared premise) creates a real loop; the handle
-    # must then solve exactly rather than trust loopy BP.
-    from probability_flow.core import ExactSolver
+    # must then solve exactly rather than trust loopy BP. That is now the
+    # junction tree (exact, and cheap in treewidth) rather than the 2**n
+    # ExactSolver, so the assertion is on exactness, not on the class.
+    from probability_flow.core import ExactSolver, JunctionTreeSolver
 
     target = Conclusion("Target", prior=0.5)
     shared = Premise("Shared", 0.6)
@@ -121,7 +123,10 @@ def test_loopy_graph_falls_back_to_exact_solver():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")           # the non-disjointness warning
         arg = target.assemble()
-        assert isinstance(arg.solver, ExactSolver)
+        assert isinstance(arg.solver, JunctionTreeSolver)
+        assert arg.posterior_is_exact is True
+        assert arg.posterior() == pytest.approx(
+            ExactSolver(arg.bn).prob(arg.target, 1), abs=1e-9)
 
 
 # --- schema shape ----------------------------------------------------------
@@ -307,7 +312,8 @@ def test_to_dict_compute_levels():
         assert n_none["posterior"] is None
     # non-computed keys identical across levels; topology round-trips
     def strip(d):
-        return {**d, "nodes": [
+        out = {k: v for k, v in d.items() if k != "posteriors_exact"}
+        return {**out, "nodes": [
             {k: v for k, v in n.items()
              if k not in ("posterior", "min_posterior", "max_posterior",
                           "input_groups_sizes")} for n in d["nodes"]]}

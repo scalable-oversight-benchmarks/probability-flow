@@ -117,6 +117,20 @@ contributions combine.
   where it iterates to a fixed point. It has the same query surface as the exact
   solver, plus a bulk `marginals()`, optional `damping` to settle oscillation,
   and per-evidence caching.
+- **JunctionTreeSolver**. Exact inference on graphs *with* loops, in time
+  exponential in **treewidth** rather than in node count. Argument graphs are
+  locally tangled but globally thin (induced width stays single-digit however
+  large they grow), so this is exact where brute force is hopeless — a 329-node,
+  `circuit_rank` 112 graph solves exactly in 9 ms. It raises `TreewidthError`
+  rather than grinding if a network is genuinely too dense. See
+  `docs/junction_tree.md`.
+
+Which solver answers is decided in one place, `metrics.solver_policy.select_solver`,
+which returns the solver **and** an `is_exact` flag: `LoopySolver` on a polytree
+(exact there) and `JunctionTreeSolver` on a loop are both exact; only a network
+too dense to triangulate falls back to approximate BP, and then the flag says so.
+`Argument.posterior_is_exact` and the `posteriors_exact` key in `to_dict()`
+surface it, so an approximate number is never mistaken for ground truth.
 
 ## Why it stays small
 

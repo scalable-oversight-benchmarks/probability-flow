@@ -14,6 +14,7 @@ from .cpd import (
     TabularCPD,
 )
 from .exact import ExactSolver
+from .junction_tree import JunctionTreeSolver, TreewidthError
 from .network import BayesianNetwork, CompiledCPD
 from .node import Node
 
@@ -23,6 +24,8 @@ __all__ = [
     "CompiledCPD",
     "ExactSolver",
     "LoopySolver",
+    "JunctionTreeSolver",
+    "TreewidthError",
     "MaskedQuery",
     "CPD",
     "TabularCPD",

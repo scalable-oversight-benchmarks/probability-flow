@@ -94,11 +94,50 @@ the budget. To surface the one failure mode that matters there, `metrics.posteri
 now **warns** when an iterative solver is passed and does not converge, rather than
 returning a silent approximation.
 
+## Result 5 — the scale question, now answered (2026-07-29)
+
+The gap below ("error at larger loop scale") was open because the oracle was the
+`2**n` `ExactSolver`. [`JunctionTreeSolver`](junction_tree.md) is exact and costs
+`2**treewidth`, so it is an oracle at *any* size these graphs reach.
+`tools/loopy_scale_zoo.py` re-runs the question against it.
+
+**Generator graphs, far past the old 15-node cap:**
+
+| nodes | circuit_rank | width | worst BP error | JT time |
+|---:|---:|---:|---:|---:|
+| 43 | 1 | 4 | 1.6e-2 | 1.0 ms |
+| 78 | 12 | 5 | 3.8e-2 | 1.9 ms |
+| 163 | 28 | 6 | 3.6e-2 | 4.0 ms |
+| 206 | 48 | 8 | 3.3e-2 | 5.3 ms |
+| 329 | 112 | 10 | 5.5e-2 | 9.4 ms |
+
+**Non-generator families (previously uncharacterised at any size):**
+
+| family | nodes | rank | worst BP error |
+|---|---:|---:|---:|
+| grids 3×3 → 6×6 | 9 → 36 | 4 → 25 | **1.6e-3**, flat in size |
+| long cycles 8 → 40 | 9 → 41 | 1 | **≤ 3.4e-7** (essentially exact) |
+| ladders 6 → 20 rungs | 13 → 41 | 5 → 19 | **1.5e-3**, flat in size |
+
+Three findings:
+
+- **BP error does not grow with size or circuit rank.** It plateaus in the
+  3–5% band from ~40 nodes to ~330 nodes and rank 1 to rank 112. The old ≤4%
+  small-graph figure was not an artefact of smallness.
+- **Grids and long cycles are the *easy* case, not the hard one** — the opposite
+  of the usual expectation. A single long cycle is near-exact for BP (1e-7 to
+  1e-11); grids and ladders sit at ~1.5e-3, an order of magnitude *better* than
+  the generator's own graphs.
+- **What actually drives the error is the strength of the shared evidence**, which
+  Result 1 already suspected at rank 1. The generator draws wide likelihood
+  ratios (up to 50 under stress) while the hand-built lattices use a uniform
+  LR 3, and that — not loop count, loop length, or graph size — is what separates
+  5.5e-2 from 1.5e-3.
+- Convergence stayed 100% everywhere, including 6×6 grids and 40-cycles.
+
 ## What is still open
 
-- **Error at larger loop scale.** The oracle caps at 15 nodes, so the ≤ 4% bound is
-  established only for small loops. Graphs with many or long loops (grids, long
-  cycles) are not reachable from the current generator and are not characterised
-  here; that is the part of the ROADMAP zoo that remains.
 - **Tighter manipulability on loops.** The outer bound is correct but loose on
-  correlated evidence; the exact (reveal-subset) `posterior_range` is still unbuilt.
+  correlated evidence; the exact (reveal-subset) `posterior_range` is still
+  unbuilt. The junction tree is the machinery that makes it reachable (Phase 3 of
+  `agents/state/probability-flow/loopy-production-plan.md`).
