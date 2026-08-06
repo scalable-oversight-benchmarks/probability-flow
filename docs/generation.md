@@ -83,10 +83,10 @@ The refinements:
   and can chain (strict feeding strict).
 - **Undermines are a classification, not a construction** (`relabel_undermines`,
   run automatically by `build()` and exported for hand-built graphs). An attack
-  edge is relabelled `undermine` iff its attacker is a leaf that attacks only
-  that one node, and the attacked node has no supporting parents — it is
-  premise-like. When every attack on the
-  node qualifies, the node is retyped to `Premise` in place (prior unchanged).
+  edge is relabelled `undermine` iff its attacker is a leaf whose only child is
+  this edge, and the attacked node has no other parents (this attack is its only
+  incoming edge) — it is premise-like, and is retyped to `Premise` in place
+  (prior unchanged).
   An undermine edge can itself carry an undercutter. Rebut and undermine lower
   to the same independent-evidence input, so the pass never moves a posterior;
   there is no `undermine_prob` knob — undermine frequency is emergent (raise

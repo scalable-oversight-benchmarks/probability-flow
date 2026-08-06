@@ -291,9 +291,8 @@ def test_undercutter_depth_range_validated():
 
 def test_undermine_classification_invariants():
     # undermines are never generated, only classified post-build: every undermine
-    # edge has a leaf attacker that attacks nothing else, a target with no
-    # supporting parents — and a target retyped to Premise when all its attacks
-    # qualified.
+    # edge has a single-child leaf attacker, is its target's only incoming edge,
+    # and the target is retyped to Premise.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         found = False
@@ -302,26 +301,29 @@ def test_undermine_classification_invariants():
                         internal_attack_prob=0.5, undercut_prob=0.3)
             claims = _claims(arg)
             for c in claims:
-                kinds = [k for _s2, _l, k in c._edges]
                 for by, _lr, kind in c._edges:
                     if kind != "undermine":
                         continue
                     found = True
                     assert not by._edges and not by._strict and not by._undercuts
-                    n_targets = sum(1 for d in claims for s2, _l, k in d._edges
-                                    if s2 is by and k in ("rebut", "undermine"))
-                    assert n_targets == 1
-                    assert not any(k == "support" for k in kinds)
+                    n_children = sum(1 for d in claims for s2, _l, _k in d._edges
+                                     if s2 is by)
+                    n_children += sum(1 for d in claims for x in d._strict
+                                      if x is by)
+                    n_children += sum(1 for d in claims
+                                      for g, _lk, _r in d._conjunctions
+                                      for x in g if x is by)
+                    assert n_children == 1          # this edge is its only child
+                    assert len(c._edges) == 1       # ...and c's only parent
                     assert not c._strict and not c._conjunctions
-                if kinds and all(k == "undermine" for k in kinds):
                     assert type(c) is Premise
     assert found, "no undermine classified"
 
 
 def test_relabel_undermines_rules():
     from probability_flow.aspic import relabel_undermines
-    # qualifying: leaf attacker, single target, target unsupported -> undermine +
-    # retype (prior kept).
+    # qualifying: single-child leaf attacker, target with no other parents ->
+    # undermine + retype (prior kept).
     root = Conclusion("Root", prior=0.5)
     mid = Conclusion("Mid", prior=0.3)
     root.support(mid, 4.0)
@@ -331,12 +333,21 @@ def test_relabel_undermines_rules():
     assert mid._edges[0][2] == "undermine" and type(mid) is Premise
     assert mid.prior == 0.3
 
-    # supported target: stays a rebut.
+    # target with another parent (a support): stays a rebut.
     root = Conclusion("Root", prior=0.5)
     mid = Conclusion("Mid", prior=0.3)
     root.support(mid, 4.0)
     mid.support(Premise("P", prior=0.6), 3.0)
     mid.rebut(Premise("L", prior=0.2), 0.2)
+    assert relabel_undermines(root) == 0
+    assert type(mid) is Conclusion
+
+    # target with two attackers: neither is its only parent, both stay rebuts.
+    root = Conclusion("Root", prior=0.5)
+    mid = Conclusion("Mid", prior=0.3)
+    root.support(mid, 4.0)
+    mid.rebut(Premise("L1", prior=0.2), 0.2)
+    mid.rebut(Premise("L2", prior=0.2), 0.25)
     assert relabel_undermines(root) == 0
     assert type(mid) is Conclusion
 
@@ -347,6 +358,18 @@ def test_relabel_undermines_rules():
     att = Conclusion("A", prior=0.2)
     att.support(Premise("P", prior=0.6), 3.0)
     mid.rebut(att, 0.2)
+    assert relabel_undermines(root) == 0
+    assert type(mid) is Conclusion
+
+    # attacker with a second child (it also supports elsewhere): stays a rebut.
+    root = Conclusion("Root", prior=0.5)
+    mid = Conclusion("Mid", prior=0.3)
+    other = Conclusion("Other", prior=0.3)
+    root.support(mid, 4.0)
+    root.support(other, 4.0)
+    leaf = Premise("L", prior=0.2)
+    mid.rebut(leaf, 0.2)
+    other.support(leaf, 3.0)
     assert relabel_undermines(root) == 0
     assert type(mid) is Conclusion
 

@@ -19,9 +19,9 @@ falls out; an undercutter can itself be a small sub-argument
 like a normal subgraph — decoration, sharing, and conjunctions all work inside it
 — but fully disjoint from every other subgraph; a strict internal
 edge compiles to a noisy-OR. Undermines are never generated directly — after
-building, an attack from a leaf that attacks only that one node, into a node with
-no supporting parents, is relabelled an undermine and its target retyped to a
-`Premise` (see `relabel_undermines`). Everything
+building, an attack from a single-child leaf into a node with no other parents is
+relabelled an undermine and its target retyped to a `Premise` (see
+`relabel_undermines`). Everything
 stays a polytree (fresh disjoint nodes), so the d-sep dial holds and loopy BP is
 exact.
 
@@ -434,42 +434,42 @@ def relabel_undermines(target) -> int:
     `undermine` iff
 
     - the attacker is a **leaf** — no edges, strict sources, conjunctions, or
-      undercut decorations of its own;
-    - it attacks **exactly one node** in the whole graph (a shared attacker
-      with two targets keeps plain rebuts);
-    - the attacked node has **no supporting parents** (no support / strict /
-      conjunction sources): it is premise-like. Attacker-only parents are fine,
-      and an undermine *edge* may itself carry an undercutter.
+      undercut decorations of its own — **with only one child**: this edge is
+      its sole outgoing connection (a node that also feeds any other edge,
+      as support, attack, strict source, or conjunct, keeps a plain rebut);
+    - the attacked node has **no other parents**: this attack is its only
+      incoming edge (no support / strict / conjunction sources and no other
+      attackers). An undermine *edge* may itself carry an undercutter.
 
-    When every attack edge into the node ends up an undermine, the node is
-    retyped to `Premise` in place (prior, name, and edges untouched) so its
-    serialized role matches its premise-like structure; while any rebut
-    remains, it stays a `Conclusion`. Axioms are never touched. Both edge kinds
-    lower to the same independent-evidence input (compile ignores the kind), so
-    this pass never changes a posterior."""
+    A relabelled node is retyped to `Premise` in place (prior, name, and edges
+    untouched) so its serialized role matches its premise-like structure — the
+    rule guarantees the undermine is its only edge. Axioms are never touched.
+    Both edge kinds lower to the same independent-evidence input (compile
+    ignores the kind), so this pass never changes a posterior. Idempotent."""
     claims = [c for c in _reachable(target) if isinstance(c, _Claim)]
-    attack_counts: dict = {}                 # id(attacker) -> attacked-node count
+    child_counts: dict = {}                  # id(node) -> number of edges it feeds
     for c in claims:
-        for src, _lr, kind in c._edges:
-            if kind in ("rebut", "undermine"):
-                attack_counts[id(src)] = attack_counts.get(id(src), 0) + 1
+        srcs_of_c = [src for src, _lr, _kind in c._edges] + list(c._strict)
+        for group, _leak, _rule in c._conjunctions:
+            srcs_of_c.extend(group)
+        for src in srcs_of_c:
+            child_counts[id(src)] = child_counts.get(id(src), 0) + 1
     n = 0
     for c in claims:
         if c._no_undermine:                  # an axiom cannot be undermined
             continue
-        if (any(k == "support" for _s, _l, k in c._edges)
-                or c._strict or c._conjunctions):
-            continue                         # supported -> its attacks stay rebuts
-        for i, (src, lr, kind) in enumerate(c._edges):
-            if (kind == "rebut"
-                    and not (getattr(src, "_edges", None)
-                             or getattr(src, "_strict", None)
-                             or getattr(src, "_conjunctions", None)
-                             or getattr(src, "_undercuts", None))
-                    and attack_counts.get(id(src)) == 1):
-                c._edges[i] = (src, lr, "undermine")
-                n += 1
-        if c._edges and all(k == "undermine" for _s, _l, k in c._edges):
+        if len(c._edges) != 1 or c._strict or c._conjunctions:
+            continue                         # the attacker must be the only parent
+        src, lr, kind = c._edges[0]
+        if (kind == "rebut"
+                and not (getattr(src, "_edges", None)
+                         or getattr(src, "_strict", None)
+                         or getattr(src, "_conjunctions", None)
+                         or getattr(src, "_undercuts", None))
+                and child_counts.get(id(src)) == 1):
+            c._edges[0] = (src, lr, "undermine")
+            n += 1
+        if all(k == "undermine" for _s, _l, k in c._edges):
             c.__class__ = Premise
     return n
 
