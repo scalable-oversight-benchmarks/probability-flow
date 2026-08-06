@@ -10,6 +10,7 @@ Skipped automatically when jax / scipy are not installed.
 """
 from __future__ import annotations
 
+import math
 import warnings
 
 import pytest
@@ -184,3 +185,129 @@ def test_demo_target_0_8(capsys):
     print(f"\nachievable interval: [{lo:.3f}, {hi:.3f}]")
     print(f"before: {arg.posterior(arg.target):.4f}   after: {new.posterior(new.target):.4f}")
     assert abs(new.posterior(new.target) - target) < 0.02
+
+
+# ---------------------------------------------------------------------------
+# anchor: where the objective pulls parameters the target does not constrain
+# ---------------------------------------------------------------------------
+
+def _spread_arg():
+    """Three support edges into the root with deliberately spread LRs/priors."""
+    a = Premise("A", prior=0.20)
+    b = Premise("B", prior=0.50)
+    c = Premise("C", prior=0.85)
+    root = Conclusion("Root", prior=0.30)
+    root.support(a, lr=1.5)
+    root.support(b, lr=4.0)
+    root.support(c, lr=25.0)
+    return root.assemble()
+
+
+def _values_of(arg):
+    """(priors by node id, LRs by (source, target)) from the serialized graph."""
+    d = arg.to_dict()
+    return ({n["id"]: n["prior"] for n in d["nodes"]},
+            {(e["source"], e["target"]): e["lr"] for e in d["edges"]})
+
+
+def test_anchor_current_keeps_values_put():
+    """Re-targeting an argument at its own posterior must be a no-op.
+
+    The constraint already holds at the incoming values, and under the default
+    anchor those values are also the objective's minimum, so there is nothing
+    for the solve to trade away.
+    """
+    arg = _spread_arg()
+    target = arg.posterior(arg.target)
+    before_p, before_lr = _values_of(arg)
+
+    new = optimize(arg, target_posterior=target)
+
+    after_p, after_lr = _values_of(new)
+    for k, v in before_lr.items():
+        assert after_lr[k] == pytest.approx(v, rel=0.02), f"LR {k} moved"
+    for k, v in before_p.items():
+        assert after_p[k] == pytest.approx(v, abs=0.02), f"prior {k} moved"
+
+
+def test_anchor_center_collapses_onto_the_box_center():
+    """anchor="center" is the old behaviour, kept as an option: it pulls every
+    unconstrained parameter onto its box midpoint — sqrt(1.01 * 50) = 7.106 for
+    a default-boxed support LR, 0.5 for a default-boxed prior — which flattens
+    the spread the argument came in with."""
+    arg = _spread_arg()
+    target = arg.posterior(arg.target)
+
+    new = optimize(arg, target_posterior=target, anchor="center")
+
+    _, before_lr = _values_of(arg)
+    after_p, after_lr = _values_of(new)
+    center = math.sqrt(1.01 * 50.0)
+    for k, v in before_lr.items():
+        assert abs(math.log(after_lr[k] / center)) < abs(math.log(v / center))
+    # the weakest and strongest edges converge toward each other
+    assert max(after_lr.values()) / min(after_lr.values()) < \
+        max(before_lr.values()) / min(before_lr.values())
+    assert after_p["a"] > 0.20 and after_p["c"] < 0.85     # priors drift to 0.5
+
+
+def test_anchor_rejects_unknown_value():
+    arg = _spread_arg()
+    with pytest.raises(ValueError, match="anchor"):
+        optimize(arg, target_posterior=0.7, anchor="middle")
+
+
+# ---------------------------------------------------------------------------
+# Feasibility gate: the reported interval must contain everything achievable
+# ---------------------------------------------------------------------------
+
+def _attack_branch_arg():
+    """Root supported by S and rebutted by D, where D is itself supported by E.
+
+    Raising lr(S->Root) raises the root posterior; raising lr(E->D) strengthens
+    the attack and lowers it. The two directions disagree, so the all-lo and
+    all-hi corners are not the extremes of the achievable interval.
+    """
+    e = Premise("E", prior=0.6)
+    d = Conclusion("D", prior=0.3)
+    d.support(e, lr=5.0)
+    s = Premise("S", prior=0.6)
+    root = Conclusion("Root", prior=0.5)
+    root.support(s, lr=4.0)
+    root.rebut(d, lr=1 / 6.0)
+    return root.assemble()
+
+
+def test_gate_interval_contains_achievable_posteriors():
+    """No parameter setting inside the boxes may fall outside the reported
+    interval. The pre-2026-08-04 gate anchored on all-lo/all-hi and reported a
+    floor of ~0.0196 on this graph while settings reaching ~0.003 exist, so
+    targets in between were rejected as infeasible though they were reachable."""
+    import numpy as np
+
+    from probability_flow.aspic.optimize import _build_boxes, _forward_extended
+
+    arg = _attack_branch_arg()
+    lo_reported, hi_reported = achievable_interval(arg)
+
+    p_root, theta0, meta, is_free = _forward_extended(arg)
+    lo, hi = _build_boxes(meta, theta0, is_free, None)
+    free = [i for i, f in enumerate(is_free) if f]
+
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        theta = theta0.copy()
+        for i in free:
+            theta[i] = rng.uniform(lo[i], hi[i])
+        p = float(p_root(theta))
+        assert lo_reported - 1e-6 <= p <= hi_reported + 1e-6
+
+
+def test_gate_admits_target_below_the_naive_corner():
+    """The consequence for callers: a low target on an attack-bearing graph is
+    now solved rather than refused."""
+    arg = _attack_branch_arg()
+    lo_reported, _ = achievable_interval(arg)
+    assert lo_reported < 0.0196          # the old all-lo/all-hi floor
+    new = optimize(arg, target_posterior=0.01, posterior_tol=0.01)
+    assert abs(new.posterior(new.target) - 0.01) < 0.01

@@ -3,9 +3,17 @@
 Given a compiled ASPIC argument, per-parameter boxes [lo, hi] (in log-odds space:
 logit priors and log LRs), and a target root posterior, solves:
 
-    minimize   Σ_i (θ_i - center_i)²        (log-odds deviation from box center)
+    minimize   Σ_i (θ_i - anchor_i)²        (log-odds deviation from the anchor)
     subject to p_root(θ) = target_posterior  (within tolerance)
                θ_i ∈ [lo_i, hi_i]            for all i
+
+The anchor is the argument's CURRENT parameter values by default, so the solve
+moves each parameter as little as the target allows and whatever spread the
+values arrived with survives. Anchoring on the box center instead
+(``anchor="center"``) makes the box do double duty as both the feasible range
+and the objective's rest point, which drags every parameter the target does not
+need onto that center — priors onto 0.5 and LRs onto sqrt(lo*hi) — regardless of
+what they came in as.
 
 Method: SLSQP (``scipy.optimize.minimize(method="SLSQP")``) with ``jax.grad`` for
 objective + constraint gradients; box as SLSQP ``bounds``; posterior target as an
@@ -20,8 +28,10 @@ Scope (V1):
 - NoisyAndCPD passthrough: its activations are fixed structural constants; the
   forward pass treats the gate's output as a differentiable function of its inputs.
 - Feasibility check: because p_root is monotone in each parameter (linear-fractional
-  theorem), the achievable posterior interval is estimated by an O(n_free) corner
-  sweep. A target outside this interval is reported as infeasible before running SLSQP.
+  theorem), the achievable posterior interval is read off the two corners where every
+  parameter is pushed to its posterior-raising / posterior-lowering end, the direction
+  taken from the sign of dp_root/dθ_i. A target outside this interval is reported as
+  infeasible before running SLSQP.
 - Manipulability constraint: deferred to V2 (a post-hoc check is available via
   ``Argument.posterior_range``).
 """
@@ -227,27 +237,50 @@ def _check_feasibility(p_root_jax, theta0_np, lo_full, hi_full, is_free, target)
     """Check whether ``target`` is achievable over the parameter boxes.
 
     Because p_root is monotone in each parameter (linear-fractional theorem), the
-    extreme values are at the per-axis corners. This sweep evaluates p_root at each
-    free parameter's lo and hi corners (with all others at their current value),
-    giving an O(n_free) outer bound on the achievable interval.
+    extremes sit at the corner where every parameter is pushed to its
+    posterior-raising end and the corner where every one is pushed to its
+    posterior-lowering end. Which end that is comes from the sign of
+    dp_root/dθ_i, and monotonicity makes that sign global, so one gradient
+    evaluation at the current θ fixes both corners.
+
+    The direction genuinely varies across parameters: raising a support edge's
+    LR raises the root posterior, but raising the LR of a support edge nested
+    inside an *attacking* branch strengthens the attack and lowers it. Taking
+    all-lo and all-hi as the extremes — as this check used to — is therefore
+    only correct when every parameter happens to push the same way, and it
+    under-reports the interval on any graph with an attack branch.
+
+    Every θ evaluated here is a realizable parameter setting, so the reported
+    interval is always achievable; the per-axis sweep is kept as a cheap
+    widening pass in case a near-zero gradient makes a sign ambiguous.
 
     Returns ``(p_min, p_max, is_feasible)``.
     """
+    import numpy as np
+
+    jax, jnp = _require_jax()
 
     free_indices = [i for i, f in enumerate(is_free) if f]
 
-    # Compute at all-lo and all-hi to anchor the interval
-    theta_lo = theta0_np.copy()
-    theta_hi = theta0_np.copy()
+    # Per-parameter monotonicity direction, from one gradient at the current θ.
+    grad = np.array(
+        jax.grad(p_root_jax)(jnp.asarray(theta0_np, dtype=jnp.float32)),
+        dtype=np.float64,
+    )
+
+    theta_up = theta0_np.copy()      # every parameter at its p-raising end
+    theta_down = theta0_np.copy()    # every parameter at its p-lowering end
     for i in free_indices:
-        theta_lo[i] = lo_full[i]
-        theta_hi[i] = hi_full[i]
+        hi_end, lo_end = ((hi_full[i], lo_full[i]) if grad[i] >= 0
+                          else (lo_full[i], hi_full[i]))
+        theta_up[i] = hi_end
+        theta_down[i] = lo_end
 
-    p_all_lo = float(p_root_jax(theta_lo))
-    p_all_hi = float(p_root_jax(theta_hi))
+    p_up = float(p_root_jax(theta_up))
+    p_down = float(p_root_jax(theta_down))
 
-    p_min = min(p_all_lo, p_all_hi)
-    p_max = max(p_all_lo, p_all_hi)
+    p_min = min(p_down, p_up)
+    p_max = max(p_down, p_up)
 
     # Per-parameter extreme sweep from current theta0
     theta_test = theta0_np.copy()
@@ -328,8 +361,13 @@ def achievable_interval(
     the parameter limits, without running the optimizer.
 
     Because the posterior is monotone in each parameter (linear-fractional
-    theorem), this is an O(n_free) per-axis corner sweep. Use it to check
+    theorem), the interval is read off the two corners where every parameter is
+    pushed to its posterior-raising / posterior-lowering end. Use it to check
     feasibility or to pick a reachable target before calling ``optimize``.
+
+    The interval depends on the argument's current values only through the
+    boxes, which take their sign convention from them; it is a property of the
+    limits, not of where the parameters happen to sit inside them.
     """
     p_root_jax, theta0_np, meta, is_free = _forward_extended(arg)
     if not any(is_free):
@@ -347,10 +385,11 @@ def optimize(
     target_posterior: float,
     posterior_tol: float = 0.01,
     param_limits: "dict[tuple, tuple[float, float]] | None" = None,
+    anchor: str = "current",
 ) -> "Argument":
     """Find parameter values that hit a target root posterior and return a NEW
-    optimized argument. Minimizes log-odds deviation from each parameter's limit
-    center (the "distribute the fudge" objective in log-odds space).
+    optimized argument. Minimizes log-odds deviation from an anchor point (the
+    "distribute the fudge" objective in log-odds space).
 
     Parameters
     ----------
@@ -368,6 +407,19 @@ def optimize(
         - for "lr": raw LR values > 0, e.g. ``(1.5, 10.0)``
 
         Parameters not in this dict get a wide default limit.
+    anchor : {"current", "center"}
+        Where the objective pulls each parameter when the target does not
+        constrain it.
+
+        - ``"current"`` (default): the parameter's incoming value, so the solve
+          is the smallest edit to the argument that hits the target and the
+          spread of the incoming values is preserved.
+        - ``"center"``: the midpoint of the parameter's box. Every parameter the
+          target does not need lands on that midpoint irrespective of its
+          incoming value — priors on 0.5, LRs on sqrt(lo*hi) — which collapses a
+          batch of tuned arguments onto a handful of distinct numbers. Kept for
+          callers that want values pushed toward the middle of their plausible
+          range rather than kept where they were.
 
     Returns
     -------
@@ -416,11 +468,18 @@ def optimize(
             "Widen the parameter limits or choose a target within the interval."
         )
 
-    # 4. Extract free sub-vector and its boxes/center
-    theta_free0 = theta0_np[free_indices]
+    # 4. Extract free sub-vector, its boxes, and the objective's anchor
     lo_free = lo_full[free_indices]
     hi_free = hi_full[free_indices]
-    center_free = (lo_free + hi_free) / 2.0
+    theta_free0 = np.clip(theta0_np[free_indices], lo_free, hi_free)
+    if anchor == "current":
+        anchor_free = theta_free0
+    elif anchor == "center":
+        anchor_free = (lo_free + hi_free) / 2.0
+    else:
+        raise ValueError(
+            f"anchor must be 'current' or 'center', got {anchor!r}"
+        )
     bounds = list(zip(lo_free.tolist(), hi_free.tolist()))
 
     # 5. JIT the forward pass and its gradient over the FREE sub-vector.
@@ -463,9 +522,9 @@ def optimize(
     _ = _p_root_of_free_fast(theta_free0)
     _ = _grad_of_free_fast(theta_free0)
 
-    # 6. Objective: sum of squared deviations from center (in θ space)
+    # 6. Objective: sum of squared deviations from the anchor (in θ space)
     def objective(x_free: np.ndarray):
-        diff = x_free - center_free
+        diff = x_free - anchor_free
         return float(np.sum(diff ** 2)), (2.0 * diff)
 
     # 7. Posterior constraint: p_root(x_free) - target = 0
@@ -477,12 +536,12 @@ def optimize(
 
     constraints = [{"type": "eq", "fun": con_val, "jac": con_jac}]
 
-    # 8. Run SLSQP, starting from the clipped current theta (natural start)
-    x0 = np.clip(theta_free0, lo_free, hi_free)
-
+    # 8. Run SLSQP from the clipped current theta. Under the default anchor this
+    #    start IS the objective's minimum, so the solve only ever walks as far
+    #    from the incoming values as the target constraint drags it.
     result = scipy_minimize(
         fun=objective,
-        x0=x0,
+        x0=theta_free0,
         jac=True,
         method="SLSQP",
         bounds=bounds,
