@@ -533,7 +533,19 @@ def _combine_indep(v, inputs, lrs, child, target, buckets, cap):
     return np.clip(pp.ravel(), _CLAMP, 1.0 - _CLAMP), weights.ravel()
 
 
-def _combine_generic(bn, v, inputs, child, target, buckets, cap):
+def _hidden_pps(bn, target) -> dict:
+    """Effective pp of every node when NOTHING is revealed — what a hidden child
+    contributes to a parent's generic (NoisyAnd / NoisyOr / splice / tabular)
+    combine.  Matches `_node_pp` with an empty reveal set: 0.5 for an ordinary
+    hidden leaf, 1.0 for a deterministic axiom, the prior-propagated value for a
+    hidden interior node."""
+    pp: dict = {}
+    for node in bn.nodes:  # topological order (inputs first)
+        pp[node] = _node_pp(bn, node, target, frozenset(), pp)
+    return pp
+
+
+def _combine_generic(bn, v, inputs, child, target, buckets, cap, hidden_pp):
     """General combine for non-IndependentEvidence nodes: enumerate the child-option
     grid and evaluate the node's CPD per combo (matches the enumeration oracle)."""
     k = len(inputs)
@@ -546,10 +558,14 @@ def _combine_generic(bn, v, inputs, child, target, buckets, cap):
         )
     b = _per_child_budget([c[0].size for c in child], min(cap, 100_000), buckets)
     opts = []
-    for cv, cp, clogf in child:
+    for inp, (cv, cp, clogf) in zip(inputs, child):
         cv, cp = _compress(cv, cp, b)
         pr_reveal = 1.0 / (1.0 + math.exp(-clogf))
-        vals = np.concatenate([[0.5], cv])  # hide -> neutral 0.5
+        # hide -> the child's nothing-revealed pp, NOT a flat 0.5: _node_pp gives
+        # a hidden axiom 1.0 and a hidden interior node its prior-propagated
+        # value, and the oracle marginalises the CPD with those (a flat 0.5 here
+        # made the DP disagree with enumeration on axiom conjuncts).
+        vals = np.concatenate([[hidden_pp[inp]], cv])
         wts = np.concatenate([[1.0 - pr_reveal], pr_reveal * cp])
         revealed = np.concatenate([[False], np.ones(cv.size, bool)])
         opts.append(list(zip(vals, wts, revealed)))
@@ -613,6 +629,7 @@ def reveal_distribution(
         )
 
     memo: dict = {}
+    hidden = _hidden_pps(bn, target)
 
     def node_dist(v, is_root):
         if v in memo:
@@ -630,7 +647,8 @@ def reveal_distribution(
         if isinstance(cpd, IndependentEvidenceCPD):
             vals, w = _combine_indep(v, inputs, cpd.lrs, child, target, buckets, cap)
         else:
-            vals, w = _combine_generic(bn, v, inputs, child, target, buckets, cap)
+            vals, w = _combine_generic(bn, v, inputs, child, target, buckets, cap,
+                                       hidden)
         if not is_root:
             vals, w = _compress(vals, w, buckets)
         w = w / w.sum()

@@ -175,8 +175,9 @@ def test_wide_fanin_bucketed_path():
 def test_conjunction_fully_masked_vanishes():
     """All conjuncts absent -> the conjunction contributes nothing (the gate
     must not fire as an empty product)."""
-    arg = generate(seed=1, structural=STRUCTURALS[1])
+    arg = generate(seed=0, structural=STRUCTURALS[1])
     data = arg.to_dict()
+    assert data["conjunctions"], "seed no longer yields a conjunction; pick another"
     conj = data["conjunctions"][0]
     q = arg.bn.masked_query(arg.target)
     claims, by_id = claim_map(arg)

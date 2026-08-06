@@ -35,9 +35,14 @@ def _gen(seed, **kw):
 
 # --- default off: shipped behavior is untouched -----------------------------
 
-# Golden values captured on main (a40e6a7), before this feature existed. The
-# knob must consume no randomness when off, so these reproduce exactly.
-GOLDEN = {0: (31, "05dadfa2c179", 0.3745606800), 7: (46, "683f93f5ca1f", 0.6911995091)}
+# Golden values for the default (conjunctions off) stream. The knob must consume
+# no randomness when off, so these reproduce exactly. Re-captured on
+# fix/conjunctions after the undercutter/underminer split (dynamic
+# undercutter_depth_range default; underminers no longer draw a depth), which
+# intentionally shifted the seed stream from the pre-a40e6a7 baseline (again when
+# attackers were clamped to max_depth, and again when generated undermines were
+# replaced by the post-build classification).
+GOLDEN = {0: (17, "3e4f2a4c44a9", 0.4324793307), 7: (28, "3d2e16ff9cb3", 0.5151663265)}
 
 
 @pytest.mark.parametrize("seed", sorted(GOLDEN))

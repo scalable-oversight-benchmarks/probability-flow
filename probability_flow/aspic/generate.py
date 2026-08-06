@@ -1,10 +1,12 @@
 """Random ASPIC argument-graph generator. See docs/generation.md.
 
 Builds typed arguments *directly* — `Premise` / `Axiom` / `Conclusion` wired with
-`support` / `rebut` / `strict` / `undermine` / `undercut` — and returns an
-`Argument`, then screens by difficulty through the metrics seam. There is no
-post-hoc type relabelling and no `LR == 9999` sentinel: the type is chosen as each
-node is made.
+`support` / `rebut` / `strict` / `undercut` — and returns an `Argument`, then
+screens by difficulty through the metrics seam. There is no `LR == 9999` sentinel:
+the type is chosen as each node is made, with one deliberate post-hoc pass:
+`relabel_undermines` (run by `build()`) classifies qualifying leaf attacks as
+undermines and retypes their premise-like targets — pure metadata, since rebut
+and undermine lower identically.
 
 Structural model: a root fed by `n_support` supporting and `n_attack` attacking
 branches. In the default no-share mode every branch is built from fresh nodes, so
@@ -12,8 +14,14 @@ the branches are mutually d-separated and `n_groups` (= `n_support + n_attack`) 
 the *exact* d-separated-group count. A branch is a **tree** (a conclusion can draw
 several sub-arguments — fan-in — not just a chain); a sub-argument can support or
 *attack* its parent conclusion (`internal_attack_prob`), so attack-of-an-attack
-falls out; undercutters and underminers can themselves be small sub-arguments
-(`attacker_depth_range`); a strict internal edge compiles to a noisy-OR. Everything
+falls out; an undercutter can itself be a small sub-argument
+(`undercutter_depth_range`, depth-clamped so it never breaks `max_depth`) built
+like a normal subgraph — decoration, sharing, and conjunctions all work inside it
+— but fully disjoint from every other subgraph; a strict internal
+edge compiles to a noisy-OR. Undermines are never generated directly — after
+building, an attack from a leaf that attacks only that one node, into a node with
+no supporting parents, is relabelled an undermine and its target retyped to a
+`Premise` (see `relabel_undermines`). Everything
 stays a polytree (fresh disjoint nodes), so the d-sep dial holds and loopy BP is
 exact.
 
@@ -59,7 +67,6 @@ class StructuralParams:
                                              # (polytree); > 0 makes real cycles / collapses
                                              # d-sep groups, so loopy BP turns approximate.
     undercut_prob: float = 0.15              # per edge
-    undermine_prob: float = 0.15             # per ordinary premise
     strict_prob: float = 0.1                 # per internal support edge (-> noisy-OR)
     conjunction_prob: float = 0.0            # per interior conclusion: its fresh support
                                              # children become ONE support_all conjunction
@@ -69,12 +76,18 @@ class StructuralParams:
     conjunction_leak: float = 0.0            # rule fallibility of generated conjunctions:
                                              # P(gate fires | all antecedents) = 1 - leak
     axiom_prob: float = 0.2                  # per leaf
-    attacker_depth_range: tuple = (1, 1)     # undercutter / underminer depth (1 = bare premise)
+    undercutter_depth_range: Optional[tuple] = None
+                                             # undercutter sub-argument depth (1 = bare
+                                             # premise). None -> (1, 3). Both ends are
+                                             # clamped per undercut to max_depth - depth
+                                             # of the node whose incoming edge is under-
+                                             # cut, so an undercutter never breaks
+                                             # max_depth
     n_claims_range: Optional[tuple] = None   # constructive total argument-claim band
     root_prior: Optional[float] = None       # None -> uniform in [0.3, 0.7]
     leaf_prior_range: tuple = (0.3, 0.75)
     mid_prior_range: tuple = (0.1, 0.25)     # intermediate conclusion prior
-    attacker_prior_range: tuple = (0.05, 0.4)  # bare undercutter / underminer prior
+    undercutter_prior_range: tuple = (0.05, 0.4)  # bare undercutter prior
     support_lr_range: tuple = (3.0, 15.0)    # root support edges (log-uniform, lr > 1)
     internal_lr_range: tuple = (1.5, 12.0)   # internal support edges (lr > 1)
     attack_lr_range: tuple = (1 / 15, 1 / 3)  # reciprocal of support -> symmetric |log lr|
@@ -87,10 +100,13 @@ class StructuralParams:
     def independent_only(cls, **overrides) -> "StructuralParams":
         """Phase-1 preset: purely independent-evidence CPDs.
 
-        Pins ``strict_prob = undercut_prob = undermine_prob = axiom_prob = 0`` so
-        every node compiles to an ``IndependentEvidenceCPD`` — no NoisyOr splices,
-        no undercut AND-NOT gates, no axioms. The graph is a polytree of defeasible
-        support / rebut edges only, and every metric is exact.
+        Pins ``strict_prob = undercut_prob = axiom_prob = 0`` so every node
+        compiles to an ``IndependentEvidenceCPD`` — no NoisyOr splices, no
+        undercut AND-NOT gates, no axioms. The graph is a polytree of defeasible
+        support / rebut edges only, and every metric is exact. (The post-build
+        undermine classification may still relabel a qualifying rebut as an
+        undermine and retype its premise-like target — a pure metadata change
+        that leaves every CPD an ``IndependentEvidenceCPD``.)
 
         The d-sep guardrail is satisfied by keeping ``n_support + n_attack`` in
         [1, 3] (the default is 2+1 = 3 groups). Pass overrides to relax any field,
@@ -99,7 +115,6 @@ class StructuralParams:
         defaults = dict(
             strict_prob=0.0,
             undercut_prob=0.0,
-            undermine_prob=0.0,
             axiom_prob=0.0,
             conjunction_prob=0.0,
         )
@@ -115,6 +130,13 @@ class StructuralParams:
             raise ValueError(
                 f"depths has {len(self.depths)} entries but n_groups is {self.n_groups}"
             )
+        if self.undercutter_depth_range is not None:
+            lo, hi = self.undercutter_depth_range
+            if not 1 <= lo <= hi:
+                raise ValueError(
+                    "undercutter_depth_range must satisfy 1 <= lo <= hi "
+                    f"(got {(lo, hi)})"
+                )
 
 
 @dataclass
@@ -181,7 +203,8 @@ class ArgumentGenerator:
         if self.p.n_groups < 1:
             raise ValueError("need at least one branch")
         self._n = 0
-        self._uc_nodes: set = set()         # nodes inside undercutter/underminer subgraphs
+        self._uc_nodes: set = set()         # excluded from sharing: undercutter
+                                            # subgraph nodes and underminers
         prior = (self.p.root_prior if self.p.root_prior is not None
                  else round(rng.uniform(0.3, 0.7), 4))
         self.root = Conclusion("Root", prior=prior)
@@ -195,6 +218,7 @@ class ArgumentGenerator:
         self._branch(self.root, "attack", depth or self._depth())
 
     def build(self) -> Argument:
+        relabel_undermines(self.root)
         return self.root.assemble()
 
     def claim_count(self) -> int:
@@ -231,23 +255,23 @@ class ArgumentGenerator:
         return self._leaf_premise()
 
     def _branch(self, target, polarity: str, depth: int):
-        src = self._subtree(depth - 1)
+        src = self._subtree(depth - 1, node_depth=1)
         self._attach(target, src, polarity)
-        self._decorate(target, src)
+        self._decorate(target, src, depth=0)
         return src
 
-    def _subtree(self, height: int, *, isolated: bool = False):
+    def _subtree(self, height: int, *, node_depth: int = 0):
         """A fresh sub-argument; returns its root (a premise at height 0, else a
-        conclusion fed by `_populate`). `height` is hops above the root.
-        `isolated=True` (attacker sub-arguments) disables decoration and sharing, so
-        the subgraph stays fully disjoint."""
+        conclusion fed by `_populate`). `height` is hops above the root; `node_depth`
+        is the subtree root's distance from the argument root (it caps undercutter
+        and underminer depth)."""
         if height <= 0:
             return self._leaf()
         root = Conclusion(self._name(), prior=self._prior(self.p.mid_prior_range))
-        self._populate(root, height, isolated=isolated)
+        self._populate(root, height, node_depth=node_depth)
         return root
 
-    def _populate(self, conclusion, height: int, *, isolated: bool = False) -> None:
+    def _populate(self, conclusion, height: int, *, node_depth: int = 0) -> None:
         """Give `conclusion` its sub-arguments: the first continues to `height - 1`
         (so the height is realized) and is always fresh; up to `max_fanin` shallower
         extras follow (a tree). With `share_prob > 0` an extra may *reuse* an existing
@@ -264,38 +288,43 @@ class ArgumentGenerator:
         children stay ordinary edges; conjoined children are not decorated
         (undercutting a conjunction edge is deliberately out of scope). The root
         is never conjunctive: `_populate` only ever runs on interior conclusions,
-        and the assert pins that invariant."""
+        and the assert pins that invariant.
+
+        Sharing and conjunctions apply inside undercutter subgraphs exactly as
+        anywhere else. Disjointness needs no flag here: a subtree is built
+        *detached* (attached to its parent only afterwards), so share candidates
+        — drawn from `_reachable(conclusion)` — can never leave the subgraph
+        under construction, and once an undercutter subgraph is finished
+        `_mark_uc` walls it off from all later sharing outside it."""
         assert conclusion is not self.root, "the root never receives a conjunction"
         n_extra = sum(self.rng.random() < self.p.fanin_prob
                       for _ in range(self.p.max_fanin))
         heights = [height - 1] + [self.rng.randint(0, height - 1) for _ in range(n_extra)]
         # Draw the conjunction coin only when the knob is on, so the default
         # setting consumes no randomness and old seeds reproduce exactly.
-        # Isolated (attacker) subgraphs never conjoin, matching their
-        # no-share / no-decorate contract.
-        conjoin = (not isolated and self.p.conjunction_prob > 0
+        conjoin = (self.p.conjunction_prob > 0
                    and self.rng.random() < self.p.conjunction_prob)
         group = []
         for j, h in enumerate(heights):
-            child, shared = self._child(conclusion, h, allow_share=not isolated and j > 0)
+            child, shared = self._child(conclusion, h, allow_share=j > 0,
+                                        node_depth=node_depth + 1)
             polarity = ("attack" if self.rng.random() < self.p.internal_attack_prob
                         else "support")
             if conjoin and polarity == "support" and not shared:
                 group.append(child)
                 continue
             self._attach(conclusion, child, polarity)
-            if not isolated and not shared:        # a reused node already has structure
-                self._decorate(conclusion, child)
+            if not shared:                         # a reused node already has structure
+                self._decorate(conclusion, child, depth=node_depth)
         if len(group) >= 2:
             conclusion.support_all(group, lr=self._lr(*self.p.internal_lr_range),
                                    leak=self.p.conjunction_leak)
         else:                                      # a lone collected child: ordinary support
             for child in group:
                 self._attach(conclusion, child, "support")
-                if not isolated:
-                    self._decorate(conclusion, child)
+                self._decorate(conclusion, child, depth=node_depth)
 
-    def _child(self, conclusion, height: int, *, allow_share: bool):
+    def _child(self, conclusion, height: int, *, allow_share: bool, node_depth: int = 0):
         """Either reuse an eligible existing node (probability `share_prob`) or build a
         fresh sub-argument. Returns `(node, was_shared)`."""
         if allow_share and self.p.share_prob > 0 and self.rng.random() < self.p.share_prob:
@@ -303,7 +332,7 @@ class ArgumentGenerator:
             cands = self._share_candidates(role, conclusion)
             if cands:
                 return self.rng.choice(cands), True
-        return self._subtree(height), False
+        return self._subtree(height, node_depth=node_depth), False
 
     def _share_candidates(self, role, conclusion):
         """Existing nodes that may legally become a new parent of `conclusion`:
@@ -345,36 +374,91 @@ class ArgumentGenerator:
                 lr_range = (self.p.support_lr_range if downstream is self.root
                             else self.p.internal_lr_range)
                 downstream.support(upstream, self._lr(*lr_range))
-        else:                                               # attack
-            lr = self._lr(*self.p.attack_lr_range)
-            if isinstance(downstream, Premise):
-                downstream.undermine(by=upstream, lr=lr)    # attack on a premise
-            else:
-                downstream.rebut(upstream, lr=lr)           # attack on a conclusion
+        else:                                               # attack: always a rebut —
+            # undermines are not generated; they are classified post-build by
+            # `relabel_undermines` (attack targets are always conclusions here)
+            downstream.rebut(upstream, lr=self._lr(*self.p.attack_lr_range))
 
-    def _attacker(self):
-        """A fresh, disjoint undercutter / underminer: a bare premise at depth 1, or
-        its own small sub-argument up to `attacker_depth_range`."""
-        d = self.rng.randint(*self.p.attacker_depth_range)
+    def _undercutter(self, attacked_depth: int):
+        """A fresh, disjoint undercutter: a bare premise at depth 1, or its own small
+        isolated sub-argument. Depth is drawn from `undercutter_depth_range` (default
+        `(1, 3)`) with both ends clamped to `max_depth - attacked_depth`, so the
+        deepest undercutter node — at `attacked_depth + drawn depth` — never exceeds
+        `max_depth`: the sub-argument shrinks as the attacked edge sits deeper.
+        The subtree is built like any other — decoration, sharing, and
+        conjunctions all apply inside it (nesting terminates because each level
+        sits deeper and the budget shrinks to bare premises). Disjointness from
+        the rest of the graph comes for free: the subtree is grown detached, so
+        internal sharing cannot leave it, and the caller marks it via `_mark_uc`
+        so later sharing outside can never reach in."""
+        lo, hi = self.p.undercutter_depth_range or (1, 3)
+        budget = self.p.max_depth - attacked_depth
+        d = self.rng.randint(min(lo, budget), min(hi, budget))
         if d <= 1:
-            return Premise(self._name(), prior=self._prior(self.p.attacker_prior_range))
+            return Premise(self._name(), prior=self._prior(self.p.undercutter_prior_range))
         root = Conclusion(self._name(), prior=self._prior(self.p.mid_prior_range))
-        self._populate(root, d - 1, isolated=True)      # disjoint: no decorate, no share
+        self._populate(root, d - 1, node_depth=attacked_depth + 1)
         return root
 
-    def _decorate(self, downstream, source) -> None:
-        """Optionally undercut the `source -> downstream` edge, and optionally
-        undermine `source` if it is an ordinary premise. Attacker subgraphs are
-        marked so sharing never reaches into or out of them."""
+    def _decorate(self, downstream, source, depth: int) -> None:
+        """Optionally undercut the `source -> downstream` edge. `depth` is
+        `downstream`'s distance from the argument root; it caps the undercutter
+        depth. Undercutter subgraphs are marked so sharing never reaches into or
+        out of them."""
         if self.rng.random() < self.p.undercut_prob:
-            by = self._attacker()
+            by = self._undercutter(depth)
             downstream.undercut(source, by=by)
             self._mark_uc(by)
-        if (isinstance(source, Premise) and not isinstance(source, Axiom)
-                and self.rng.random() < self.p.undermine_prob):
-            by = self._attacker()
-            source.undermine(by=by, lr=self._lr(*self.p.attack_lr_range))
-            self._mark_uc(by)
+
+
+def relabel_undermines(target) -> int:
+    """Post-hoc undermine classification — run automatically by
+    `ArgumentGenerator.build`, and callable standalone on any hand-built or
+    deserialized graph. Returns the number of relabelled edges; idempotent.
+
+    Generation never creates undermine edges (every attack is a rebut): an
+    undermine is a *reading* of the finished graph. An attack edge is relabelled
+    `undermine` iff
+
+    - the attacker is a **leaf** — no edges, strict sources, conjunctions, or
+      undercut decorations of its own;
+    - it attacks **exactly one node** in the whole graph (a shared attacker
+      with two targets keeps plain rebuts);
+    - the attacked node has **no supporting parents** (no support / strict /
+      conjunction sources): it is premise-like. Attacker-only parents are fine,
+      and an undermine *edge* may itself carry an undercutter.
+
+    When every attack edge into the node ends up an undermine, the node is
+    retyped to `Premise` in place (prior, name, and edges untouched) so its
+    serialized role matches its premise-like structure; while any rebut
+    remains, it stays a `Conclusion`. Axioms are never touched. Both edge kinds
+    lower to the same independent-evidence input (compile ignores the kind), so
+    this pass never changes a posterior."""
+    claims = [c for c in _reachable(target) if isinstance(c, _Claim)]
+    attack_counts: dict = {}                 # id(attacker) -> attacked-node count
+    for c in claims:
+        for src, _lr, kind in c._edges:
+            if kind in ("rebut", "undermine"):
+                attack_counts[id(src)] = attack_counts.get(id(src), 0) + 1
+    n = 0
+    for c in claims:
+        if c._no_undermine:                  # an axiom cannot be undermined
+            continue
+        if (any(k == "support" for _s, _l, k in c._edges)
+                or c._strict or c._conjunctions):
+            continue                         # supported -> its attacks stay rebuts
+        for i, (src, lr, kind) in enumerate(c._edges):
+            if (kind == "rebut"
+                    and not (getattr(src, "_edges", None)
+                             or getattr(src, "_strict", None)
+                             or getattr(src, "_conjunctions", None)
+                             or getattr(src, "_undercuts", None))
+                    and attack_counts.get(id(src)) == 1):
+                c._edges[i] = (src, lr, "undermine")
+                n += 1
+        if c._edges and all(k == "undermine" for _s, _l, k in c._edges):
+            c.__class__ = Premise
+    return n
 
 
 def _calibrate_root_prior(root, target: float, tol: float,

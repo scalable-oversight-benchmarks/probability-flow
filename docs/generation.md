@@ -61,18 +61,36 @@ exactly per branch with `depths`):
 
 All prior/LR ranges are `StructuralParams` fields, not hard-coded.
 
-Two refinements, chosen at construction (no post-hoc relabelling):
-- **Attack polarity follows the target type.** An `lr < 1` edge into a `Conclusion`
-  is a `rebut`; into a `Premise` it is an `undermine`. The generator knows the
-  target's type because it just made it.
+The refinements:
+- **Every generated attack is a `rebut`.** Undermines are not generated at all —
+  they are a post-build *classification* (see below).
 - **Undercuts** (`p = undercut_prob` per edge): `target.undercut(src, by=U)` where
-  `U` is a fresh bare premise, or its own small sub-argument when
-  `attacker_depth_range > 1` (built undecorated, so attackers do not recursively
-  spawn attackers). **Disjoint by construction** — its own nodes — so the compiled
-  graph stays a polytree (no loop; see the loopiness note). Underminers
-  (`undermine_prob`, on ordinary premises) are the same. `strict` edges
+  `U` is a fresh bare premise, or its own small sub-argument when the drawn depth
+  exceeds 1. An undercutter subtree is built like any other subgraph —
+  decoration, `share_prob`, and `conjunction_prob` all apply inside it, so it can
+  carry its own undercuts, undermines, shared parents, and conjunctions
+  (nested undercutters get their own disjoint subgraph in turn; recursion
+  terminates because each nesting level sits deeper and the depth budget shrinks
+  to bare premises). The depth is
+  drawn from `undercutter_depth_range` (default `(1, 3)`)
+  with **both ends clamped to `max_depth - depth of the undercut node`**, so an
+  undercutter never pushes past `max_depth` and its sub-argument shrinks as the
+  attacked edge sits deeper. **Disjoint by construction** — its own nodes, with
+  sharing confined within it — so with `share_prob = 0` the compiled graph stays
+  a polytree (no loop; see the loopiness note), and sharing inside an undercutter
+  subgraph loops only that subgraph. `strict` edges
   (`p = strict_prob`, internal only, not from an axiom) use `Conclusion.strict(src)`,
   and can chain (strict feeding strict).
+- **Undermines are a classification, not a construction** (`relabel_undermines`,
+  run automatically by `build()` and exported for hand-built graphs). An attack
+  edge is relabelled `undermine` iff its attacker is a leaf that attacks only
+  that one node, and the attacked node has no supporting parents — it is
+  premise-like. When every attack on the
+  node qualifies, the node is retyped to `Premise` in place (prior unchanged).
+  An undermine edge can itself carry an undercutter. Rebut and undermine lower
+  to the same independent-evidence input, so the pass never moves a posterior;
+  there is no `undermine_prob` knob — undermine frequency is emergent (raise
+  `internal_attack_prob` to see more).
 - **Conjunctions** (`p = conjunction_prob` per interior conclusion): the
   conclusion's *fresh support* children are wired as one `support_all(...)` —
   lowered to a hidden NoisyAnd gate over the group, feeding the conclusion
@@ -82,8 +100,8 @@ Two refinements, chosen at construction (no post-hoc relabelling):
   (the realized count is the number of NoisyAnd gates in the compiled BN).
   **Never at the root** (the root stays independent-evidence, by decision);
   shared and attacking children stay ordinary edges; conjunction edges are not
-  undercut (out of scope); attacker subgraphs never conjoin. Off by default and
-  pinned off in `independent_only()`.
+  undercut (out of scope); undercutter subgraphs conjoin like anywhere else. Off
+  by default and pinned off in `independent_only()`.
 
 ## Authoring API
 
@@ -112,10 +130,10 @@ Two tiers, kept separate:
 `n_support` / `n_attack` (the group count is their sum, set as explicit integers —
 no fraction); depth via `min_depth` / `max_depth` or exact per-branch `depths`;
 tree shape via `max_fanin` / `fanin_prob` and `internal_attack_prob`; attacks via
-`undercut_prob`, `undermine_prob`, `attacker_depth_range`; `strict_prob`,
+`undercut_prob`, `undercutter_depth_range`; `strict_prob`,
 `axiom_prob`; conjunctions via `conjunction_prob` / `conjunction_leak`; a
 constructive total-size band `n_claims_range`; `root_prior`; the
-prior ranges (`leaf_prior_range`, `mid_prior_range`, `attacker_prior_range`); and
+prior ranges (`leaf_prior_range`, `mid_prior_range`, `undercutter_prior_range`); and
 the LR ranges (`support_lr_range`, `internal_lr_range`, `attack_lr_range`).
 
 **Difficulty targets** (`DifficultyTargets` — the screen the loop accepts against):
@@ -181,7 +199,9 @@ loop's interface does not change; only `propose` gains a guided mode.
   it is *correlated evidence*, the intended hardness knob. Eligibility: matching role,
   not the root, not already a source of the target, not an ancestor of it (so the
   directed graph stays acyclic — the one-edge-per-pair and no-cycle rules), and never
-  a node inside an undercutter subgraph (those stay disjoint). Sharing makes a real
+  across an undercutter-subgraph boundary (sharing works normally *within* an
+  undercutter subgraph, but a finished subgraph is walled off, so no share edge
+  ever crosses into or out of one). Sharing makes a real
   undirected cycle (`circuit_rank ≥ 1`), so the d-sep count is then **measured**
   (`metrics.d_separated_groups`) and screened with `DifficultyTargets.d_sep_groups`.
 
