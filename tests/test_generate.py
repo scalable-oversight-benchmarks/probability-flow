@@ -195,7 +195,7 @@ def _upstream_refs(c):
     # legitimate boundary link between an undercutter subgraph and its host.
     out = [s for s, _lr, _k in getattr(c, "_edges", [])]
     out += list(getattr(c, "_strict", []))
-    for srcs, _lr, _leak, _rule in getattr(c, "_conjunctions", []):
+    for srcs, _leak, _rule in getattr(c, "_conjunctions", []):
         out += list(srcs)
     return out
 
@@ -272,7 +272,7 @@ def test_undercutters_have_no_outgoing_edges():
             for c in claims:
                 sources |= {id(x) for x, _lr, _k in c._edges}
                 sources |= {id(x) for x in c._strict}
-                for srcs, _lr, _leak, _rule in c._conjunctions:
+                for srcs, _leak, _rule in c._conjunctions:
                     sources |= {id(x) for x in srcs}
             seen = {}
             for c in claims:

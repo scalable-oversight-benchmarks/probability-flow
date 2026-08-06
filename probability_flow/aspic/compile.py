@@ -10,6 +10,9 @@ claim to core CPDs, then defers to the core compiler. The lowerings:
 - a conclusion with strict edges -> parent-divorcing: a hidden `D` carries the
   defeasible part (or just the prior), and the conclusion becomes a leak-0
   `NoisyOr` over its strict inputs and `D`, each at activation 1.
+- a conjunctive conclusion (`support_all`) -> the conclusion ITSELF becomes a
+  `NoisyAnd` over its conjuncts, each at activation 1, with `leak` the rule's
+  fallibility; its prior is ignored and it carries no other inputs (validated).
 - an undercut on the `source -> C` edge -> a spliced `X = source AND NOT U`
   (`tau = 1`) replacing `source` on that edge, with multiple undercutters first
   combined by an upstream leak-0 `NoisyOr` into one `U`.
@@ -40,7 +43,7 @@ def _upstream(c: "Node") -> list["Node"]:
     out.extend(src for src, _lr, _kind in getattr(c, "_edges", []))
     out.extend(getattr(c, "_strict", []))
     out.extend(by for _source, by in getattr(c, "_undercuts", []))
-    for srcs, _lr, _leak, _rule in getattr(c, "_conjunctions", []):
+    for srcs, _leak, _rule in getattr(c, "_conjunctions", []):
         out.extend(srcs)
     return out
 
@@ -88,11 +91,20 @@ def _validate(claims: list["Node"]) -> None:
         if not isinstance(c, _Claim):
             continue
 
+        conjs = getattr(c, "_conjunctions", [])
+        if conjs and (c._edges or c._strict or getattr(c, "_correlations", [])
+                      or len(conjs) > 1):
+            raise ValueError(
+                f"{c.name!r} is conjunctive but carries other inputs (or more "
+                "than one & group); a conjunctive conclusion takes only its & "
+                "edges"
+            )
+
         if (
             c.role == "conclusion"
             and not c._edges
             and not c._strict
-            and not getattr(c, "_conjunctions", [])
+            and not conjs
         ):
             warnings.warn(
                 f"{c.name!r} is a conclusion with no incoming argument; a leaf "
@@ -160,6 +172,17 @@ def _lower(c: "_Claim") -> None:
     Idempotent: the CPD is rebuilt from scratch, so re-compiling is safe."""
     c._cpd = IndependentEvidenceCPD(c)  # reset for a clean, repeatable lowering
 
+    # Conjunctive conclusion: the node ITSELF is the noisy-AND over its conjuncts
+    # (no intermediate gate, no per-group lr; the prior is ignored). Validation
+    # guarantees it carries nothing else, so the lowering ends here.
+    conjunctions = getattr(c, "_conjunctions", [])
+    if conjunctions:
+        (srcs, leak, _rule), = conjunctions
+        c.noisy_and(leak=leak)
+        for src in srcs:
+            c.add_input(src, activation=1.0)
+        return
+
     splice = _splice_for(c)
 
     def resolve(src: "Node") -> "Node":
@@ -167,7 +190,6 @@ def _lower(c: "_Claim") -> None:
 
     defeasible = [(resolve(src), lr) for src, lr, _kind in c._edges]
     strict = [resolve(src) for src in c._strict]
-    conjunctions = getattr(c, "_conjunctions", [])
 
     # `host` carries the defeasible inputs: the conclusion itself, or a hidden `D`
     # when strict edges divorce it (parent-divorcing).
@@ -175,16 +197,6 @@ def _lower(c: "_Claim") -> None:
 
     for src, lr in defeasible:
         host.add_input(src, lr=lr)
-
-    # Conjunctive support: one hidden NoisyAnd gate per group, fed into `host` as a
-    # single lr support. The gate is the logical AND (each source at activation 1,
-    # firing iff all hold); `leak` is the rule's fallibility; `lr` is its strength.
-    for k, (srcs, lr, leak, _rule) in enumerate(conjunctions):
-        gate = Node(f"{c.name}/conj[{k}]")
-        gate.noisy_and(leak=leak)
-        for src in srcs:
-            gate.add_input(resolve(src), activation=1.0)
-        host.add_input(gate, lr=lr)
 
     _apply_correlations(c, host, resolve)
 

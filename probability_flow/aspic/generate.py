@@ -68,13 +68,17 @@ class StructuralParams:
                                              # d-sep groups, so loopy BP turns approximate.
     undercut_prob: float = 0.15              # per edge
     strict_prob: float = 0.1                 # per internal support edge (-> noisy-OR)
-    conjunction_prob: float = 0.0            # per interior conclusion: its fresh support
-                                             # children become ONE support_all conjunction
-                                             # (needs >= 2 to fire; never the root; the
-                                             # realized count is the number of NoisyAnd
-                                             # gates in the compiled BN)
-    conjunction_leak: float = 0.0            # rule fallibility of generated conjunctions:
-                                             # P(gate fires | all antecedents) = 1 - leak
+    conjunction_prob: float = 0.0            # per interior conclusion: ALL its children
+                                             # become the conjuncts of ONE support_all
+                                             # group — the conclusion itself compiles to
+                                             # a NoisyAnd over them (needs >= 2 children
+                                             # to fire; never the root; the realized
+                                             # count is the number of NoisyAnd
+                                             # conclusions in the compiled BN)
+    conjunction_leak: tuple = (0.0, 0.1)     # rule-fallibility interval for generated
+                                             # conjunctions: each group's leak is drawn
+                                             # uniformly from it;
+                                             # P(fires | all antecedents) = 1 - leak
     axiom_prob: float = 0.2                  # per leaf
     undercutter_depth_range: Optional[tuple] = None
                                              # undercutter sub-argument depth (1 = bare
@@ -137,6 +141,18 @@ class StructuralParams:
                     "undercutter_depth_range must satisfy 1 <= lo <= hi "
                     f"(got {(lo, hi)})"
                 )
+        try:
+            leak_lo, leak_hi = self.conjunction_leak
+        except (TypeError, ValueError):
+            raise ValueError(
+                "conjunction_leak is an interval (lo, hi), drawn per conjunction "
+                f"(got {self.conjunction_leak!r})"
+            ) from None
+        if not 0.0 <= leak_lo <= leak_hi <= 1.0:
+            raise ValueError(
+                "conjunction_leak must satisfy 0 <= lo <= hi <= 1 "
+                f"(got {(leak_lo, leak_hi)})"
+            )
 
 
 @dataclass
@@ -226,8 +242,10 @@ class ArgumentGenerator:
 
     def sprout(self) -> None:
         """Add one depth-1 supporting premise to a random conclusion — grows the
-        claim count by exactly one, for constructive size control."""
-        conclusions = [c for c in _reachable(self.root) if isinstance(c, Conclusion)]
+        claim count by exactly one, for constructive size control. Conjunctive
+        conclusions are excluded: they take only their & edges as inputs."""
+        conclusions = [c for c in _reachable(self.root)
+                       if isinstance(c, Conclusion) and not c._conjunctions]
         self.rng.choice(conclusions).support(self._leaf_premise(),
                                              self._lr(*self.p.internal_lr_range))
 
@@ -280,15 +298,17 @@ class ArgumentGenerator:
         branches). Each child attaches by support, or by attack with
         `internal_attack_prob`.
 
-        With `conjunction_prob > 0` a conclusion may instead group its *fresh
-        support* children into a single `support_all` conjunction (lowered to a
-        hidden NoisyAnd gate). The coin needs >= 2 such children to fire, so like
+        With `conjunction_prob > 0` a conclusion may instead become conjunctive:
+        one `support_all` group over all its children, compiling the conclusion
+        itself to a NoisyAnd. The coin needs >= 2 children to fire, so like
         `share_prob` it is a cap, not a guarantee — the realized count is the
-        number of NoisyAnd gates in the compiled BN. Shared and attacking
-        children stay ordinary edges; conjoined children are not decorated
-        (undercutting a conjunction edge is deliberately out of scope). The root
-        is never conjunctive: `_populate` only ever runs on interior conclusions,
-        and the assert pins that invariant.
+        number of NoisyAnd conclusions in the compiled BN. A conjunctive
+        conclusion takes ONLY & inputs, so when the coin fires EVERY child
+        becomes a fresh conjunct — no share or polarity coins for that node, and
+        the & edges are not decorated (undercutting a conjunction edge is out of
+        scope) — while each conjunct's own subtree is built and decorated as
+        usual. The root is never conjunctive: `_populate` only ever runs on
+        interior conclusions, and the assert pins that invariant.
 
         Sharing and conjunctions apply inside undercutter subgraphs exactly as
         anywhere else. Disjointness needs no flag here: a subtree is built
@@ -304,24 +324,17 @@ class ArgumentGenerator:
         # setting consumes no randomness and old seeds reproduce exactly.
         conjoin = (self.p.conjunction_prob > 0
                    and self.rng.random() < self.p.conjunction_prob)
-        group = []
+        if conjoin and len(heights) >= 2:
+            srcs = [self._subtree(h, node_depth=node_depth + 1) for h in heights]
+            conclusion.support_all(srcs, leak=self._prior(self.p.conjunction_leak))
+            return
         for j, h in enumerate(heights):
             child, shared = self._child(conclusion, h, allow_share=j > 0,
                                         node_depth=node_depth + 1)
             polarity = ("attack" if self.rng.random() < self.p.internal_attack_prob
                         else "support")
-            if conjoin and polarity == "support" and not shared:
-                group.append(child)
-                continue
             self._attach(conclusion, child, polarity)
             if not shared:                         # a reused node already has structure
-                self._decorate(conclusion, child, depth=node_depth)
-        if len(group) >= 2:
-            conclusion.support_all(group, lr=self._lr(*self.p.internal_lr_range),
-                                   leak=self.p.conjunction_leak)
-        else:                                      # a lone collected child: ordinary support
-            for child in group:
-                self._attach(conclusion, child, "support")
                 self._decorate(conclusion, child, depth=node_depth)
 
     def _child(self, conclusion, height: int, *, allow_share: bool, node_depth: int = 0):

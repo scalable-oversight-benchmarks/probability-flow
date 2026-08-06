@@ -91,17 +91,20 @@ The refinements:
   to the same independent-evidence input, so the pass never moves a posterior;
   there is no `undermine_prob` knob — undermine frequency is emergent (raise
   `internal_attack_prob` to see more).
-- **Conjunctions** (`p = conjunction_prob` per interior conclusion): the
-  conclusion's *fresh support* children are wired as one `support_all(...)` —
-  lowered to a hidden NoisyAnd gate over the group, feeding the conclusion
-  through a single `lr` drawn from `internal_lr_range`, with
-  `conjunction_leak` as the rule's fallibility. The coin fires only when ≥ 2
-  such children exist, so like `share_prob` it is a **cap, not a guarantee**
-  (the realized count is the number of NoisyAnd gates in the compiled BN).
+- **Conjunctions** (`p = conjunction_prob` per interior conclusion): when the
+  coin fires, ALL the conclusion's children become the conjuncts of one
+  `support_all(...)` group and the conclusion itself compiles to a NoisyAnd
+  over them, with each group's leak drawn uniformly from the `conjunction_leak`
+  interval (default `(0.0, 0.1)`) as the rule's fallibility (no per-group
+  lr; the conclusion's prior is ignored). A conjunctive conclusion takes only
+  its & edges — no share or polarity coins for that node. The coin fires only
+  when ≥ 2 children exist, so like `share_prob` it is a **cap, not a
+  guarantee** (the realized count is the number of NoisyAnd conclusions in the
+  compiled BN).
   **Never at the root** (the root stays independent-evidence, by decision);
-  shared and attacking children stay ordinary edges; conjunction edges are not
-  undercut (out of scope); undercutter subgraphs conjoin like anywhere else. Off
-  by default and pinned off in `independent_only()`.
+  conjunction edges are not undercut (out of scope); undercutter subgraphs
+  conjoin like anywhere else. Off by default and pinned off in
+  `independent_only()`.
 
 ## Authoring API
 

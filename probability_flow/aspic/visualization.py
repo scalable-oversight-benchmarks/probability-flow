@@ -102,12 +102,12 @@ def render_argument(
                           "color": _CORRELATION, "width": 1.3,
                           "label": "" if coupling is None else f"J={fmt(coupling)}"})
 
-        # conjunctive support: N sources feeding one noisy-AND gate. Drawn as
-        # same-coloured solid "&" edges converging on the conclusion (the group
-        # fires only if every conjunct holds); the first edge carries the group's
-        # lr/rule so the joint strength is shown once.
-        for srcs, lr, _leak, rule in getattr(c, "_conjunctions", []):
-            head = "&" if lr is None else f"& lr={fmt(lr)}"
+        # conjunctive support: the conclusion IS a noisy-AND over its sources.
+        # Drawn as same-coloured solid "&" edges converging on the conclusion
+        # (it fires only if every conjunct holds); the first edge carries the
+        # group's leak/rule so the joint annotation is shown once.
+        for srcs, leak, rule in getattr(c, "_conjunctions", []):
+            head = "&" if not leak else f"& leak={fmt(leak)}"
             if rule:
                 head = f"{head}\n{rule}"
             for i, src in enumerate(srcs):

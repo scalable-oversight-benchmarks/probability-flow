@@ -1,8 +1,9 @@
 """The `conjunction_prob` knob: generated support_all conjunctions.
 
-Covers the mtg-37 scope: a probability knob in `generate()` that groups a
-conclusion's fresh support children into one `support_all` (hidden NoisyAnd
-gate), never at the root, with the default off and seed-stream-compatible.
+Covers the mtg-37 scope: a probability knob in `generate()` that turns an
+interior conclusion conjunctive — one `support_all` group over all its
+children, the conclusion itself compiling to a NoisyAnd — never at the root,
+with the default off and seed-stream-compatible.
 """
 import hashlib
 import warnings
@@ -77,13 +78,13 @@ def test_conjunctions_fire_and_compile():
 
 
 def test_root_never_conjunctive():
+    # the root itself stays independent-evidence (a conjunctive CHILD of the
+    # root is fine — it feeds the root through an ordinary lr edge).
     from probability_flow.core import IndependentEvidenceCPD
     for seed in range(12):
         arg = _gen(seed, **CONJ)
         bn = arg.bn
         assert isinstance(bn.compiled_cpd(arg.target).cpd, IndependentEvidenceCPD)
-        gate_set = set(_gates(bn))
-        assert not (set(bn.compiled_cpd(arg.target).inputs) & gate_set)
 
 
 def test_solvers_agree_on_conjunctive_polytree():
@@ -105,15 +106,34 @@ def test_dsep_and_serialization_survive_conjunctions():
         assert clone.posterior() == pytest.approx(arg.posterior(), abs=1e-12)
 
 
-def test_conjunction_leak_is_wired_through():
+def test_conjunction_leak_is_drawn_from_the_interval():
+    # a pinned interval wires through exactly; a wide one varies per group.
     for seed in range(20):
-        arg = _gen(seed, **dict(CONJ, conjunction_leak=0.25))
+        arg = _gen(seed, **dict(CONJ, conjunction_leak=(0.25, 0.25)))
         gates = _gates(arg.bn)
         if gates:
             assert all(arg.bn.compiled_cpd(g).cpd.leak == pytest.approx(0.25)
                        for g in gates)
-            return
-    pytest.fail("no conjunction fired in 20 seeds")
+            break
+    else:
+        pytest.fail("no conjunction fired in 20 seeds")
+    leaks = set()
+    for seed in range(20):
+        arg = _gen(seed, **dict(CONJ, conjunction_leak=(0.2, 0.8)))
+        for g in _gates(arg.bn):
+            leak = arg.bn.compiled_cpd(g).cpd.leak
+            assert 0.2 <= leak <= 0.8
+            leaks.add(leak)
+    assert len(leaks) > 1, "leak never varied across a wide interval"
+
+
+def test_conjunction_leak_interval_validated():
+    with pytest.raises(ValueError, match="conjunction_leak"):
+        StructuralParams(conjunction_leak=0.25)          # scalar: old API
+    with pytest.raises(ValueError, match="conjunction_leak"):
+        StructuralParams(conjunction_leak=(0.5, 0.2))
+    with pytest.raises(ValueError, match="conjunction_leak"):
+        StructuralParams(conjunction_leak=(0.0, 1.5))
 
 
 def test_calibration_works_with_conjunctions():
