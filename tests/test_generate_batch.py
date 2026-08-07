@@ -63,11 +63,10 @@ class TestIndependentOnly:
         p = StructuralParams.independent_only()
         assert isinstance(p, StructuralParams)
 
-    def test_pins_four_probabilities_to_zero(self):
+    def test_pins_three_probabilities_to_zero(self):
         p = StructuralParams.independent_only()
         assert p.strict_prob == 0.0
         assert p.undercut_prob == 0.0
-        assert p.undermine_prob == 0.0
         assert p.axiom_prob == 0.0
 
     def test_overrides_respected(self):
@@ -162,7 +161,7 @@ class TestDSepGuardrail:
         """
         # Case 1: n_groups == max_d_sep_groups — should pass
         p_ok = StructuralParams(n_support=2, n_attack=1, max_depth=2,
-                                undercut_prob=0.0, undermine_prob=0.0,
+                                undercut_prob=0.0,
                                 strict_prob=0.0, axiom_prob=0.0)
         tgt_ok = DifficultyTargets(max_d_sep_groups=3)
         with warnings.catch_warnings():
@@ -172,7 +171,7 @@ class TestDSepGuardrail:
 
         # Case 2: n_groups > max_d_sep_groups — should exhaust budget
         p_fail = StructuralParams(n_support=3, n_attack=2, max_depth=2,
-                                  undercut_prob=0.0, undermine_prob=0.0,
+                                  undercut_prob=0.0,
                                   strict_prob=0.0, axiom_prob=0.0)
         tgt_fail = DifficultyTargets(max_d_sep_groups=3)
         with pytest.raises(RuntimeError, match="no graph met the targets"):

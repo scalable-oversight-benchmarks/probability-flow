@@ -61,8 +61,10 @@ def _arg_with_noisy_and():
     a = Premise("A", prior=0.8)
     b = Premise("B", prior=0.7)
     c = Premise("C", prior=0.6)
+    mid = Conclusion("Mid", prior=0.5)
+    mid.support_all([a, b], leak=0.0)      # Mid IS the noisy-AND
     root = Conclusion("Root", prior=0.4)
-    root.support_all([a, b], lr=5.0, leak=0.0)
+    root.support(mid, lr=5.0)
     root.support(c, lr=2.0)
     return root.assemble()
 

@@ -28,8 +28,17 @@ warnings.filterwarnings("ignore", category=ArgumentWarning)
 def subdict(data, keep):
     """The induced sub-argument dict on claim ids `keep`: absent nodes vanish,
     edges to/from them vanish, undercutter lists and conjunction sources are
-    filtered (a conjunction with no surviving source vanishes)."""
+    filtered. A conjunctive target (which IS the noisy-AND) keeps its group only
+    while >= 2 conjuncts survive; with fewer it cannot be expressed, so the
+    target itself is dropped — equivalent to the masked semantics for zero
+    survivors, where the node is pinned off and contributes nothing through its
+    lr edge (the one-survivor case is NOT equivalent; callers skip it via
+    `has_lone_conjunct`)."""
     keep = set(keep)
+    for c in data.get("conjunctions", []):
+        if (c["target"] in keep
+                and len([s for s in c["sources"] if s in keep]) < 2):
+            keep.discard(c["target"])
     out = dict(data)
     out["nodes"] = [n for n in data["nodes"] if n["id"] in keep]
     edges = []
@@ -42,15 +51,23 @@ def subdict(data, keep):
             edges.append(e2)
     out["edges"] = edges
     if out.get("conjunctions"):
-        conj = []
-        for c in out["conjunctions"]:
-            if c["target"] not in keep:
-                continue
-            srcs = [s for s in c["sources"] if s in keep]
-            if srcs:
-                conj.append({**c, "sources": srcs})
-        out["conjunctions"] = conj
+        out["conjunctions"] = [
+            {**c, "sources": [s for s in c["sources"] if s in keep]}
+            for c in out["conjunctions"]
+            if c["target"] in keep
+            and len([s for s in c["sources"] if s in keep]) >= 2
+        ]
     return out
+
+
+def has_lone_conjunct(data, R):
+    """True when a conjunctive target survives in `R` with exactly one surviving
+    conjunct — masked semantics gives it (1 - leak) * P(survivor), which the
+    authoring layer cannot express in a rebuilt sub-argument, so comparison
+    tests skip these subsets."""
+    return any(c["target"] in R
+               and len([s for s in c["sources"] if s in R]) == 1
+               for c in data.get("conjunctions", []))
 
 
 def connected_subsets(data, rng, n_sub):
@@ -63,6 +80,8 @@ def connected_subsets(data, rng, n_sub):
         par.setdefault(e["target"], []).append(e["source"])
         for u in e.get("undercutter_ids") or []:
             gates.append((u, e["source"], e["target"]))
+    for c in data.get("conjunctions", []):     # conjuncts are parents too
+        par.setdefault(c["target"], []).extend(c["sources"])
     subs = []
     for _ in range(n_sub):
         R = {tgt}
@@ -124,6 +143,8 @@ def test_subsets_match_from_dict_rebuild(seed, structural):
     claims, by_id = claim_map(arg)
     rng = random.Random(seed)
     for R in connected_subsets(data, rng, 12):
+        if has_lone_conjunct(data, R):
+            continue
         sub = Argument.from_dict(subdict(data, R))
         want = LoopySolver(sub.bn).prob(sub.target, 1)
         got = q.posterior([by_id[i] for i in R], maskable=claims)
@@ -173,10 +194,13 @@ def test_wide_fanin_bucketed_path():
 
 
 def test_conjunction_fully_masked_vanishes():
-    """All conjuncts absent -> the conjunction contributes nothing (the gate
-    must not fire as an empty product)."""
-    arg = generate(seed=1, structural=STRUCTURALS[1])
+    """All conjuncts absent -> the conjunctive conclusion (itself the noisy-AND)
+    is pinned off, contributing nothing through its lr edge — equivalent to the
+    rebuilt sub-argument without it (the AND must not fire as an empty
+    product)."""
+    arg = generate(seed=0, structural=STRUCTURALS[1])
     data = arg.to_dict()
+    assert data["conjunctions"], "seed no longer yields a conjunction; pick another"
     conj = data["conjunctions"][0]
     q = arg.bn.masked_query(arg.target)
     claims, by_id = claim_map(arg)

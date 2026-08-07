@@ -61,7 +61,7 @@ _SHAPES = [
     ("uneven-branches", dict(n_support=4, n_attack=1, min_depth=1, max_depth=4, max_fanin=3, fanin_prob=0.6, share_prob=0.0)),
     ("shared-shallow", dict(n_support=3, n_attack=1, max_depth=2, max_fanin=2, share_prob=0.8)),
     ("shared-deep", dict(n_support=3, n_attack=0, min_depth=3, max_depth=3, max_fanin=2, fanin_prob=0.7, share_prob=0.9)),
-    ("attacks-undercuts", dict(n_support=3, n_attack=2, max_depth=3, max_fanin=2, share_prob=0.4, undercut_prob=0.5, undermine_prob=0.4)),
+    ("attacks-undercuts", dict(n_support=3, n_attack=2, max_depth=3, max_fanin=2, share_prob=0.4, undercut_prob=0.5)),
     ("big-mixed", dict(n_support=4, n_attack=3, min_depth=2, max_depth=3, max_fanin=3, fanin_prob=0.6, share_prob=0.5)),
     ("many-singletons", dict(n_support=6, n_attack=2, max_depth=1, share_prob=0.0)),
     ("one-big-one-small", dict(n_support=2, n_attack=0, min_depth=1, max_depth=4, max_fanin=4, fanin_prob=0.8, share_prob=0.0)),

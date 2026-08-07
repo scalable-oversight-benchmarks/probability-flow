@@ -22,11 +22,12 @@ equality constraint. JAX is required (install the ``[jax]`` extra).
 Scope (V1):
 - Tunes ALL real _Claim parameters (priors + LRs for every IndependentEvidenceCPD
   node that is an authoring-layer _Claim).
-- Compiler helper nodes — ``{name}/defeasible``, ``{name} (spliced)``,
-  ``{name}/conj[…]``, NoisyOr gates — are excluded from the free θ (they are
-  structural constants); their parameters are frozen at current values.
-- NoisyAndCPD passthrough: its activations are fixed structural constants; the
-  forward pass treats the gate's output as a differentiable function of its inputs.
+- Compiler helper nodes — ``{name}/defeasible``, ``{name} (spliced)``, NoisyOr
+  gates — are excluded from the free θ (they are structural constants); their
+  parameters are frozen at current values.
+- NoisyAndCPD passthrough (a conjunctive conclusion IS the noisy-AND): its
+  activations and leak are fixed structural constants; the forward pass treats
+  the node's output as a differentiable function of its inputs.
 - Feasibility check: because p_root is monotone in each parameter (linear-fractional
   theorem), the achievable posterior interval is read off the two corners where every
   parameter is pushed to its posterior-raising / posterior-lowering end, the direction
@@ -91,8 +92,9 @@ def _forward_extended(arg: "Argument"):
     - ``is_free[i]`` is True if entry i belongs to a real authoring-layer _Claim
       (vs. a compiler helper node); only free entries are tuned by the optimizer.
 
-    NoisyAndCPD gates (from support_all) are handled as structural pass-throughs:
-    their activations are fixed at compile time and do not appear in theta.
+    NoisyAndCPD nodes (conjunctive conclusions, from support_all) are handled as
+    structural pass-throughs: their activations and leak are fixed at compile
+    time and do not appear in theta.
     """
     import numpy as np
 

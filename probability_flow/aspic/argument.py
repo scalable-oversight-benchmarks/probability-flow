@@ -47,11 +47,14 @@ class _Claim(Node):
         # (source_a, source_b, J): residual correlation between two defeasible
         # sources of this conclusion, lowered to a CorrelatedEvidenceCPD coupling.
         self._correlations: list[tuple["Node", "Node", "float | None"]] = []
-        # (sources, lr, leak, rule): a conjunctive support group — the sources
-        # JOINTLY support this conclusion through one noisy-AND inference (the
-        # deduction rule), lowered to a hidden NoisyAnd gate fed in as one lr.
+        # (sources, leak, rule): a conjunctive support group — the sources
+        # JOINTLY determine this conclusion through one noisy-AND inference (the
+        # deduction rule): the conclusion ITSELF compiles to a NoisyAnd CPD over
+        # the sources. A conjunctive conclusion takes only & inputs (at most one
+        # group, no ordinary/strict edges or correlations) and its prior is
+        # ignored.
         self._conjunctions: list[
-            tuple[list["Node"], "float | None", float, "str | None"]] = []
+            tuple[list["Node"], float, "str | None"]] = []
         self._no_undermine = False
         # opaque, serialized but uninterpreted by the library (see docs/aspic.md):
         self.desc: str | None = None              # a longer description
@@ -62,7 +65,7 @@ class _Claim(Node):
         an undercut be addressed by its endpoints and keeps serialized edge ids
         (`source->target`) unique."""
         in_conj = any(
-            s is src for srcs, _lr, _leak, _rule in self._conjunctions for s in srcs
+            s is src for srcs, _leak, _rule in self._conjunctions for s in srcs
         )
         if (
             any(s is src for s, _lr, _kind in self._edges)
@@ -86,33 +89,44 @@ class _Claim(Node):
             raise ValueError(
                 f"support lr must be > 1 (got {lr}); use rebut for an argument against"
             )
+        self._no_conjunction("a support edge")
         self._require_new_edge(src)
         self._edges.append((src, None if lr is None else float(lr), "support"))
         return src
 
+    def _no_conjunction(self, what: str) -> None:
+        """A conjunctive conclusion takes ONLY & inputs: adding any other kind of
+        input to it is an error (and `support_all` refuses a node that already
+        has ordinary inputs)."""
+        if self._conjunctions:
+            raise ValueError(
+                f"cannot add {what} to {self.name!r}: it is conjunctive, and a "
+                "conjunctive conclusion takes only its & edges as inputs"
+            )
+
     def support_all(
         self,
         srcs: "list[Node]",
-        lr: "float | None" = None,
         leak: float = 0.0,
         rule: "str | None" = None,
     ) -> "list[Node]":
-        """Conjunctive support: `srcs` JOINTLY support this conclusion through a
+        """Conjunctive support: `srcs` JOINTLY determine this conclusion through a
         single noisy-AND inference — the deduction fires only when *all* the sources
         hold. This is the faithful mapping of a deductive entailment step: N
         antecedent siblings plus one inference rule yield one deduced conclusion,
         the shape of every node in a MuSR-style reasoning tree. Returns `srcs`, so
         inline sources can be built further upstream (as with `support`).
 
-        Lowered (see `compile.py`) to a hidden `NoisyAnd` gate over `srcs`, each at
-        activation 1 — the gate is the logical AND, firing iff every source holds —
-        fed into this conclusion as a single `lr` support. So all the evidential
-        strength is the one `lr > 1` (where the inference rule's re-elicited weight
-        lands), and the conclusion keeps its prior and composes with ordinary
-        `support` / `rebut` edges. `leak` is the rule's fallibility:
-        `P(fire | all sources hold) = 1 - leak`. `rule` is an optional label for the
-        inference licence (carried for audit / rendering, not interpreted). `lr` may
-        be omitted (`None`) to scaffold the group before its strength is known.
+        Lowered (see `compile.py`) directly onto this conclusion: it compiles to a
+        `NoisyAnd` CPD over `srcs`, each at activation 1 — the conclusion IS the
+        logical AND, firing iff every source holds, with `leak` the rule's
+        fallibility: `P(fire | all sources hold) = 1 - leak`. There is no
+        intermediate gate node and no per-group lr. A conjunctive conclusion takes
+        only its & edges as inputs — no ordinary `support` / `rebut` / `strict` /
+        correlation inputs, and at most one group — and its own prior is ignored
+        (the CPD is fully determined by the conjuncts and `leak`). `rule` is an
+        optional label for the inference licence (carried for audit / rendering,
+        not interpreted).
         """
         srcs = list(srcs)
         if len(srcs) < 2:
@@ -122,17 +136,21 @@ class _Claim(Node):
             )
         if len({id(s) for s in srcs}) != len(srcs):
             raise ValueError("support_all sources must be distinct")
-        if lr is not None and not lr > 1:
-            raise ValueError(
-                f"support_all lr must be > 1 (got {lr}); it is conjunctive support"
-            )
         if not 0.0 <= leak <= 1.0:
             raise ValueError("leak must be a probability in [0, 1]")
+        if self._conjunctions:
+            raise ValueError(
+                f"{self.name!r} is already conjunctive; a conjunctive conclusion "
+                "carries exactly one & group"
+            )
+        if self._edges or self._strict or self._correlations:
+            raise ValueError(
+                f"cannot make {self.name!r} conjunctive: it already has ordinary "
+                "inputs, and a conjunctive conclusion takes only & edges"
+            )
         for src in srcs:
             self._require_new_edge(src)
-        self._conjunctions.append(
-            (srcs, None if lr is None else float(lr), float(leak), rule)
-        )
+        self._conjunctions.append((srcs, float(leak), rule))
         return srcs
 
     def rebut(self, src: "Node", lr: "float | None" = None) -> "Node":
@@ -149,6 +167,7 @@ class _Claim(Node):
                 ArgumentWarning,
                 stacklevel=2,
             )
+        self._no_conjunction("a rebut")
         self._require_new_edge(src)
         self._edges.append((src, None if lr is None else float(lr), "rebut"))
         return src
@@ -156,6 +175,7 @@ class _Claim(Node):
     def strict(self, src: "Node") -> "Node":
         """Add a strict argument: `src` true forces this conclusion (a rebut cannot
         pull it down). Lowered by parent-divorcing."""
+        self._no_conjunction("a strict edge")
         self._require_new_edge(src)
         self._strict.append(src)
         return src
@@ -173,6 +193,7 @@ class _Claim(Node):
             )
         if lr is not None and not 0 < lr < 1:
             raise ValueError(f"undermine lr must be in (0, 1) (got {lr})")
+        self._no_conjunction("an undermine")
         self._require_new_edge(by)
         self._edges.append((by, None if lr is None else float(lr), "undermine"))
         return by

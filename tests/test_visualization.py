@@ -79,7 +79,7 @@ def _a_shared_graph(seed_range=200):
         for s in range(seed_range):
             arg = _build(s, n_support=3, n_attack=0, min_depth=3, max_depth=3,
                          max_fanin=2, fanin_prob=0.7, share_prob=0.9,
-                         undercut_prob=0.0, undermine_prob=0.0)
+                         undercut_prob=0.0)
             if circuit_rank(arg.bn) >= 1:
                 return arg
     raise AssertionError("no loopy shared graph found")
@@ -209,8 +209,7 @@ def test_marginals_is_polytree_aware_and_fast():
         loopy = next(a for s in range(60)
                      for a in [_build(s, n_support=1, n_attack=0, min_depth=4,
                                       max_depth=4, max_fanin=2, fanin_prob=0.8,
-                                      share_prob=0.9, undercut_prob=0.0,
-                                      undermine_prob=0.0)]
+                                      share_prob=0.9, undercut_prob=0.0)]
                      if circuit_rank(a.bn) >= 1 and len(a.bn.nodes) <= 13)
     ml = marginals(loopy.bn)
     # loopy beliefs are the package's standard LoopySolver answer (one BP
@@ -231,7 +230,7 @@ def test_renders_shared_and_undercut_graphs_without_error(tmp_path):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         arg = _build(5, n_support=2, n_attack=1, max_depth=3, max_fanin=2,
-                     share_prob=0.8, undercut_prob=0.4, undermine_prob=0.3)
+                     share_prob=0.8, undercut_prob=0.4)
         arg_png = tmp_path / "arg.png"
         bn_png = tmp_path / "bn.png"
         arg.render(path=str(arg_png))

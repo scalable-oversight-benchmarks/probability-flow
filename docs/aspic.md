@@ -24,7 +24,7 @@ lowering, and it flags the decisions still open with recommendations.
 | Conclusion (defeasible inputs only) | `Node(prior=p)` with `IndependentEvidenceCPD` |
 | Support edge (`lr > 1`) | `conclusion.add_input(source, lr=lr)` |
 | Rebut edge (`lr < 1`) | same mechanism, `add_input(source, lr=lr)` |
-| Conjunctive support (`support_all`) | a hidden `NoisyAnd` gate over the sources fed into the conclusion as one `lr` input (below) |
+| Conjunctive support (`support_all`) | the conclusion itself becomes a `NoisyAnd` over the sources (below) |
 | Undermine (`lr < 1` on a premise) | the premise becomes an `IndependentEvidence` node: `prior=c` plus the underminer as an `lr<1` input |
 | Strict edge into a conclusion | parent-divorcing (below) |
 | Undercut on an edge | a spliced connector node (below) |
@@ -48,26 +48,24 @@ A conclusion with no strict inputs skips this and is just `D`. A conclusion with
 strict inputs but no defeasible support still gets a `D`, which then carries only
 the prior.
 
-### Conjunctive support: the noisy-AND gate
+### Conjunctive support: the conclusion IS the noisy-AND
 
 `support` pools independent evidence additively in log-odds (an OR-ish accumulation).
 A *deductive* inference needs the dual: a conclusion that holds only when **all** of
 several antecedents hold together (means **and** motive **and** opportunity). That is
-`conclusion.support_all(srcs, lr=..., leak=..., rule=...)`:
+`conclusion.support_all(srcs, leak=..., rule=...)`:
 
-- a hidden gate `G = NoisyAnd(leak)` is built over `srcs`, each at `activation = 1`,
-  so `G` is the logical AND — it fires iff every source holds, and `leak` is the
-  rule's fallibility (`P(G = 1 | all sources hold) = 1 - leak`);
-- `G` is fed into the conclusion (or its hidden `D`, if strict edges divorced it) as
-  a single `support` input at `lr`, so all the evidential strength is the one
-  `lr > 1` (where a re-elicited inference-rule weight lands).
-
-The conclusion keeps its standard `IndependentEvidenceCPD`, so it retains its prior
-and **composes** with ordinary `support` / `rebut` edges and other conjunction groups
-— a missing antecedent merely zeroes that gate (removing its boost), the conclusion
-falling back to its prior and other evidence, which is the defeasible reading. `lr`
-may be omitted to scaffold the group before its strength is known (the gate compiles,
-renders amber with an `&` label, and the network refuses to solve until assigned).
+- the conclusion itself compiles to `NoisyAnd(leak)` over `srcs`, each at
+  `activation = 1` — it is the logical AND, firing iff every source holds, with
+  `leak` the rule's fallibility (`P(fires | all sources hold) = 1 - leak`). There
+  is no intermediate gate node and no per-group `lr`;
+- a conjunctive conclusion takes **only its `&` edges** as inputs: no ordinary
+  `support` / `rebut` / `undermine` / `strict` / correlation inputs, and at most
+  one group (enforced at authoring time and re-validated at compile). Its own
+  prior is ignored — the CPD is fully determined by the conjuncts and `leak`;
+- its *outgoing* connections are unrestricted: it supports (or rebuts) its own
+  parent through an ordinary `lr` edge, which is where evidential strength
+  lives, and that edge can be undercut like any other.
 This is the faithful lowering of a MuSR-style entailment step (N antecedent siblings
 + one commonsense rule -> one deduced conclusion); see
 `manager/notes/musr-phase0-noisyand-scoping.md`.
@@ -399,14 +397,14 @@ target` edge (it joins two sources), so it lives in its own array; the conclusio
 (the reader defaults the array to empty).
 
 A **conjunction** (schema `0.3`+, optional `conjunctions` array): a conjunctive
-support group declared with `conclusion.support_all(srcs, lr=lr, leak=leak,
-rule=rule)` and lowered to a hidden `NoisyAnd` gate. It is *not* a `source ->
-target` edge (it joins N sources through one gate), so it lives in its own array;
-the conjuncts are not duplicated as edges. Each entry is `{target, sources: [...],
-lr, leak, rule}` where `lr` is the gate's single support strength (`null` while
-unassigned), `leak` the rule fallibility, and `rule` the optional inference-licence
-label. Absent in `0.1`/`0.2` files, which still load (the reader defaults the array
-to empty).
+support group declared with `conclusion.support_all(srcs, leak=leak, rule=rule)` —
+the conclusion itself compiles to a `NoisyAnd` over the sources. It is *not* a
+`source -> target` edge (it joins N sources into one node), so it lives in its own
+array; the conjuncts are not duplicated as edges. Each entry is `{target,
+sources: [...], leak, rule}` with `leak` the rule fallibility and `rule` the
+optional inference-licence label. Legacy files may carry a per-group `lr` from the
+old hidden-gate lowering; it is ignored on load. Absent in `0.1`/`0.2` files,
+which still load (the reader defaults the array to empty).
 
 `revealable_to_judge` and `desc` are opaque: carried through faithfully but
 **not interpreted** by the library; their semantics are a separate decision.

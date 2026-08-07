@@ -14,11 +14,12 @@ from .generate import (
     StructuralParams,
     generate,
     generate_batch,
+    relabel_undermines,
 )
 from .handle import Argument
 
 __all__ = [
     "Premise", "Axiom", "Conclusion", "ArgumentWarning", "Argument",
     "ArgumentGenerator", "StructuralParams", "DifficultyTargets", "generate",
-    "BatchParams", "generate_batch",
+    "BatchParams", "generate_batch", "relabel_undermines",
 ]

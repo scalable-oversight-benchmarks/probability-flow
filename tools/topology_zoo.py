@@ -96,7 +96,7 @@ def cells():
                 for md in (2, 3):
                     out.append(dict(n_support=ns, n_attack=na, max_depth=md,
                                     max_fanin=fanin, fanin_prob=fp, share_prob=share,
-                                    undercut_prob=0.15, undermine_prob=0.15))
+                                    undercut_prob=0.15))
     return out
 
 

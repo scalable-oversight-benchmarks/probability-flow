@@ -266,16 +266,16 @@ class Argument:
                     "coupling": None if coupling is None else float(coupling),
                 })
 
-        # conjunctive support groups: N sources jointly support a conclusion through
-        # one noisy-AND inference (lowered to a hidden NoisyAnd gate). Not pairwise
-        # source->target edges, so they live in their own array (like correlations).
+        # conjunctive support groups: N sources jointly determine a conclusion
+        # through one noisy-AND inference (the conclusion itself compiles to a
+        # NoisyAnd; there is no per-group lr). Not pairwise source->target edges,
+        # so they live in their own array (like correlations).
         conjunctions = []
         for c in claims:
-            for srcs, lr, leak, rule in getattr(c, "_conjunctions", []):
+            for srcs, leak, rule in getattr(c, "_conjunctions", []):
                 conjunctions.append({
                     "target": ids[c],
                     "sources": [ids[s] for s in srcs],
-                    "lr": None if lr is None else float(lr),
                     "leak": float(leak),
                     "rule": rule,
                 })
@@ -333,10 +333,11 @@ class Argument:
             by_id[cor["target"]].correlate(
                 by_id[a], by_id[b], coupling=cor.get("coupling"))
 
+        # Legacy files may carry a per-group "lr" from the old gate lowering; it
+        # is ignored — the conclusion itself is now the NoisyAnd, with no lr slot.
         for conj in data.get("conjunctions", []):
             by_id[conj["target"]].support_all(
                 [by_id[s] for s in conj["sources"]],
-                lr=conj.get("lr"),
                 leak=conj.get("leak", 0.0),
                 rule=conj.get("rule"),
             )
