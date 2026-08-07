@@ -172,13 +172,17 @@ Open questions; fixed items are deleted, not archived).
   deltas are computed against the newer structure. Harmless in the normal
   compile-then-measure flow; fix is to evaluate the group cones from the `bn`
   snapshot itself.
-- **Loopy-graph serialization / queries are exponential.** `Argument.to_dict`
-  and `Argument.posterior` fall back to `ExactSolver` whenever the compiled
-  graph is not a polytree (any `share_prob > 0` graph, or a non-disjoint
-  undercut). Correct, but brute-force — fine at the current small sizes, a wall
-  for large shared graphs. The [topology zoo](topology_zoo.md) now characterizes
-  loopy BP's error there (~4% on the generator's loops, always converging), so
-  trusting it at scale is the near exit; an exact junction-tree solver is the other.
+- ~~**Loopy-graph serialization / queries are exponential.**~~ **Fixed** by the
+  tiered solver policy (`metrics/solver_policy.py`). `ExactSolver` was reached on
+  *every* non-polytree, so `Argument.posterior` / `to_dict` — and, far worse,
+  `generate()`'s calibration, which bisects up to 60× per candidate inside a
+  200-attempt rejection loop — went `2**n`. At 21 nodes one solve is 11 s, so
+  loopy generation was effectively unbounded (measured: ~76 s per candidate,
+  hours per graph). Now exact only where exactness is cheap (polytrees, and loops
+  ≤ `EXACT_MAX_NODES` = 16), loopy BP past that with `is_exact=False`, and
+  generation screens cheaply then confirms the accepted candidate. 150 seeds of
+  dense-sharing generation now take ~17 s. A junction-tree solver remains the
+  route to *exact* answers on large loopy graphs, if we ever want them.
 - **`posterior_range` is exponential in per-node fan-in.** The outer bound
   enumerates reveal configurations per node (`2^k` combinations in the
   IndependentEvidence case, `4^k` corners in the generic case). Harmless at

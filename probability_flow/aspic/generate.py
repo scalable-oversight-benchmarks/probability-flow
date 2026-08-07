@@ -485,7 +485,7 @@ def _calibrate_root_prior(root, target: float, tol: float,
     root prior) and may push it outside the nominal structural range; the planned
     JAX path (docs/generation.md) does a projected multi-parameter solve instead.
     """
-    from ..core import LoopySolver
+    from ..metrics.solver_policy import screening_solver
 
     def posterior(p: float) -> float:
         root.prior = float(p)
@@ -493,7 +493,7 @@ def _calibrate_root_prior(root, target: float, tol: float,
         # LoopySolver throughout: exact on polytrees, and on loopy candidates
         # it is the same (approximate) posterior every later consumer reads —
         # ExactSolver here was exponential and hung at realistic sizes.
-        return LoopySolver(bn).prob(root, 1)
+        return screening_solver(bn).prob(root, 1)
 
     if not posterior(lo) - tol <= target <= posterior(hi) + tol:
         return False
@@ -532,6 +532,19 @@ def _build_one(rng, params) -> "ArgumentGenerator":
     return g
 
 
+def _meets_posterior_targets(p: float, tgt: "DifficultyTargets") -> bool:
+    """The posterior-valued screens from `targets`, factored out so the accepted
+    candidate can be re-checked against the value it will actually report."""
+    if tgt.posterior_side == "above" and not p > tgt.threshold:
+        return False
+    if tgt.posterior_side == "below" and not p < tgt.threshold:
+        return False
+    if (tgt.target_posterior is not None
+            and abs(p - tgt.target_posterior) > tgt.posterior_tol):
+        return False
+    return True
+
+
 def generate(seed: Optional[int] = None, *,
              structural: Optional[StructuralParams] = None,
              targets: Optional[DifficultyTargets] = None,
@@ -540,8 +553,8 @@ def generate(seed: Optional[int] = None, *,
     (`n_support`/`n_attack`, depth, features) is set directly; the difficulty
     targets are screened, and `target_posterior` is reached by calibrating the root
     prior. Raises `RuntimeError` if no graph passes within `max_attempts`."""
-    from ..core import LoopySolver
     from ..metrics import d_separated_groups, manipulability, max_depth
+    from ..metrics.solver_policy import screening_solver
 
     params = structural or StructuralParams()
     tgt = targets or DifficultyTargets()
@@ -567,12 +580,12 @@ def generate(seed: Optional[int] = None, *,
 
         arg = g.build()
         bn = arg.bn
-        # LoopySolver for every candidate: exact on polytrees; on loopy
-        # (share-mode) graphs it is the graph's OBSERVABLE posterior — the one
-        # posterior()/to_dict report — so the filters act on what consumers
-        # will read. (The old ExactSolver branch was 2**n and hung the
-        # generator at realistic loopy sizes.)
-        p_root = LoopySolver(bn).prob(arg.target, 1)
+        # Screen cheaply: LoopySolver is exact on polytrees and a fast
+        # approximation on loops. Screening cannot afford the reporting solver —
+        # calibration bisects up to 60x per candidate inside this 200-attempt
+        # loop, so an exact screen costs ~76 s per candidate (0.077 s for BP).
+        # The single ACCEPTED candidate is re-checked exactly below.
+        p_root = screening_solver(bn).prob(arg.target, 1)
 
         n_dsep = len(d_separated_groups(bn, arg.target))
         if tgt.d_sep_groups is not None and n_dsep != tgt.d_sep_groups:
@@ -601,8 +614,22 @@ def generate(seed: Optional[int] = None, *,
                           f"{tgt.min_manipulability}")
                 continue
 
+        # --- confirm the accepted candidate against what it will REPORT ------
+        # The screen above used the cheap solver. `arg.posterior()` may use a
+        # different (exact) one on a small loop, and a graph must never ship
+        # advertising a posterior it was not screened against. Re-check the
+        # reported value here — one solve for the single accepted candidate,
+        # not 60 per candidate — and keep searching if it misses.
+        p_reported = arg.posterior()
+        if p_reported != p_root and not _meets_posterior_targets(p_reported, tgt):
+            if verbose:
+                print(f"attempt {attempt}: screened at {p_root:.4f} but reports "
+                      f"{p_reported:.4f}, which misses the target — rejected")
+            continue
+
         if verbose:
-            print(f"attempt {attempt}: accepted (P={p_root:.3f})")
+            print(f"attempt {attempt}: accepted (P={p_reported:.3f}"
+                  f"{'' if arg.posterior_is_exact else ', approximate'})")
         return arg
 
     raise RuntimeError(

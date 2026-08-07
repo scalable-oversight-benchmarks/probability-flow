@@ -118,6 +118,30 @@ contributions combine.
   solver, plus a bulk `marginals()`, optional `damping` to settle oscillation,
   and per-evidence caching.
 
+Which one answers is decided in one place, `metrics.solver_policy.select_solver`,
+and the policy is **exact where exactness is cheap, approximate where it is not,
+and always say which you got**:
+
+| topology | solver | exact? |
+|---|---|---|
+| polytree | `LoopySolver` (exact there, and linear) | yes |
+| loop, ≤ 16 nodes | `ExactSolver` | yes |
+| loop, larger | `LoopySolver` | **no** |
+
+Small graphs are usually illustrative, so an answer off in the fourth decimal
+would be confusing for no benefit; large loopy graphs are the opposite, where
+brute force is `2**n` and an exact answer is not slow but absent (11 s at 21
+nodes, doubling per node). Past the threshold you get loopy BP's fixed point —
+a few percent on argument-shaped graphs, and not growing with size or circuit
+rank (see [topology zoo](docs/topology_zoo.md)). Need exactness anyway? Call
+`ExactSolver(bn)` yourself.
+
+Because the threshold is a performance decision and not a semantic one, the
+result says so: `Argument.posterior_is_exact` and the `posteriors_exact` key in
+`to_dict()` carry the flag, so an approximation is never mistaken for ground
+truth. (`posterior_range` and `reveal_distribution` carry `is_exact` the same
+way.)
+
 ## Why it stays small
 
 A node with k binary inputs has a table of size 2^k. The design keeps that cost

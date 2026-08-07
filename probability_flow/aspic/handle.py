@@ -20,10 +20,8 @@ from __future__ import annotations
 
 import json
 import re
-import warnings
 from typing import TYPE_CHECKING, Optional
 
-from ..core import ExactSolver
 from .compile import _reachable
 
 if TYPE_CHECKING:
@@ -31,11 +29,6 @@ if TYPE_CHECKING:
     from .argument import _Claim
 
 SCHEMA_VERSION = "0.3"   # 0.2 adds `correlations`; 0.3 adds `conjunctions`
-
-# Above this many nodes the brute-force ExactSolver fallback (2**n joint
-# enumeration, used only on non-polytree arguments) gets painfully slow. See the
-# "Known issues" note in docs/ROADMAP.md.
-_EXACT_FALLBACK_WARN_NODES = 22
 
 # argument-edge kind (stored on the node) <-> serialized "type"
 _KIND_TO_TYPE = {"support": "support/defeas", "rebut": "rebut", "undermine": "undermine"}
@@ -67,6 +60,7 @@ class Argument:
         self.target = target
         self._bn: Optional["BayesianNetwork"] = None
         self._solver = None                     # cached; see the `solver` property
+        self._solver_is_exact = True            # set with it, by select_solver
         self._edge_meta: dict[str, dict] = {}   # edge id -> {label, revealable_to_judge}
 
     def __repr__(self) -> str:
@@ -88,33 +82,29 @@ class Argument:
 
     @property
     def solver(self):
-        """The ground-truth solver for this argument, chosen by topology:
-        `LoopySolver` on a polytree (provably exact there, linear in the graph,
-        and one propagation answers every node), `ExactSolver` otherwise (loops;
-        exponential, so only viable on small graphs). Built once, then cached —
-        `LoopySolver` reuses its message passing across queries."""
+        """The ground-truth solver for this argument, chosen by
+        `metrics.solver_policy.select_solver` — the one place that rule lives, so
+        the generator screens and confirms against exactly what is reported here.
+        Exact on every polytree and on small loops, loopy BP past that; pair it
+        with :attr:`posterior_is_exact`. Built once, then cached."""
         if self._solver is None:
-            from ..core import LoopySolver
-            from ..metrics import is_polytree
+            from ..metrics.solver_policy import select_solver
 
-            if is_polytree(self.bn):
-                self._solver = LoopySolver(self.bn)
-            else:
-                n = len(self.bn.nodes)
-                if n > _EXACT_FALLBACK_WARN_NODES:
-                    # brute-force 2**n enumeration is infeasible here; use
-                    # loopy BP — the approximate fixed point the rest of the
-                    # package (and its consumers) treat as the loopy answer.
-                    warnings.warn(
-                        f"non-polytree argument with {n} nodes: solved with "
-                        "loopy BP (approximate) — exact enumeration is only "
-                        f"used at <= {_EXACT_FALLBACK_WARN_NODES} nodes.",
-                        stacklevel=2,
-                    )
-                    self._solver = LoopySolver(self.bn)
-                else:
-                    self._solver = ExactSolver(self.bn)
+            self._solver, self._solver_is_exact = select_solver(self.bn)
         return self._solver
+
+    @property
+    def posterior_is_exact(self) -> bool:
+        """Whether :meth:`posterior` is the **exact** marginal or a loopy-BP
+        approximation.
+
+        `True` on every polytree and on a loop small enough to enumerate;
+        `False` on a larger loop, where brute force is `2**n` and BP's fixed
+        point takes over. Record it alongside any posterior you publish — the
+        solver's warning is suppressed by most batch paths, so the flag is the
+        reliable signal. See `metrics.solver_policy` for the threshold."""
+        self.solver                      # force selection
+        return self._solver_is_exact
 
     def posterior(self, node: "Node" = None, evidence=None) -> float:
         """`P(node = 1 | evidence)` under the compiled network. `node` defaults to
@@ -281,6 +271,10 @@ class Argument:
                 })
 
         return {"version": SCHEMA_VERSION, "target": ids[self.target],
+                # Whether the serialized posteriors are exact or a loopy-BP
+                # approximation; null when nothing was solved. Never publish a
+                # posterior without it (see metrics.solver_policy).
+                "posteriors_exact": self.posterior_is_exact if complete else None,
                 "nodes": nodes, "edges": edges, "correlations": correlations,
                 "conjunctions": conjunctions}
 

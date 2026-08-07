@@ -312,7 +312,9 @@ def test_to_dict_compute_levels():
         assert n_none["posterior"] is None
     # non-computed keys identical across levels; topology round-trips
     def strip(d):
-        return {**d, "nodes": [
+        # posteriors_exact is part of the posterior payload, not the topology
+        out = {k: v for k, v in d.items() if k != "posteriors_exact"}
+        return {**out, "nodes": [
             {k: v for k, v in n.items()
              if k not in ("posterior", "min_posterior", "max_posterior",
                           "input_groups_sizes")} for n in d["nodes"]]}
