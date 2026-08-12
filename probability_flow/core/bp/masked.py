@@ -388,12 +388,22 @@ class MaskedQuery:
             acc = acc + logmsgs[axis].reshape(shape)
         out = _norm(logsumexp(acc, axis=tuple(range(1, 1 + k))))
         node_msg = m_vf[(f, f)]
-        acc2 = acc + node_msg.reshape([B] + [1] * k + [self._cards[f]])
+        node_shaped = node_msg.reshape([B] + [1] * k + [self._cards[f]])
         per_input = {}
         for axis, t in enumerate(ins):
-            reduce_axes = tuple(i for i in range(1, acc2.ndim)
+            # factor -> input t EXCLUDES t's own incoming message (else the
+            # message double-counts t — invisible on polytrees, where
+            # upward messages never cycle back, but wrong on loopy graphs)
+            acc_t = np.broadcast_to(table, (B,) + table.shape) + node_shaped
+            for ax2, a in enumerate(ins):
+                if ax2 == axis:
+                    continue
+                shape = [B] + [1] * (table.ndim)
+                shape[1 + ax2] = self._cards[a]
+                acc_t = acc_t + logmsgs[ax2].reshape(shape)
+            reduce_axes = tuple(i for i in range(1, acc_t.ndim)
                                 if i != 1 + axis)
-            per_input[t] = _norm(logsumexp(acc2, axis=reduce_axes))
+            per_input[t] = _norm(logsumexp(acc_t, axis=reduce_axes))
         return out, per_input
 
     def _per_row_fallback(self, f, cpd, ins, m_vf, present, B):
