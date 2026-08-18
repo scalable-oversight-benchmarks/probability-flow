@@ -221,3 +221,25 @@ def test_invalid_masks_raise():
         q.batch(np.ones((2, n + 1), dtype=bool))
     with pytest.raises(ValueError, match="not a node"):
         arg.bn.masked_query(Node("stranger"))
+
+
+def test_loopy_splice_matches_scalar_solver():
+    """Regression: the generic Tabular kernel's factor->input message must
+    EXCLUDE the target input's own message. The double-counting bug this
+    pins was invisible on polytrees (upward messages never cycle back to
+    the target) but shifted loopy fixed points by ~1e-1 wherever undercut
+    splices sat on cycles."""
+    for seed in range(30):
+        arg = generate(seed=seed, structural=StructuralParams(
+            n_support=2, n_attack=2, max_depth=4, share_prob=0.5,
+            undercut_prob=0.4, strict_prob=0.2))
+        from probability_flow.metrics import is_polytree
+        has_splice = any("spliced" in n.name for n in arg.bn.nodes)
+        if is_polytree(arg.bn) or not has_splice:
+            continue
+        q = arg.bn.masked_query(arg.target)
+        got = q.posterior(arg.bn.nodes)
+        want = LoopySolver(arg.bn).prob(arg.target, 1)
+        assert got == pytest.approx(want, abs=1e-9), seed
+        return
+    pytest.skip("no loopy spliced graph found in 30 seeds")
