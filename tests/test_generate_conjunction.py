@@ -41,9 +41,11 @@ def _gen(seed, **kw):
 # fix/conjunctions after the undercutter/underminer split (dynamic
 # undercutter_depth_range default; underminers no longer draw a depth), which
 # intentionally shifted the seed stream from the pre-a40e6a7 baseline (again when
-# attackers were clamped to max_depth, and again when generated undermines were
-# replaced by the post-build classification).
-GOLDEN = {0: (17, "3e4f2a4c44a9", 0.4324793307), 7: (28, "3d2e16ff9cb3", 0.5151663265)}
+# attackers were clamped to max_depth, again when generated undermines were
+# replaced by the post-build classification, and again when generated strict
+# edges were replaced by the post-build classification, which removed the
+# per-support-edge strict coin).
+GOLDEN = {0: (27, "d5e8ac0f5ec1", 0.1997437408), 7: (36, "55751aa98832", 0.3724798265)}
 
 
 @pytest.mark.parametrize("seed", sorted(GOLDEN))

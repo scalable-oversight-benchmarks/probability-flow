@@ -12,6 +12,7 @@ from .generate import (
     BatchParams,
     DifficultyTargets,
     StructuralParams,
+    assign_strict_edges,
     generate,
     generate_batch,
     relabel_undermines,
@@ -21,5 +22,5 @@ from .handle import Argument
 __all__ = [
     "Premise", "Axiom", "Conclusion", "ArgumentWarning", "Argument",
     "ArgumentGenerator", "StructuralParams", "DifficultyTargets", "generate",
-    "BatchParams", "generate_batch", "relabel_undermines",
+    "BatchParams", "generate_batch", "relabel_undermines", "assign_strict_edges",
 ]
