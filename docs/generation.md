@@ -78,9 +78,19 @@ The refinements:
   attacked edge sits deeper. **Disjoint by construction** — its own nodes, with
   sharing confined within it — so with `share_prob = 0` the compiled graph stays
   a polytree (no loop; see the loopiness note), and sharing inside an undercutter
-  subgraph loops only that subgraph. `strict` edges
-  (`p = strict_prob`, internal only, not from an axiom) use `Conclusion.strict(src)`,
-  and can chain (strict feeding strict).
+  subgraph loops only that subgraph.
+- **Strict edges are a classification, not a construction** (`assign_strict_edges`,
+  run once per graph BEFORE posterior calibration, since converting changes the
+  compiled CPDs; also exported for hand-built graphs). Candidates are support
+  edges whose target is not the root (rule 2) with target prior >= source prior
+  (rule 1 — this automatically excludes axiom sources). `N = round(strict_prob *
+  total edges)` candidates are drawn at random and converted greedily, skipping
+  any conversion under which two nodes joined by an all-strict directed path
+  would also be joined by another directed path (rule 3 — strict edges never
+  connect circuit endpoints; the check covers strict chains as they form).
+  Conversion relocates the edge to `Conclusion._strict` (its lr is discarded);
+  an undercutter on the edge stays valid, and chains (strict feeding strict)
+  still arise naturally.
 - **Undermines are a classification, not a construction** (`relabel_undermines`,
   run automatically by `build()` and exported for hand-built graphs). An attack
   edge is relabelled `undermine` iff its attacker is a leaf whose only child is

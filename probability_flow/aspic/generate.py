@@ -18,10 +18,13 @@ falls out; an undercutter can itself be a small sub-argument
 (`undercutter_depth_range`, depth-clamped so it never breaks `max_depth`) built
 like a normal subgraph — decoration, sharing, and conjunctions all work inside it
 — but fully disjoint from every other subgraph; a strict internal
-edge compiles to a noisy-OR. Undermines are never generated directly — after
-building, an attack from a single-child leaf into a node with no other parents is
-relabelled an undermine and its target retyped to a `Premise` (see
-`relabel_undermines`). Everything
+edge compiles to a noisy-OR. Neither undermines nor strict edges are generated
+directly — both are classifications of the finished graph: an attack from a
+single-child leaf into a node with no other parents is relabelled an undermine
+and its target retyped to a `Premise` (`relabel_undermines`), and
+`round(strict_prob * total edges)` eligible support edges (off the root, target
+prior >= source prior, never joining circuit endpoints) are converted to strict
+(`assign_strict_edges`, run before calibration since it changes CPDs). Everything
 stays a polytree (fresh disjoint nodes), so the d-sep dial holds and loopy BP is
 exact.
 
@@ -67,7 +70,10 @@ class StructuralParams:
                                              # (polytree); > 0 makes real cycles / collapses
                                              # d-sep groups, so loopy BP turns approximate.
     undercut_prob: float = 0.15              # per edge
-    strict_prob: float = 0.1                 # per internal support edge (-> noisy-OR)
+    strict_prob: float = 0.1                 # expected fraction of graph edges converted
+                                             # to strict post-build (candidates: support
+                                             # edges off the root with target prior >=
+                                             # source prior; see assign_strict_edges)
     conjunction_prob: float = 0.0            # per interior conclusion: ALL its children
                                              # become the conjuncts of ONE support_all
                                              # group — the conclusion itself compiles to
@@ -219,6 +225,7 @@ class ArgumentGenerator:
         if self.p.n_groups < 1:
             raise ValueError("need at least one branch")
         self._n = 0
+        self._strict_assigned = False       # assign_strict runs at most once
         self._uc_nodes: set = set()         # excluded from sharing: undercutter
                                             # subgraph nodes and underminers
         prior = (self.p.root_prior if self.p.root_prior is not None
@@ -234,8 +241,20 @@ class ArgumentGenerator:
         self._branch(self.root, "attack", depth or self._depth())
 
     def build(self) -> Argument:
+        self.assign_strict()
         relabel_undermines(self.root)
         return self.root.assemble()
+
+    def assign_strict(self) -> int:
+        """Run the post-build strict classification once (see
+        `assign_strict_edges`). `build()` calls this, and `generate()` calls it
+        BEFORE posterior calibration — strict edges change the compiled CPDs, so
+        unlike the undermine relabel they must exist before the root prior is
+        tuned. Subsequent calls are no-ops."""
+        if self._strict_assigned:
+            return 0
+        self._strict_assigned = True
+        return assign_strict_edges(self.root, self.rng, self.p.strict_prob)
 
     def claim_count(self) -> int:
         return sum(1 for c in _reachable(self.root) if isinstance(c, _Claim))
@@ -376,20 +395,15 @@ class ArgumentGenerator:
                 self._uc_nodes.add(c)
 
     def _attach(self, downstream, upstream, polarity: str) -> None:
-        """Wire `upstream` into `downstream` with the right typed edge."""
+        """Wire `upstream` into `downstream` with the right typed edge. Every
+        support-polarity edge is defeasible here; strict edges are classified
+        post-build by `assign_strict_edges`, and undermines by
+        `relabel_undermines` (attack targets are always conclusions here)."""
         if polarity == "support":
-            # strict only on an internal edge from a non-axiom: a strict root would
-            # divorce every defeasible branch into D and break the d-sep count.
-            if (downstream is not self.root and not isinstance(upstream, Axiom)
-                    and self.rng.random() < self.p.strict_prob):
-                downstream.strict(upstream)
-            else:
-                lr_range = (self.p.support_lr_range if downstream is self.root
-                            else self.p.internal_lr_range)
-                downstream.support(upstream, self._lr(*lr_range))
-        else:                                               # attack: always a rebut —
-            # undermines are not generated; they are classified post-build by
-            # `relabel_undermines` (attack targets are always conclusions here)
+            lr_range = (self.p.support_lr_range if downstream is self.root
+                        else self.p.internal_lr_range)
+            downstream.support(upstream, self._lr(*lr_range))
+        else:                                               # attack: always a rebut
             downstream.rebut(upstream, lr=self._lr(*self.p.attack_lr_range))
 
     def _undercutter(self, attacked_depth: int):
@@ -422,6 +436,115 @@ class ArgumentGenerator:
             by = self._undercutter(depth)
             downstream.undercut(source, by=by)
             self._mark_uc(by)
+
+
+def assign_strict_edges(target, rng: random.Random, strict_prob: float) -> int:
+    """Post-build strict classification: convert support edges to strict edges
+    on a finished graph. Run once per generated graph (via
+    `ArgumentGenerator.assign_strict`); callable standalone on hand-built
+    graphs. Returns the number of converted edges.
+
+    Generation itself never creates strict edges — like undermines, "strict" is
+    a *reading* of the finished graph. A support edge `src -> tgt` is a
+    **candidate** iff
+
+    - `tgt` is not the root (rule 2: edges into the root are never strict — a
+      strict root would divorce every defeasible branch and break d-sep);
+    - `tgt.prior >= src.prior` (rule 1: what is strictly implied can be no less
+      credible than what implies it). This automatically excludes axiom
+      sources, whose prior is 1.
+
+    The expected count is `N = round(strict_prob * total edges)`, where the
+    total is every directed argument edge (support / rebut / undermine /
+    existing strict / conjunct memberships; undercut attachments attack an
+    edge, not a node, and are not counted). Candidates are shuffled with `rng`
+    and accepted greedily until N convert, skipping any whose conversion would
+    violate
+
+    - rule 3: two nodes joined by a directed path made entirely of strict
+      edges may not be joined by ANY other directed path — strict edges never
+      connect the endpoints of a circuit. The check runs on every
+      strict-reachable ordered pair after each tentative acceptance, so
+      strict *chains* built by this pass respect it too.
+
+    Converting relocates the edge from `_edges` to `_strict` (its lr is
+    discarded — a strict edge has no weight); an undercutter sitting on the
+    edge stays valid. Path structure is unchanged by conversion, so path
+    counts are computed once. Pre-existing strict edges count toward rule 3
+    but are never revoked. Consumes no randomness when `strict_prob` is 0."""
+    if strict_prob <= 0:
+        return 0
+    claims = [c for c in _reachable(target) if isinstance(c, _Claim)]
+    adj: dict = {}                            # id(src) -> [id(tgt), ...]
+    total_edges = 0
+    for c in claims:
+        srcs = [s for s, _lr, _k in c._edges] + list(c._strict)
+        for group, _leak, _rule in c._conjunctions:
+            srcs.extend(group)
+        for s in srcs:
+            adj.setdefault(id(s), []).append(id(c))
+            total_edges += 1
+    n_target = round(strict_prob * total_edges)
+    if n_target <= 0:
+        return 0
+
+    candidates = []
+    for c in claims:
+        if c is target:                       # rule 2
+            continue
+        for src, lr, kind in c._edges:
+            if kind == "support" and c.prior >= src.prior:   # rule 1
+                candidates.append((c, src, lr))
+    if not candidates:
+        return 0
+
+    # Directed-path counts over the FULL edge set, computed once: converting an
+    # edge moves it between kinds but never changes the path structure.
+    memo: dict = {}
+
+    def n_paths(u: int, v: int) -> int:
+        if u == v:
+            return 1
+        key = (u, v)
+        if key not in memo:
+            memo[key] = sum(n_paths(w, v) for w in adj.get(u, ()))
+        return memo[key]
+
+    strict_adj: dict = {}                     # pre-existing strict edges count
+    for c in claims:
+        for s in c._strict:
+            strict_adj.setdefault(id(s), set()).add(id(c))
+
+    def rule3_ok() -> bool:
+        # every ordered pair joined by a strict-only path must be joined by
+        # exactly one directed path overall
+        for u in strict_adj:
+            seen: set = set()
+            stack = list(strict_adj[u])
+            while stack:
+                x = stack.pop()
+                if x in seen:
+                    continue
+                seen.add(x)
+                stack.extend(strict_adj.get(x, ()))
+            for v in seen:
+                if n_paths(u, v) != 1:
+                    return False
+        return True
+
+    rng.shuffle(candidates)
+    converted = 0
+    for c, src, lr in candidates:
+        if converted >= n_target:
+            break
+        strict_adj.setdefault(id(src), set()).add(id(c))
+        if not rule3_ok():
+            strict_adj[id(src)].discard(id(c))
+            continue
+        c._edges.remove((src, lr, "support"))
+        c._strict.append(src)
+        converted += 1
+    return converted
 
 
 def relabel_undermines(target) -> int:
@@ -529,6 +652,7 @@ def _build_one(rng, params) -> "ArgumentGenerator":
         while g.claim_count() < lo and guard < 1000:
             g.sprout()
             guard += 1
+    g.assign_strict()      # before calibration: strict edges change the CPDs
     return g
 
 

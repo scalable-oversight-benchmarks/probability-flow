@@ -412,6 +412,110 @@ def test_relabel_undermines_rules():
     assert 0.0 < LoopySolver(arg.bn).prob(arg.target, 1) < 1.0
 
 
+def test_assign_strict_edges_rules():
+    from probability_flow.aspic import assign_strict_edges
+
+    # rule 1: eligible support edge (target prior >= source prior) converts.
+    root = Conclusion("Root", prior=0.5)
+    hi = Conclusion("Hi", prior=0.6)
+    lo = Premise("Lo", prior=0.2)
+    root.support(hi, 4.0)
+    hi.support(lo, 3.0)
+    assert assign_strict_edges(root, random.Random(0), 1.0) == 1
+    assert hi._strict == [lo]
+    assert not any(k == "support" for _s, _l, k in hi._edges)
+
+    # rule 1 violated: source more credible than target -> stays defeasible.
+    root = Conclusion("Root", prior=0.5)
+    mid = Conclusion("Mid", prior=0.2)
+    root.support(mid, 4.0)
+    mid.support(Premise("P", prior=0.8), 3.0)
+    assert assign_strict_edges(root, random.Random(0), 1.0) == 0
+
+    # rule 2: the root's incoming edges are never converted.
+    root = Conclusion("Root", prior=0.9)
+    root.support(Premise("P", prior=0.2), 4.0)
+    assert assign_strict_edges(root, random.Random(0), 1.0) == 0
+
+    # axiom sources are excluded by rule 1 (a prior of 1 can never be matched).
+    root = Conclusion("Root", prior=0.5)
+    mid = Conclusion("Mid", prior=0.6)
+    root.support(mid, 4.0)
+    mid.support(Axiom("Ax"), 3.0)
+    assert assign_strict_edges(root, random.Random(0), 1.0) == 0
+
+    # rule 3: in a diamond u -> v and u -> m -> v, the direct edge can never be
+    # strict, and the two chain edges can never BOTH be strict (that would make
+    # an all-strict path joining the circuit endpoints).
+    for seed in range(8):                      # order-independent: any shuffle
+        root = Conclusion("Root", prior=0.5)
+        v = Conclusion("V", prior=0.6)
+        root.support(v, 4.0)
+        m = Conclusion("M", prior=0.5)
+        u = Premise("U", prior=0.3)
+        v.support(m, 3.0)
+        m.support(u, 3.0)
+        v.support(u, 3.0)
+        assert assign_strict_edges(root, random.Random(seed), 1.0) == 1
+        assert not any(s is u for s in v._strict)          # never the direct edge
+        assert not (m._strict and any(s is m for s in v._strict))  # never the chain
+
+    # N = round(strict_prob * total edges), capped by the candidate pool.
+    root = Conclusion("Root", prior=0.5)
+    a = Conclusion("A", prior=0.5)
+    b = Conclusion("B", prior=0.4)
+    c = Premise("C", prior=0.3)
+    root.support(a, 4.0)
+    a.support(b, 3.0)
+    b.support(c, 3.0)
+    assert assign_strict_edges(root, random.Random(1), 1 / 3) == 1   # N = 1 of 2
+
+
+def test_generated_strict_edges_respect_rules():
+    # strict edges are classified post-build: target prior >= source prior,
+    # never into the root, and no all-strict path joins two nodes that another
+    # directed path also joins — even with sharing on.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        found = False
+        for s in range(30):
+            arg = _make(s, n_support=2, n_attack=1, max_depth=4, max_fanin=3,
+                        fanin_prob=0.7, strict_prob=0.8, share_prob=0.4)
+            claims = _claims(arg)
+            adj, strict_adj = {}, {}
+            for c in claims:
+                srcs = [x for x, _l, _k in c._edges] + list(c._strict)
+                for grp, _lk, _r in c._conjunctions:
+                    srcs.extend(grp)
+                for x in srcs:
+                    adj.setdefault(id(x), []).append(id(c))
+                for x in c._strict:
+                    found = True
+                    assert c is not arg.target
+                    assert c.prior >= x.prior
+                    strict_adj.setdefault(id(x), set()).add(id(c))
+            memo = {}
+
+            def n_paths(u, v):
+                if u == v:
+                    return 1
+                if (u, v) not in memo:
+                    memo[(u, v)] = sum(n_paths(w, v) for w in adj.get(u, ()))
+                return memo[(u, v)]
+
+            for u in strict_adj:
+                seen, stack = set(), list(strict_adj[u])
+                while stack:
+                    x = stack.pop()
+                    if x in seen:
+                        continue
+                    seen.add(x)
+                    stack.extend(strict_adj.get(x, ()))
+                for v in seen:
+                    assert n_paths(u, v) == 1
+    assert found, "no strict edge assigned"
+
+
 def test_variety_preserves_dsep_dial_and_polytree():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
