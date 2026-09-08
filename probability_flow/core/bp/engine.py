@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Mapping, Optional
 import numpy as np
 
 from .._logmath import normalize
-from ..network import require_network
+from ..network import require_evidence, require_network
 from .message import uniform
 
 if TYPE_CHECKING:
@@ -90,6 +90,7 @@ class LoopySolver:
         """All node beliefs under `evidence`, as normalized probability vectors."""
         key = frozenset((evidence or {}).items())
         if key not in self._cache:
+            require_evidence(self.network, evidence)
             self._cache[key] = self._run(dict(evidence or {}))
         return self._cache[key]
 

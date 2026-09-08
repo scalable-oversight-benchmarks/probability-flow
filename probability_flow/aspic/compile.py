@@ -1,8 +1,10 @@
 """Lowering an ASPIC argument to a core `BayesianNetwork`. See `docs/aspic.md`.
 
-`compile_argument(target)` collects everything reachable from the target, runs
-validation (raising on sign / axiom errors, warning on soft slips), lowers each
-claim to core CPDs, then defers to the core compiler. The lowerings:
+`compile_argument(target)` collects the whole argument around the target — its
+ancestors, its EFFECTS (claims that take the target as an input) and everything
+those connect to, i.e. the weakly connected component over declared edges —
+runs validation (raising on sign / axiom errors, warning on soft slips), lowers
+each claim to core CPDs, then defers to the core compiler. The lowerings:
 
 - premise / conclusion with only defeasible edges -> `IndependentEvidenceCPD`
   (a premise is just the zero-support case; an undermined premise gains an
@@ -31,7 +33,9 @@ def compile_argument(target: "_Claim") -> "BayesianNetwork":
     for c in claims:
         if isinstance(c, _Claim):
             _lower(c)
-    return BayesianNetwork.from_nodes([target])
+    # Every claim of the component is a compile root: the core closure only walks
+    # inputs, so handing it the target alone would drop the target's effects.
+    return BayesianNetwork.from_nodes([c for c in claims if isinstance(c, _Claim)])
 
 
 # --- traversal -------------------------------------------------------------
@@ -48,21 +52,46 @@ def _upstream(c: "Node") -> list["Node"]:
     return out
 
 
-def _reachable(target: "Node") -> list["Node"]:
-    """Every node reachable from the target through declared argument edges, in a
-    deterministic, dependency-respecting order (sources before the nodes using
-    them is not required here; the core compiler re-orders)."""
+def _downstream(c: "Node") -> list["Node"]:
+    """The claims `c` is a declared input of (its `_consumers`, kept by the edge
+    methods on `_Claim`). Plain nodes keep no index and so have no consumers."""
+    return list(getattr(c, "_consumers", []))
+
+
+def _walk(start: "Node", step) -> list["Node"]:
     seen: dict[int, "Node"] = {}
     order: list["Node"] = []
-    stack = [target]
+    stack = [start]
     while stack:
         c = stack.pop()
         if id(c) in seen:
             continue
         seen[id(c)] = c
         order.append(c)
-        stack.extend(_upstream(c))
+        stack.extend(step(c))
     return order
+
+
+def _ancestors(node: "Node") -> list["Node"]:
+    """`node` plus every node upstream of it through declared argument edges (the
+    walk over inputs only), in a deterministic order. This is the branch that
+    argues INTO `node`; use it for questions about a node's own evidence — the
+    undercut disjointness check, the generator's within-branch sharing and cycle
+    test — never to enumerate the argument, which since effects exist is wider
+    than any one node's ancestry (see `_reachable`)."""
+    return _walk(node, _upstream)
+
+
+def _reachable(target: "Node") -> list["Node"]:
+    """Every node of the argument `target` belongs to: the weakly connected
+    component over declared argument edges, walked both ways — upstream through
+    each claim's inputs and downstream through each claim's consumers. That is
+    the target's ancestors, its effects (claims the target is an input of), the
+    effects' own co-causes and their subtrees, and whatever else is joined to
+    any of them. Deterministic order; dependency order is not promised here (the
+    core compiler re-orders). Starting from any node of the component gives the
+    same set."""
+    return _walk(target, lambda c: _upstream(c) + _downstream(c))
 
 
 def _leaf_premises(c: "Node") -> set["Node"]:

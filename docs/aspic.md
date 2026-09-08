@@ -153,9 +153,24 @@ Key shapes (all mirroring the core builder):
 Every argumentative edge is a method on its downstream node (support / rebut /
 strict add an upstream input to the conclusion; undermine adds the underminer to
 the attacked node; undercut attaches the undercutter at the downstream end of the
-attacked edge). So the whole graph is reachable by walking inputs from the root
-target, the same traversal `compile()` already performs, with no free functions
-and no dangling edge objects.
+attacked edge), and each call records the downstream node in the source's
+`_consumers`. So the whole graph is reachable from any claim by walking inputs
+and consumers, the traversal `compile()` performs, with no free functions and no
+dangling edge objects.
+
+### Effects of the target
+
+The target need not be the sink. A claim may take the target as an input —
+`effect.support(target, lr=6)` says the target, when it holds, raises the odds
+of `effect` — and `effect` may have co-causes of its own. `compile()` collects
+the weakly connected component around the target: its ancestors, its effects,
+the effects' co-causes and their subtrees. Observing an effect then updates the
+target in the diagnostic direction (`arg.posterior(evidence={effect: 1})`), and
+observing a node that is not part of the argument raises instead of being
+silently ignored. Serialization carries effect edges like any other edge (schema
+`0.4`); a payload listing a node not joined to the target is rejected on load.
+The generator and the layouts still treat the target as the sink — see the
+effect-cone change list for what remains.
 
 ### Partial arguments: drawing a graph mid-construction
 

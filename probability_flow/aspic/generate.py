@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .argument import Axiom, Conclusion, Premise, _Claim
-from .compile import _reachable
+from .compile import _ancestors, _reachable
 from .handle import Argument
 
 
@@ -332,7 +332,7 @@ class ArgumentGenerator:
         Sharing and conjunctions apply inside undercutter subgraphs exactly as
         anywhere else. Disjointness needs no flag here: a subtree is built
         *detached* (attached to its parent only afterwards), so share candidates
-        — drawn from `_reachable(conclusion)` — can never leave the subgraph
+        — drawn from `_ancestors(conclusion)` — can never leave the subgraph
         under construction, and once an undercutter subgraph is finished
         `_mark_uc` walls it off from all later sharing outside it."""
         assert conclusion is not self.root, "the root never receives a conjunction"
@@ -371,7 +371,7 @@ class ArgumentGenerator:
         matching role, not the root, not already a source of it, not inside an
         undercutter subgraph, and not an ancestor of it (which would make a directed
         cycle). Candidates are drawn from `conclusion`'s OWN branch — its already-built
-        upstream subtree (`_reachable(conclusion)`) — never from sibling branches, so a
+        upstream subtree (`_ancestors(conclusion)`) — never from sibling branches, so a
         reused node creates a within-branch reconvergence but never merges two
         d-separated branches at the root. (Bug fix 2026-06-26: this used to iterate
         `_reachable(self.root)`; because a branch is attached to the root only *after*
@@ -379,18 +379,18 @@ class ArgumentGenerator:
         built sibling branches, collapsing root-level d-separation.)"""
         existing = {s for s, _lr, _k in conclusion._edges} | set(conclusion._strict)
         out = []
-        for n in _reachable(conclusion):               # within this branch only
+        for n in _ancestors(conclusion):               # within this branch only
             if not isinstance(n, role) or n is self.root or n is conclusion:
                 continue
             if n in self._uc_nodes or n in existing:
                 continue
-            if conclusion in _reachable(n):            # n is an ancestor -> cycle
+            if conclusion in _ancestors(n):            # n is an ancestor -> cycle
                 continue
             out.append(n)
         return out
 
     def _mark_uc(self, node) -> None:
-        for c in _reachable(node):
+        for c in _ancestors(node):
             if isinstance(c, _Claim):
                 self._uc_nodes.add(c)
 

@@ -14,7 +14,7 @@ from probability_flow.aspic import (
     generate,
 )
 from probability_flow.aspic.argument import Axiom, Conclusion, Premise, _Claim
-from probability_flow.aspic.compile import _reachable
+from probability_flow.aspic.compile import _ancestors, _reachable
 from probability_flow.core import IndependentEvidenceCPD, LoopySolver
 from probability_flow.metrics.dseparation import d_separated_groups
 from probability_flow.metrics.loopiness import circuit_rank
@@ -182,7 +182,7 @@ def test_undercutter_subgraphs_can_be_undercut():
                         undercut_prob=1.0, undercutter_depth_range=(3, 4))
             for c in _claims(arg):
                 for _src, by in c._undercuts:
-                    inner = [n for n in _reachable(by) if isinstance(n, _Claim)]
+                    inner = [n for n in _ancestors(by) if isinstance(n, _Claim)]
                     if any(n._undercuts for n in inner):
                         assert circuit_rank(arg.bn) == 0
                         assert _max_aspic_depth(arg) <= 4
@@ -215,7 +215,7 @@ def test_sharing_and_conjunctions_inside_undercutter_subgraphs():
             claims = _claims(arg)
             for c in claims:
                 for _src, by in c._undercuts:
-                    inner = {id(n) for n in _reachable(by)}
+                    inner = {id(n) for n in _ancestors(by)}
                     for n in claims:
                         refs = {id(r) for r in _upstream_refs(n)}
                         if id(n) in inner:
@@ -223,12 +223,12 @@ def test_sharing_and_conjunctions_inside_undercutter_subgraphs():
                         else:
                             assert not refs & inner    # no edge reaches into it
                     consumers = {}
-                    for n in _reachable(by):
+                    for n in _ancestors(by):
                         for r in _upstream_refs(n):
                             consumers[id(r)] = consumers.get(id(r), 0) + 1
                     if any(v >= 2 for v in consumers.values()):
                         shared_inside = True
-                    if any(getattr(n, "_conjunctions", []) for n in _reachable(by)):
+                    if any(getattr(n, "_conjunctions", []) for n in _ancestors(by)):
                         conj_inside = True
     assert shared_inside, "no shared parent inside an undercutter subgraph"
     assert conj_inside, "no conjunction inside an undercutter subgraph"
@@ -246,7 +246,7 @@ def test_conjunction_inside_undercutter_subgraph_roundtrips():
                         undercut_prob=0.7, undercutter_depth_range=(3, 4))
             hit = any(n._conjunctions
                       for c in _claims(arg) for _src, by in c._undercuts
-                      for n in _reachable(by) if isinstance(n, _Claim))
+                      for n in _ancestors(by) if isinstance(n, _Claim))
             if hit:
                 p = LoopySolver(arg.bn).prob(arg.target, 1)
                 back = Argument.from_dict(arg.to_dict())
