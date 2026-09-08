@@ -62,6 +62,34 @@ def test_conditioning_changes_the_posterior(client):
     assert b_up > 0.5 and b_up > b_down
 
 
+def test_add_effect_hangs_below_the_root_and_updates_it_when_observed(client):
+    root = client.get("/api/state").json()["target_id"]
+    client.post("/api/add", json={"target_id": root, "name": "Cause", "kind": "support",
+                                  "lr": 4.0, "prior": 0.4})
+    r = client.post("/api/add_effect", json={"source_id": root, "name": "Trace",
+                                             "kind": "support", "lr": 6.0,
+                                             "prior": 0.2}).json()
+    assert len(r["state"]["nodes"]) == 3 and len(r["frames"]) > 1
+    trace, cause = _by_name(r["state"], "Trace"), _by_name(r["state"], "Cause")
+    assert trace["side"] == "effect" and trace["kind"] == "conclusion"
+    assert cause["side"] == "cause"
+    assert next(n for n in r["state"]["nodes"] if n["id"] == root)["side"] == "cause"
+    # the edge runs root -> effect; the effect sits below the root in the layout
+    assert {"src": root, "dst": trace["id"]} <= {
+        k: v for e in r["state"]["edges"] for k, v in e.items()
+        if e["dst"] == trace["id"]}
+    assert trace["y"] < 0
+    # observing the effect true raises the root's belief (the diagnostic direction)
+    before = next(n for n in r["state"]["nodes"] if n["id"] == root)["belief"]
+    up = client.post("/api/evidence", json={"node_id": trace["id"], "value": 1}).json()
+    after = next(n for n in up["state"]["nodes"] if n["id"] == root)["belief"]
+    assert after > before
+    # an effect takes no undermine edge
+    bad = client.post("/api/add_effect", json={"source_id": root, "name": "X",
+                                               "kind": "undermine", "lr": 0.3})
+    assert bad.status_code == 400
+
+
 def test_move_detail_desc_and_reset(client):
     root = client.get("/api/state").json()["target_id"]
     assert client.post("/api/move", json={"node_id": root, "x": 1.0, "y": 2.0}).json()["ok"]

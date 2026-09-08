@@ -239,3 +239,135 @@ def test_benchmark_meta_reports_the_effect_group_count():
     _label(arg, seed=0, used_optimize=False)
     assert arg._benchmark_meta["d_sep_count"] == 1
     assert arg._benchmark_meta["effect_group_count"] == 1
+
+
+# ── layouts ───────────────────────────────────────────────────────────────
+
+def _bn_edges(bn):
+    return [{"u": i, "v": n} for n in bn.nodes for i in bn.compiled_cpd(n).inputs]
+
+
+def test_depths_ring_by_the_mirror_rule():
+    """T -> E -> F <- K <- K2, plus A -> T and A -> E (a cause that also feeds
+    an effect): causes keep the longest-path-into-target rule, effects the
+    longest path away, co-causes hang beyond the effects they feed."""
+    from probability_flow.visualization.image import _depths, _layers
+    t = Conclusion("T")
+    a = t.support(Premise("A"), lr=2.0)
+    e = Conclusion("E")
+    e.support(t, lr=2.0)
+    e.support(a, lr=2.0)
+    f = Conclusion("F")
+    f.support(e, lr=2.0)
+    k = Conclusion("K")
+    f.support(k, lr=2.0)
+    k.support(Premise("K2"), lr=2.0)
+    bn = t.compile()
+    depth, effect, outward = _depths(list(bn.nodes), _bn_edges(bn), t)
+    assert {n.name for n in effect} == {"E", "F", "K", "K2"}
+    d = {n.name: depth[n] for n in bn.nodes}
+    assert d == {"T": 0, "A": 1, "E": 1, "F": 2, "K": 3, "K2": 4}
+    # outward: inputs on the cause side, farther neighbours on the effect side
+    o = {n.name: sorted(m.name for m in outward[n]) for n in bn.nodes}
+    assert o["T"] == ["A"] and o["A"] == []          # A's effect edge is not "outward"
+    assert o["E"] == ["F"] and o["F"] == ["K"] and o["K"] == ["K2"]
+    # a sink-rooted network: the cause depths ARE the plain layering
+    lone = Conclusion("Lone")
+    lone.support(Premise("P1"), lr=2.0)
+    q = Conclusion("Q")
+    q.support(Premise("P2"), lr=2.0)
+    lone.support(q, lr=3.0)
+    bn2 = lone.compile()
+    depth2, effect2, _ = _depths(list(bn2.nodes), _bn_edges(bn2), lone)
+    assert effect2 == set()
+    assert depth2 == _layers(list(bn2.nodes), _bn_edges(bn2))
+
+
+def test_radial_layout_hangs_the_effect_side_below_the_target():
+    import math
+
+    from probability_flow.visualization.layout import radial_positions
+    t = Conclusion("T")
+    for name in ("E1", "E2", "E3"):
+        t.support(Premise(name), lr=3.0)
+    effect = Conclusion("Effect")
+    effect.support(t, lr=6.0)
+    effect.support(Premise("CoCause"), lr=3.0)
+    other = Conclusion("Other")
+    other.support(t, lr=2.0)
+    bn = t.compile()
+    pos = radial_positions(bn, t, ring=2.9)
+    assert math.hypot(*pos[t]) < 1e-9                       # target at the centre
+    by = {n.name: n for n in bn.nodes}
+    for name, r in (("E1", 1), ("Effect", 1), ("Other", 1), ("CoCause", 2)):
+        assert abs(math.hypot(*pos[by[name]]) - r * 2.9) < 1e-6, name
+    # the effect side sits in the bottom arc; the cause side balances above it
+    for name in ("Effect", "CoCause", "Other"):
+        assert pos[by[name]][1] < 0, name
+    assert sum(pos[by[n]][1] for n in ("E1", "E2", "E3")) > 0
+    # deterministic, and no two nodes coincide
+    assert pos == radial_positions(bn, t, ring=2.9)
+    pts = list(pos.values())
+    for i in range(len(pts)):
+        for j in range(i + 1, len(pts)):
+            assert math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) > 0.5
+
+
+def test_sink_rooted_layout_is_unchanged_by_the_target_parameter():
+    from probability_flow.visualization.layout import _sink, radial_positions
+    t = Conclusion("T")
+    for name in ("E1", "E2"):
+        c = Conclusion(name)
+        t.support(c, lr=3.0)
+        c.support(Premise(name + "a"), lr=2.0)
+        c.support(Premise(name + "b"), lr=2.0)
+    bn = t.compile()
+    assert _sink(bn) is t
+    assert radial_positions(bn) == radial_positions(bn, t)
+
+
+def test_layered_layout_puts_effects_below_the_target():
+    from probability_flow.visualization.image import _positions
+    t, e1, effect, cocause = _toy()
+    bn = t.compile()
+    pos = _positions(list(bn.nodes), _bn_edges(bn), "vertical", t)
+    assert pos[e1][1] > pos[t][1] > pos[effect][1] > pos[cocause][1]
+    # without a target the old behaviour stands: the sink (the effect) at the bottom
+    old = _positions(list(bn.nodes), _bn_edges(bn), "vertical")
+    assert old[effect][1] < old[t][1] < old[e1][1]
+
+
+def test_effect_graph_renders_in_both_layouts(tmp_path):
+    pytest.importorskip("matplotlib")
+    t, e1, effect, cocause = _toy()
+    effect.undercut(t, by=Premise("U", prior=0.2))
+    for layout in ("radial", "layered"):
+        p = tmp_path / f"arg-{layout}.png"
+        t.assemble().render(path=str(p), layout=layout, legend=True)
+        assert p.stat().st_size > 0
+        q = tmp_path / f"bn-{layout}.png"
+        t.compile().render(path=str(q), layout=layout, target=t)
+        assert q.stat().st_size > 0
+
+
+# ── the web UI session (exercised directly; the HTTP tests need fastapi) ───
+
+def test_session_add_effect_hangs_below_the_root():
+    from probability_flow.webui.session import GraphSession
+    s = GraphSession()
+    root = s.state()["target_id"]
+    s.add_premise(root, "Cause", "support", 4.0, 0.4)
+    frames = s.add_effect(root, "Trace", "support", 6.0, 0.2)
+    assert len(frames) > 1
+    st = s.state()
+    by = {n["name"]: n for n in st["nodes"]}
+    assert by["Trace"]["side"] == "effect" and by["Trace"]["kind"] == "conclusion"
+    assert by["Cause"]["side"] == "cause" and by["Claim"]["side"] == "cause"
+    assert any(e["src"] == root and e["dst"] == by["Trace"]["id"] for e in st["edges"])
+    assert by["Trace"]["y"] < 0                       # the effect arc is at the bottom
+    before = by["Claim"]["belief"]
+    s.set_evidence(by["Trace"]["id"], 1)
+    after = {n["name"]: n for n in s.state()["nodes"]}["Claim"]["belief"]
+    assert after > before
+    with pytest.raises(ValueError, match="undermine"):
+        s.add_effect(root, "X", "undermine", 0.3, 0.5)

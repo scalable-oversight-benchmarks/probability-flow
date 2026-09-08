@@ -198,12 +198,18 @@ async function showDetail(id) {
   const belief = d.belief != null ? d.belief.toFixed(3) : "—";
   const obs = d.observed;
   box.innerHTML = `
-    <div class="kind">${node.kind}${node.is_root ? " · root" : ""}</div>
+    <div class="kind">${node.kind}${node.is_root ? " · root" : ""}${node.side === "effect" ? " · effect side" : ""}</div>
     <h2 id="nm"></h2>
     <div class="belief">${belief}<small> P(true${obs != null ? " | obs" : ""})</small></div>
     <hr>
-    <div class="field"><label>add an input to this node</label>
+    <div class="field"><label>add a linked node</label>
       <div class="row">
+        <select id="add-dir" title="which way the new edge points">
+          <option value="input">as an input (a cause of this node)</option>
+          <option value="effect">as an effect (this node feeds it)</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:6px">
         <select id="add-kind">
           <option value="support">support (lr&gt;1)</option>
           <option value="rebut">rebut (lr&lt;1)</option>
@@ -211,13 +217,13 @@ async function showDetail(id) {
         </select>
       </div>
       <div class="row" style="margin-top:6px">
-        <input id="add-name" type="text" placeholder="premise name">
+        <input id="add-name" type="text" placeholder="node name">
       </div>
       <div class="row" style="margin-top:6px">
         <input id="add-lr" type="number" step="0.1" placeholder="lr (optional)">
         <input id="add-prior" type="number" step="0.05" min="0" max="1" value="0.5" title="prior">
       </div>
-      <div class="row" style="margin-top:6px"><button class="primary" id="add-go">Add input</button></div>
+      <div class="row" style="margin-top:6px"><button class="primary" id="add-go">Add node</button></div>
     </div>
     <hr>
     <div class="field"><label>condition (evidence)</label>
@@ -255,11 +261,15 @@ async function showDetail(id) {
     });
   }
   box.querySelector("#add-go").onclick = async () => {
-    const r = await api("/api/add", {
-      target_id: id, kind: box.querySelector("#add-kind").value,
+    const asEffect = box.querySelector("#add-dir").value === "effect";
+    const fields = {
+      kind: box.querySelector("#add-kind").value,
       name: box.querySelector("#add-name").value,
       lr: box.querySelector("#add-lr").value, prior: box.querySelector("#add-prior").value || 0.5,
-    });
+    };
+    const r = asEffect
+      ? await api("/api/add_effect", { source_id: id, ...fields })
+      : await api("/api/add", { target_id: id, ...fields });
     const before = new Set(STATE.nodes.map(n => n.id));
     const newIds = new Set(r.state.nodes.filter(n => !before.has(n.id)).map(n => n.id));
     animate(r.frames, r.state, newIds);

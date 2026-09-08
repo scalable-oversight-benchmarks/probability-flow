@@ -54,6 +54,8 @@ def render_argument(
     `P(=1 | evidence)`; pass `beliefs=False` to skip. `colorbar` / `legend` add the
     LR scale and the colour key (default off). `layout="radial"` puts the target at
     the centre with the d-separated branches fanning outward (default "layered").
+    A target with effects draws them too: below it in the layered layout, in an
+    arc at the bottom of the radial one, with the same edge styles as everywhere.
     Pass `labels` (a `{claim-name: text}` map) to override the node captions — e.g.
     the NL propositions from nl-wrapper decoration."""
     _require_matplotlib()
@@ -143,6 +145,7 @@ def render_argument(
         center=(0.0, 0.0) if layout == "radial" else None,
         colorbar=lr_colorbar_spec(all_lrs) if colorbar else None,
         legend=_argument_legend(claims) if legend else None,
+        target=target,
     )
 
 
