@@ -18,6 +18,14 @@ introduce correlation that would require a junction-tree pass). The caller can t
 semantics**; the only difference is that the exact DP enforces connected-from-root
 reveal-sets (the outer bound does not, which is why it is loose).
 
+The reveal model covers the target's ANCESTORS only. A target may also have
+effects (claims it is an input of, and their co-causes — see `aspic.compile`);
+those are not revealable here: a revealed effect would have to be OBSERVED to
+move the target (marginalising a child leaves its parent untouched), and what
+observing an effect means for the judge is a protocol decision not yet taken.
+Until it is, an argument with effects gets exactly the range of the same
+argument without them. (`effect_groups` counts the effect side structurally.)
+
 Reveal model (what the judge may do, by compiled node kind):
 
 - **Premise prior** — hidden (judge uses `0.5`) or revealed (true prior). The

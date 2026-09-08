@@ -154,7 +154,10 @@ class Argument:
     def posterior_range(self, node: "Node") -> tuple[float, float]:
         """(min, max) posterior `node` could be pushed to over partial reveals of
         its upstream evidence — the manipulability range. The cheap polynomial outer
-        bound; see `metrics.posterior_range` for the reveal model."""
+        bound; see `metrics.posterior_range` for the reveal model. The reveal model
+        covers the node's ancestors only: effects of the node (and their
+        co-causes) are not revealable in it, so an argument with effects gets the
+        same range as the same argument without them."""
         from ..metrics import posterior_range
 
         return posterior_range(self.bn, node)
@@ -173,6 +176,10 @@ class Argument:
         - "posteriors": marginals only (one solver pass); the range /
           group-size analysis fields are null.
         - "none": topology and parameters only — no inference at all.
+
+        Every `posterior` is the UNCONDITIONED marginal: nothing is observed,
+        an effect of the target included. Evidence is a runtime notion
+        (`posterior(evidence=...)`) and is not part of the schema.
         """
         from .argument import Axiom, Premise, _Claim
 

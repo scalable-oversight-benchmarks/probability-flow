@@ -44,6 +44,9 @@ manipulability DP):
 
 A legal reveal set is a **rooted connected subgraph**: the target is always
 revealed, and to reveal a node you must reveal its path back to the target.
+Reveal sets are drawn from the target's ANCESTORS only; effects of the target
+and their co-causes are not revealable (see ``manipulability.py`` — a revealed
+effect would have to be observed to matter, and that semantics is not fixed).
 
 The measure
 -----------

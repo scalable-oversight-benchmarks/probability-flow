@@ -35,6 +35,11 @@ Scope (V1):
   infeasible before running SLSQP.
 - Manipulability constraint: deferred to V2 (a post-hoc check is available via
   ``Argument.posterior_range``).
+- ``p_root`` is the UNCONDITIONED root marginal from a topological forward
+  sweep. Effects of the root (claims it feeds, see ``aspic.compile``) and their
+  co-causes are part of the argument and get tuned like any other claim, but
+  they cannot move the root's marginal; conditioning on an observed effect
+  would need full belief propagation and is not implemented.
 """
 from __future__ import annotations
 

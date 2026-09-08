@@ -50,7 +50,19 @@ not the authoring graph.
   (the target inputs in the group) and `nodes` (the de-duplicated union of their
   cones, so a shared ancestor is counted once). The group **count** is the number
   of independent evidence branches; `len(group.nodes)` is each branch's size.
-  This is a faithful port of v32's `d_separated_branch_groups`.
+  This is a faithful port of v32's `d_separated_branch_groups`. Effects of the
+  target (claims it feeds) never merge input groups: a path down through the
+  target and an effect passes two unobserved colliders. Observing an effect
+  would change that and is not modelled — the function answers the
+  nothing-observed question only.
+- `effect_groups(bn_or_target, target=None) -> list[EffectGroup]`. The mirror
+  for the effect side: partitions `target`'s children (its direct consumers)
+  into groups d-separated **given the target** — two children share a group
+  iff their effect cones intersect (a child, its descendants, and those
+  descendants' co-causes; the target and its own ancestors excluded). Each
+  `EffectGroup` carries `children` and `nodes`. Empty for a sink. The group
+  count is the number of independent lines of consequence; the benchmark
+  summary reports it as `effect_group_count` beside `d_sep_count`.
 
 ### Loopiness (`loopiness.py`)
 - `circuit_rank(bn_or_target, node=None)` — the **circuit rank** (cyclomatic
@@ -95,6 +107,12 @@ How far selective disclosure could move the judge.
   `NotImplementedError`.
 - `manipulability(bn_or_target, node=None) -> float` = `max - min` (wider = more
   manipulable).
+- Both cover the node's **ancestors only**. Effects of the node (claims it feeds,
+  and their co-causes) are not revealable in this model: a revealed effect would
+  have to be *observed* to move the node, and what observing an effect means for
+  the judge is a protocol decision not yet taken. An argument with effects gets
+  the same range as the same argument without them; `effect_groups` counts the
+  effect side structurally in the meantime.
 
   The bound recurses over the compiled BN by node kind (the reveal model — see the
   `manipulability.py` module docstring for the authoritative version):

@@ -161,3 +161,81 @@ def test_payload_with_a_stray_node_is_rejected():
 def test_repr_counts_the_whole_argument():
     t, *_ = _toy()
     assert "claims=4" in repr(t.assemble())
+
+
+# ── the effect side in the metrics ────────────────────────────────────────
+
+def test_effect_groups_partition_the_targets_children():
+    from probability_flow.metrics import d_separated_groups, effect_groups
+    t, e1, effect, cocause = _toy()
+    bn = t.compile()
+    groups = effect_groups(bn, t)
+    assert len(groups) == 1
+    (g,) = groups
+    assert {n.name for n in g.children} == {"Effect"}
+    # the cone: the effect and its co-cause, never the cause side
+    assert {n.name for n in g.nodes} == {"Effect", "CoCause"}
+    # a sink has no effect groups; input groups are untouched by effects
+    assert effect_groups(bn, effect) == []
+    assert [{n.name for n in g.parents} for g in d_separated_groups(bn, t)] == [{"E1"}]
+
+
+def test_effect_groups_merge_on_a_shared_descendant_or_cocause():
+    from probability_flow.metrics import effect_groups
+    t = Conclusion("T")
+    t.support(Premise("E1"), lr=3.0)
+    a, b, c = Conclusion("A"), Conclusion("B"), Conclusion("C")
+    for eff in (a, b, c):
+        eff.support(t, lr=2.0)
+    assert len(effect_groups(t.compile(), t)) == 3          # three separate lines
+    joint = Conclusion("Joint")                              # A and B share a descendant
+    joint.support(a, lr=2.0)
+    joint.support(b, lr=2.0)
+    groups = effect_groups(t.compile(), t)
+    assert sorted(sorted(n.name for n in g.children) for g in groups) == [["A", "B"], ["C"]]
+    k = Premise("K")                                         # C and a fresh effect share a co-cause
+    d = Conclusion("D")
+    d.support(t, lr=2.0)
+    c.support(k, lr=2.0)
+    d.support(k, lr=2.0)
+    groups = effect_groups(t.compile(), t)
+    assert sorted(sorted(n.name for n in g.children) for g in groups) == [["A", "B"], ["C", "D"]]
+    shared = next(g for g in groups if any(n.name == "C" for n in g.children))
+    assert "K" in {n.name for n in shared.nodes}
+
+
+def test_effect_groups_see_through_lowered_helpers():
+    """An undercut on an effect edge lowers to a splice between the target and
+    the effect; the effect still heads its own group and the undercutter's
+    cone is part of it."""
+    from probability_flow.metrics import effect_groups
+    t, e1, effect, cocause = _toy()
+    effect.undercut(t, by=Premise("U", prior=0.2))
+    groups = effect_groups(t.compile(), t)
+    assert len(groups) == 1
+    names = {n.name for n in groups[0].nodes}
+    assert {"Effect", "CoCause", "U"} <= names and "T" not in names and "E1" not in names
+
+
+def test_reveal_metrics_ignore_the_effect_side():
+    """The reveal model covers the ancestors only: adding effects leaves the
+    posterior range and the reveal distribution's support unchanged."""
+    from probability_flow.metrics import posterior_range
+    t = Conclusion("T", prior=0.5)
+    t.support(Premise("E1", prior=0.4), lr=4.0)
+    before = posterior_range(t.compile(), t, exact=True)
+    effect = Conclusion("Effect", prior=0.2)
+    effect.support(t, lr=6.0)
+    effect.support(Premise("CoCause", prior=0.3), lr=3.0)
+    after = posterior_range(t.compile(), t, exact=True)
+    assert (before.lo, before.hi) == pytest.approx((after.lo, after.hi))
+    assert after.is_exact
+
+
+def test_benchmark_meta_reports_the_effect_group_count():
+    from probability_flow.aspic.benchmark import _label
+    t, e1, effect, cocause = _toy()
+    arg = t.assemble()
+    _label(arg, seed=0, used_optimize=False)
+    assert arg._benchmark_meta["d_sep_count"] == 1
+    assert arg._benchmark_meta["effect_group_count"] == 1

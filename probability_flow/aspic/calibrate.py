@@ -17,6 +17,13 @@ Defined for the CPD shapes the ASPIC compiler emits on a polytree
 (`IndependentEvidence`, the strict noisy-OR, the undercut AND-NOT splice). A
 non-polytree (shared / non-disjoint structure) is out of scope — the forward
 marginal pass is only exact on a tree.
+
+The forward pass yields the UNCONDITIONED root marginal: nothing is observed.
+An argument whose root has effects (see `aspic.compile`) is carried along
+unchanged — the effects and their co-causes sit downstream of the root and
+cannot move its marginal — and only the root's own prior and incoming lrs are
+tuned. Conditioning on an observed effect would need full belief propagation
+in place of the topological sweep; not implemented (no protocol asks for it).
 """
 from __future__ import annotations
 

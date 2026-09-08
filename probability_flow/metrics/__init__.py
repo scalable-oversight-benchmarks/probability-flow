@@ -8,6 +8,7 @@ results contain the caller's own `Node` objects, never ids.
     from probability_flow import metrics
     metrics.circuit_rank(bn)               # distance from a tree (0 == polytree)
     metrics.d_separated_groups(bn, target) # independent evidence branches
+    metrics.effect_groups(bn, target)      # independent lines of consequence
     metrics.upstream_size(bn, target)      # size of the evidence base
 
 The trivial structural metrics are also one-line methods on `BayesianNetwork`
@@ -26,7 +27,7 @@ from typing import TYPE_CHECKING, Optional
 from ..core import ExactSolver
 from ._util import as_bn
 from .difficulty import concentration_gini, group_log_odds_deltas, posterior_gap
-from .dseparation import DSepGroup, d_separated_groups
+from .dseparation import DSepGroup, EffectGroup, d_separated_groups, effect_groups
 from .loopiness import circuit_rank, distance_from_tree, is_polytree
 from .manipulability import (
     ManipulabilityWarning,
@@ -77,6 +78,8 @@ def posterior(bn_or_target, node: Optional["Node"] = None, evidence=None, *,
 __all__ = [
     "d_separated_groups",
     "DSepGroup",
+    "effect_groups",
+    "EffectGroup",
     "circuit_rank",
     "distance_from_tree",
     "is_polytree",
