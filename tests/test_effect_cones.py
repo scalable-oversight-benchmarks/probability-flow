@@ -501,7 +501,30 @@ def test_effect_sharing_and_conjunctions_stay_inside_the_branch():
             consumers = [k for k in c._consumers if k in effect]
             if len(consumers) > 1:
                 shared_seen = True
+        # a reused effect sits no deeper than the effect's parent, so sharing
+        # never outgrows the drawn depth
+        assert _effect_chain_depth(g.root) <= p.max_depth
     assert shared_seen and conj_seen
+
+
+def test_exact_depths_cover_effect_branches_and_the_effect_group_screen():
+    import warnings
+
+    from probability_flow.aspic.generate import DifficultyTargets, StructuralParams, generate
+    from probability_flow.metrics import effect_groups
+    p = StructuralParams(n_support=1, n_attack=1, n_effects_support=1,
+                         n_effects_attack=1, depths=[2, 1, 3, 1], cocause_prob=0.0,
+                         fanin_prob=0.0, undercut_prob=0.0, strict_prob=0.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        arg = generate(seed=2, structural=p,
+                       targets=DifficultyTargets(effect_groups=2))
+    assert len(effect_groups(arg.bn, arg.target)) == 2
+    assert _effect_chain_depth(arg.target) == 3
+    # cause-only depths still accepted (effect depths drawn); a wrong length is not
+    StructuralParams(n_effects_support=1, depths=[1, 1, 1])
+    with pytest.raises(ValueError, match="depths"):
+        StructuralParams(n_effects_support=1, depths=[1, 1])
 
 
 def test_effect_edges_take_undercuts_and_strict_edges():

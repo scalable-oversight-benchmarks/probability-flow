@@ -65,7 +65,12 @@ co-causes may be conjunctive (`conjunction_prob`: `support_all` over its effect
 parent and its co-causes — the head's edge from the root never is). With
 `share_prob` a co-cause slot may instead reuse a node of the *same* branch (an
 effect, a co-cause, or an effect on the path back to the root; never the root, a
-cause branch, or an undercutter subgraph), so sharing stays inside the branch.
+cause branch, or an undercutter subgraph — and a reused effect sits no deeper
+than the effect's own parent, so no chain outgrows the drawn depth), so sharing
+stays inside the branch. `depths` may list the effect branches too (cause
+branches first, then effect support, then effect attack); with only the cause
+entries the effect depths are drawn. `DifficultyTargets.effect_groups` screens
+the realized effect-group count.
 Every effect branch is built from fresh nodes, so it is exactly one
 `metrics.effect_groups` group, d-separated from the others given the root; the
 cause-side `K` is untouched by effects. Effect priors come from
