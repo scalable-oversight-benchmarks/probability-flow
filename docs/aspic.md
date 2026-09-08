@@ -90,6 +90,13 @@ stays one node. Undercutting a strict edge is allowed (decision 7): the splice
 goes into the strict input of the conclusion's NoisyOr gate, and a certain
 undercutter drops the conclusion back to its defeasible backbone.
 
+The splice is exact only when the undercutter's branch is disjoint from the
+rest of the inference it attacks. `compile()` warns (an `ArgumentWarning`, never
+an error) when an undercutter shares leaf premises with *any* parent of the
+attacked conclusion — the attacked source, or a fellow parent such as an
+effect's co-cause — or with another undercutter on the same node; any of those
+closes a loop through the conclusion.
+
 ## Authoring API (proposed)
 
 Free constructors in `aspic/`, used exactly like the core `Node` builder: nodes

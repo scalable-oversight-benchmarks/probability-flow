@@ -144,22 +144,51 @@ def _validate(claims: list["Node"]) -> None:
 
         edge_sources = {id(src) for src, _lr, _kind in c._edges}
         strict_sources = {id(s) for s in c._strict}
+        # Every parent of `c`, not just the attacked source: an undercutter that
+        # shares premises with a fellow parent (a co-cause of an effect, say) or
+        # with another undercutter on the same node also closes a loop through
+        # `c`, and the splice is exact only when the undercutter's branch is
+        # disjoint from all of them.
+        parents = [src for src, _lr, _kind in c._edges] + list(c._strict)
+        for srcs, _leak, _rule in conjs:
+            parents.extend(srcs)
+        seen_pairs: set[tuple[int, int]] = set()
         for source, by in c._undercuts:
             if id(source) not in edge_sources and id(source) not in strict_sources:
                 raise ValueError(
                     f"undercut on {c.name!r}: {source.name!r} is not a source of any "
                     "edge into it; undercut attacks an existing inference"
                 )
-            shared = _leaf_premises(source) & _leaf_premises(by)
-            if shared:
+            by_leaves = _leaf_premises(by)
+            for other in parents:
+                shared = _leaf_premises(other) & by_leaves
+                if not shared:
+                    continue
                 names = ", ".join(sorted(p.name for p in shared))
+                where = ("its attacked source" if other is source
+                         else f"the fellow parent {other.name!r}")
                 warnings.warn(
-                    f"undercut on the {source.name!r} -> {c.name!r} edge shares "
-                    f"premise(s) {{{names}}} with its undercutter {by.name!r}; the "
-                    "splice is exact only for disjoint branches.",
+                    f"undercut on the {source.name!r} -> {c.name!r} edge: the "
+                    f"undercutter {by.name!r} shares premise(s) {{{names}}} with "
+                    f"{where}; the splice is exact only for disjoint branches.",
                     ArgumentWarning,
                     stacklevel=2,
                 )
+            for _source2, by2 in c._undercuts:
+                pair = (min(id(by), id(by2)), max(id(by), id(by2)))
+                if by2 is by or pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                shared = _leaf_premises(by2) & by_leaves
+                if shared:
+                    names = ", ".join(sorted(p.name for p in shared))
+                    warnings.warn(
+                        f"undercutters {by.name!r} and {by2.name!r} on {c.name!r} "
+                        f"share premise(s) {{{names}}}; the splices are exact only "
+                        "for disjoint branches.",
+                        ArgumentWarning,
+                        stacklevel=2,
+                    )
 
 
 # --- lowering --------------------------------------------------------------

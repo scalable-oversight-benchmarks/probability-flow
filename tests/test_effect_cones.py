@@ -371,3 +371,242 @@ def test_session_add_effect_hangs_below_the_root():
     assert after > before
     with pytest.raises(ValueError, match="undermine"):
         s.add_effect(root, "X", "undermine", 0.3, 0.5)
+
+
+# ── the generator ─────────────────────────────────────────────────────────
+
+def _effect_params(**over):
+    from probability_flow.aspic.generate import StructuralParams
+    base = dict(n_effects_support=2, n_effects_attack=1, cocause_prob=0.6,
+                undercut_prob=0.3, strict_prob=0.2, max_depth=3)
+    base.update(over)
+    return StructuralParams(**base)
+
+
+def _gen(seed, p):
+    import random
+    import warnings
+
+    from probability_flow.aspic.generate import ArgumentGenerator
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        g = ArgumentGenerator(random.Random(seed), p)
+        for _ in range(p.n_support):
+            g.add_support_branch()
+        for _ in range(p.n_attack):
+            g.add_attack_branch()
+        for _ in range(p.n_effects_support):
+            g.add_effect_branch("support")
+        for _ in range(p.n_effects_attack):
+            g.add_effect_branch("attack")
+        g.assign_strict()
+        return g, g.build()
+
+
+def _sides(arg):
+    """(cause-side claims incl. the root, effect-side claims)."""
+    from probability_flow.aspic.argument import _Claim
+    cause = {c for c in _ancestors(arg.target) if isinstance(c, _Claim)}
+    effect = {c for c in _reachable(arg.target) if isinstance(c, _Claim)} - cause
+    return cause, effect
+
+
+def _effect_chain_depth(root):
+    """Longest chain of consumers from the root — the effect-tree depth."""
+    depth, stack, best = {root: 0}, [root], 0
+    while stack:
+        n = stack.pop()
+        for c in n._consumers:
+            if depth.get(c, -1) < depth[n] + 1:
+                depth[c] = depth[n] + 1
+                best = max(best, depth[c])
+                stack.append(c)
+    return best
+
+
+def _parents(c):
+    out = [s for s, _lr, _k in c._edges] + list(c._strict)
+    for srcs, _leak, _rule in c._conjunctions:
+        out.extend(srcs)
+    out.extend(by for _s, by in c._undercuts)
+    return out
+
+
+def test_default_params_generate_no_effect_side():
+    import warnings
+
+    from probability_flow.aspic.generate import StructuralParams, generate
+    from probability_flow.metrics import effect_groups
+    assert StructuralParams().n_effect_groups == 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        arg = generate(seed=5)
+    assert effect_groups(arg.bn, arg.target) == []
+    assert _sides(arg)[1] == set()
+    # the effect code consumes no randomness when it is off
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert generate(seed=5).to_dict() == arg.to_dict()
+
+
+def test_effect_branches_are_fresh_groups_with_the_branch_polarity():
+    from probability_flow.metrics import d_separated_groups, effect_groups
+    p = _effect_params()
+    for seed in range(6):
+        g, arg = _gen(seed, p)
+        bn = arg.bn
+        assert len(effect_groups(bn, g.root)) == p.n_effect_groups
+        assert len(d_separated_groups(bn, g.root)) == p.n_groups   # causes untouched
+        heads = [(kind, lr) for c in g.root._consumers
+                 for s, lr, kind in c._edges if s is g.root]
+        assert sorted(k for k, _ in heads) == ["rebut"] + ["support"] * 2
+        assert all(lr > 1 for k, lr in heads if k == "support")
+        assert all(lr < 1 for k, lr in heads if k == "rebut")
+        cause, effect = _sides(arg)
+        assert effect
+        # an effect side node's parents stay in its own group (plus the root)
+        groups = [set(grp.nodes) for grp in effect_groups(bn, g.root)]
+        for c in effect:
+            own = next(grp for grp in groups if c in grp)
+            for par in _parents(c):
+                assert par is g.root or par in own, (c.name, par.name)
+        # the groups partition the effect side; co-causes are bare premises
+        assert sum(len(grp & effect) for grp in groups) == len(effect)
+        for c in effect:
+            if not _parents(c):
+                assert isinstance(c, Premise)
+        # the effect chains respect max_depth (argument level: root -> E1 -> ...;
+        # co-causes and undercutter subgraphs hang off the chain, not along it)
+        assert _effect_chain_depth(g.root) <= p.max_depth
+
+
+def test_effect_sharing_and_conjunctions_stay_inside_the_branch():
+    from probability_flow.metrics import effect_groups
+    p = _effect_params(share_prob=1.0, cocause_prob=1.0, conjunction_prob=1.0,
+                       max_fanin=2, fanin_prob=0.8, min_depth=3, max_depth=3,
+                       undercut_prob=0.0, strict_prob=0.0)
+    shared_seen = conj_seen = False
+    for seed in range(6):
+        g, arg = _gen(seed, p)
+        cause, effect = _sides(arg)
+        groups = [set(grp.nodes) for grp in effect_groups(arg.bn, g.root)]
+        assert len(groups) == p.n_effect_groups
+        for c in effect:
+            own = next(grp for grp in groups if c in grp)
+            for par in _parents(c):
+                assert par is g.root or par in own
+            if c._conjunctions:
+                conj_seen = True
+                assert g.root not in c._conjunctions[0][0]     # never the head
+            consumers = [k for k in c._consumers if k in effect]
+            if len(consumers) > 1:
+                shared_seen = True
+    assert shared_seen and conj_seen
+
+
+def test_effect_edges_take_undercuts_and_strict_edges():
+    p = _effect_params(undercut_prob=1.0, strict_prob=0.6, cocause_prob=0.0,
+                       min_depth=2, max_depth=3)
+    uc_seen = strict_seen = False
+    for seed in range(6):
+        g, arg = _gen(seed, p)
+        cause, effect = _sides(arg)
+        for c in effect:
+            if c._undercuts:
+                uc_seen = True
+                for _src, by in c._undercuts:
+                    assert by in g._uc_nodes                  # walled off from sharing
+            if c._strict:
+                strict_seen = True
+        assert not g.root._strict                             # rule 2 still holds
+    assert uc_seen and strict_seen
+
+
+def test_generate_with_effects_calibrates_screens_and_round_trips():
+    import warnings
+
+    from probability_flow.aspic.generate import DifficultyTargets, generate
+    from probability_flow.metrics import effect_groups
+    p = _effect_params()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        arg = generate(seed=11, structural=p,
+                       targets=DifficultyTargets(target_posterior=0.6))
+    assert abs(arg.posterior() - 0.6) <= 0.02
+    assert len(effect_groups(arg.bn, arg.target)) == 3
+    data = arg.to_dict()
+    assert any(e["source"] == data["target"] for e in data["edges"])
+    back = Argument.from_dict(data)
+    assert back.posterior() == pytest.approx(arg.posterior())
+    assert len(effect_groups(back.bn, back.target)) == 3
+
+
+def test_effect_params_are_validated():
+    import random
+
+    from probability_flow.aspic.generate import ArgumentGenerator, StructuralParams
+    with pytest.raises(ValueError, match="n_effects"):
+        StructuralParams(n_effects_attack=-1)
+    with pytest.raises(ValueError, match="cocause_prob"):
+        StructuralParams(cocause_prob=1.5)
+    g = ArgumentGenerator(random.Random(0), StructuralParams())
+    with pytest.raises(ValueError, match="'support' or 'attack'"):
+        g.add_effect_branch("undermine")
+
+
+# ── undercut disjointness over every parent (item 31) ─────────────────────
+
+def _warns(fn):
+    import warnings
+
+    from probability_flow.aspic.argument import ArgumentWarning
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        fn()
+    return [str(x.message) for x in w if issubclass(x.category, ArgumentWarning)]
+
+
+def test_undercut_disjointness_covers_cocauses_and_fellow_undercutters():
+    # hypothesis -> effect <- cocause; the undercutter on the hypothesis edge
+    # shares a premise with the CO-CAUSE, not with the hypothesis
+    t = Conclusion("T")
+    t.support(Premise("E1"), lr=3.0)
+    effect = Conclusion("Effect")
+    effect.support(t, lr=4.0)
+    shared = Premise("Shared")
+    cocause = Conclusion("CoCause")
+    cocause.support(shared, lr=2.0)
+    effect.support(cocause, lr=2.0)
+    u = Conclusion("U")
+    u.support(shared, lr=2.0)
+    effect.undercut(t, by=u)
+    msgs = _warns(t.compile)
+    assert any("fellow parent 'CoCause'" in m and "Shared" in m for m in msgs), msgs
+    assert not any("attacked source" in m for m in msgs)
+    # two undercutters on one node sharing a premise
+    t2 = Conclusion("T2")
+    a = t2.support(Conclusion("A"), lr=3.0)
+    b = t2.support(Conclusion("B"), lr=3.0)
+    p = Premise("P")
+    a.support(Premise("Pa"), lr=2.0)
+    b.support(Premise("Pb"), lr=2.0)
+    u1, u2 = Conclusion("U1"), Conclusion("U2")
+    u1.support(p, lr=2.0)
+    u2.support(p, lr=2.0)
+    t2.undercut(a, by=u1)
+    t2.undercut(b, by=u2)
+    msgs = _warns(t2.compile)
+    assert sum("undercutters 'U1' and 'U2'" in m for m in msgs) == 1, msgs
+    # disjoint branches: silent (the old attacked-source check still fires)
+    t3 = Conclusion("T3")
+    s3 = t3.support(Conclusion("S3"), lr=3.0)
+    s3.support(Premise("Ps"), lr=2.0)
+    t3.undercut(s3, by=Premise("U3"))
+    assert _warns(t3.compile) == []
+    t4 = Conclusion("T4")
+    s4 = t4.support(Conclusion("S4"), lr=3.0)
+    ps = s4.support(Premise("Ps4"), lr=2.0)
+    u4 = Conclusion("U4")
+    u4.support(ps, lr=2.0)
+    t4.undercut(s4, by=u4)
+    assert any("attacked source" in m and "Ps4" in m for m in _warns(t4.compile))
