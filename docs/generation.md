@@ -47,6 +47,41 @@ The default `attack_lr_range` is the **reciprocal** of `support_lr_range`
 (`[1/15, 1/3]`), so support and attack have symmetric `|log lr|` and posteriors do
 not skew. (Set them independently to deliberately bias one side.)
 
+The root may also **feed effect branches** (`n_effects_support` /
+`n_effects_attack`, default 0 each — the sink-rooted graphs above, byte for
+byte). An effect branch is a tree of effects growing *away* from the root: the
+head effect takes the root as an input (`effect.support(root, lr)` with
+`support_lr_range` for a support branch, `effect.rebut(root, lr)` with
+`attack_lr_range` for an attack branch — the root raising or inhibiting the
+effect's odds), and each effect may feed further effects (`max_fanin` /
+`fanin_prob` fan-out, `internal_attack_prob` for those edges' polarity) down to a
+depth drawn from the same `[min_depth, max_depth]` band — the fan-out below the
+root mirrors the fan-in above it. Fan-in on the effect side is `cocause_prob`
+(small by default), not `fanin_prob`: per `max_fanin` slot each effect may take
+an independent **co-cause**, a fresh premise (prior from `leaf_prior_range`),
+never a subtree; `share_prob` is drawn only inside a firing co-cause slot. Effect edges are undercut
+(`undercut_prob`) and classified strict like any other; a non-head effect with
+co-causes may be conjunctive (`conjunction_prob`: `support_all` over its effect
+parent and its co-causes — the head's edge from the root never is). With
+`share_prob` a co-cause slot may instead reuse a node of the *same* branch (an
+effect, a co-cause, or an effect on the path back to the root; never the root, a
+cause branch, or an undercutter subgraph — and a reused effect sits no deeper
+than the effect's own parent, so no chain outgrows the drawn depth), so sharing
+stays inside the branch. `depths` may list the effect branches too (cause
+branches first, then effect support, then effect attack); with only the cause
+entries the effect depths are drawn. `DifficultyTargets.effect_groups` screens
+the realized effect-group count.
+An undercutter head may grow effects too (`undercutter_effect_prob`, default
+0): one effect tree below it, built with the same machinery on a pool of its
+own, at a depth from the depth band clamped to the budget left below the
+attacked edge, and walled with the rest of the undercutter subgraph.
+
+Every effect branch is built from fresh nodes, so it is exactly one
+`metrics.effect_groups` group, d-separated from the others given the root; the
+cause-side `K` is untouched by effects. Effect priors come from
+`mid_prior_range`. Effects do not enter the difficulty screens (the reveal model
+and `max_depth` are upstream-only — see metrics.md).
+
 A branch is a **tree** of depth `d` (drawn in `[min_depth, max_depth]`, or set
 exactly per branch with `depths`):
 - `d == 1`: a leaf `Premise` (prior from `leaf_prior_range`), or an `Axiom`
@@ -111,7 +146,8 @@ The refinements:
   when ≥ 2 children exist, so like `share_prob` it is a **cap, not a
   guarantee** (the realized count is the number of NoisyAnd conclusions in the
   compiled BN).
-  **Never at the root** (the root stays independent-evidence, by decision);
+  **Never at the root** (the root stays independent-evidence, by decision; on
+  the effect side, never the head effect fed by the root);
   conjunction edges are not undercut (out of scope); undercutter subgraphs
   conjoin like anywhere else. Off by default and pinned off in
   `independent_only()`.
@@ -180,6 +216,11 @@ runs projected gradient descent over the root's prior *and* edge LRs (other subt
 held fixed), writing the result back. The same forward pass gives **sensitivities**
 — `d p_root / d parameter` for every prior and LR via `jax.grad` — a per-parameter
 importance signal. (Do not port the core to JAX; only this fixed-structure step.)
+The value optimizer (`aspic/optimize.py`) keeps rule 1 of the strict
+classification while it tunes: every strict edge carries the inequality
+`prior(target) >= prior(source)` in the solve (`strict_order=True`), so a tuned
+graph still passes the check it was generated under — the earlier tuning pass
+inverted about one strict edge in six.
 
 ## The generation loop — hybrid (rejection now, optimization later)
 

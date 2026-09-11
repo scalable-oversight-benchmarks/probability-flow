@@ -40,3 +40,28 @@ def ancestors(bn: "BayesianNetwork", node: "Node") -> frozenset["Node"]:
         seen.add(n)
         stack.extend(bn.compiled_cpd(n).inputs)
     return frozenset(seen)
+
+
+def children(bn: "BayesianNetwork", node: "Node") -> tuple["Node", ...]:
+    """The nodes that take `node` as a direct input, in network order. A compiled
+    network records inputs only, so this scans it once."""
+    return tuple(n for n in bn.nodes if node in bn.compiled_cpd(n).inputs)
+
+
+def descendants(bn: "BayesianNetwork", node: "Node") -> frozenset["Node"]:
+    """The strict transitive consumers of `node` (everything downstream,
+    excluding `node` itself) — the mirror of `ancestors`, for the effect side of
+    a target. Builds the reverse index from the compiled inputs once."""
+    below: dict["Node", list["Node"]] = {n: [] for n in bn.nodes}
+    for n in bn.nodes:
+        for i in bn.compiled_cpd(n).inputs:
+            below[i].append(n)
+    seen: set["Node"] = set()
+    stack = list(below[node])
+    while stack:
+        n = stack.pop()
+        if n in seen:
+            continue
+        seen.add(n)
+        stack.extend(below[n])
+    return frozenset(seen)

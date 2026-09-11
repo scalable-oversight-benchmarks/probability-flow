@@ -5,7 +5,10 @@ module (or `probability_flow`) never pulls it in.
 Two layouts: the default `radial` (root at the centre, evidence radiating outward,
 see `layout.py`) and the `layered` one here (`_positions`: root at the bottom, the
 graph growing upward; a node's x is the mean of its inputs' x, so its inputs sit
-centred over it). Nodes are drawn as data-coordinate patches (circle, or box for a
+centred over it). The root is the network's target, which need not be its sink:
+a target with effects (claims it feeds) keeps its place, and the effect side is
+laid out beyond it — below it in the layered layout, in an arc at the bottom of
+the radial one (`_depths`). Nodes are drawn as data-coordinate patches (circle, or box for a
 leaf premise), so their size relative to the spacing is fixed and arrowheads land
 exactly on the border.
 
@@ -79,7 +82,10 @@ def marginals(bn, evidence=None) -> dict:
 
 
 def _layers(nodes: Sequence, edges: Sequence[dict]) -> dict:
-    """Longest path from the sink (root) upward: root 0 (bottom), its inputs 1, ..."""
+    """Longest path from the sink upward: a sink 0 (bottom), its inputs 1, ...
+    The layering of a sink-rooted network, and of the cause side of any network
+    (`_depths` runs it on the target's ancestry alone, so a target with effects
+    is still layer 0 of its cause side)."""
     succ: dict = {n: [] for n in nodes}
     for e in edges:
         succ[e["u"]].append(e["v"])
@@ -96,17 +102,167 @@ def _layers(nodes: Sequence, edges: Sequence[dict]) -> dict:
     return layer
 
 
+def _depths(nodes: Sequence, edges: Sequence[dict], target) -> tuple:
+    """Layering around `target` for a network whose target need not be the sink.
+
+    Returns `(depth, effect, outward)`:
+
+    - `depth[n]` — the ring / layer distance from `target` (0), or `None` for a
+      node in a separate component. On the CAUSE side (the target and its
+      ancestors) it is the longest path INTO the target, as `_layers` gives for
+      a sink-rooted network — identical to it when the target is the sink. On
+      the EFFECT side (everything else joined to the target: its effects, their
+      descendants, and the co-causes of those) it is the longest path AWAY from
+      the target: every effect-side edge is oriented toward its endpoint farther
+      from the target (by undirected distance; equal distance keeps the edge's
+      own direction) and the depth is the longest such path. So an effect sits
+      one ring beyond its nearest cause, a co-cause one ring beyond the outermost
+      effect it feeds, and a co-cause's own subtree continues outward — the
+      mirror of the cause rule.
+    - `effect` — the set of effect-side nodes.
+    - `outward[n]` — n's neighbours one ring farther out: its inputs on the cause
+      side, its farther neighbours on the effect side. The tidy placements use
+      it to centre a node over the nodes beyond it."""
+    succ: dict = {n: [] for n in nodes}
+    pred: dict = {n: [] for n in nodes}
+    for e in edges:
+        succ[e["u"]].append(e["v"])
+        pred[e["v"]].append(e["u"])
+
+    cause = {target}
+    stack = [target]
+    while stack:
+        for p in pred[stack.pop()]:
+            if p not in cause:
+                cause.add(p)
+                stack.append(p)
+    cause_nodes = [n for n in nodes if n in cause]
+    depth: dict = dict(_layers(cause_nodes, [e for e in edges
+                                             if e["u"] in cause and e["v"] in cause]))
+    outward: dict = {n: [p for p in pred[n] if p in cause] for n in cause_nodes}
+
+    # effect side: undirected distance from the target over the nodes that are
+    # not on the cause side
+    dist: dict = {target: 0}
+    frontier = [target]
+    while frontier:
+        nxt = []
+        for n in frontier:
+            for m in succ[n] + pred[n]:
+                if m not in cause and m not in dist:
+                    dist[m] = dist[n] + 1
+                    nxt.append(m)
+        frontier = nxt
+    effect = set(dist) - {target}
+    inward: dict = {n: [] for n in effect}
+    for n in effect:
+        outward[n] = []
+    for e in edges:
+        u, v = e["u"], e["v"]
+        if u not in effect and v not in effect:
+            continue
+        du, dv = dist.get(u, 0), dist.get(v, 0)     # a cause-side end counts as 0
+        near, far = (u, v) if du <= dv else (v, u)
+        inward[far].append(near)
+        if near in effect:            # a cause-side node's outward stays its inputs
+            outward[near].append(far)
+
+    def eff_depth(n):
+        if depth.get(n) is None:
+            depth[n] = 1 + max((eff_depth(m) if m in effect else 0)
+                               for m in inward[n])
+        return depth[n]
+
+    for n in nodes:
+        if n in effect:
+            eff_depth(n)
+
+    # Attached effects: nodes joined to the cause side elsewhere than at the
+    # target — the effects of an undercutter head (and their co-causes). They
+    # hang off their cause-side anchor: rings continue outward from the
+    # anchor's own ring, and the anchor lists them as outward neighbours so
+    # the tidy placement keeps them in the anchor's sector.
+    rest = {n for n in nodes if n not in cause and n not in effect}
+    if rest:
+        adist: dict = {}
+        anchor_depth: dict = {}
+        frontier = []
+        for n in rest:
+            for m in succ[n] + pred[n]:
+                if m in cause and m is not target:
+                    adist[n] = 1
+                    anchor_depth[n] = depth[m]
+                    frontier.append(n)
+                    outward[m].append(n)
+                    break
+        while frontier:
+            nxt = []
+            for n in frontier:
+                for m in succ[n] + pred[n]:
+                    if m in rest and m not in adist:
+                        adist[m] = adist[n] + 1
+                        anchor_depth[m] = anchor_depth[n]
+                        nxt.append(m)
+            frontier = nxt
+        attached = set(adist)
+        a_in: dict = {n: [] for n in attached}
+        for n in attached:
+            outward[n] = []
+        for e in edges:
+            u, v = e["u"], e["v"]
+            if u not in attached and v not in attached:
+                continue
+            du, dv = adist.get(u, 0), adist.get(v, 0)
+            near, far = (u, v) if du <= dv else (v, u)
+            if far in attached:
+                a_in[far].append(near)
+                if near in attached:
+                    outward[near].append(far)
+
+        def att_depth(n):
+            if depth.get(n) is None:
+                depth[n] = 1 + max((att_depth(m) if m in attached
+                                    else (depth[m] or 0)) for m in a_in[n])
+            return depth[n]
+
+        for n in attached:
+            att_depth(n)
+        effect |= attached
+
+    for n in nodes:
+        if n not in cause and n not in effect:
+            depth[n] = None
+            outward[n] = list(pred[n])
+    return depth, effect, outward
+
+
 def _positions(nodes: Sequence, edges: Sequence[dict],
-               orientation: str = "vertical") -> dict:
+               orientation: str = "vertical", target=None) -> dict:
     """Tidy-tree layout. By default the layer is the y axis (root at the bottom)
     and the tidy coordinate is x; with `orientation="horizontal"` the layer is the
-    x axis with the root (sink) on the right and the tidy spread runs up the y."""
+    x axis with the root (sink) on the right and the tidy spread runs up the y.
+    With `target`, the layers are taken around it (`_depths`): its causes stack
+    above it as before and its effects continue BELOW it (negative layers), each
+    effect-side node centred over the nodes nearer the target that it joins."""
     inputs: dict = defaultdict(list)
     succ: dict = defaultdict(list)
     for e in edges:
         inputs[e["v"]].append(e["u"])
         succ[e["u"]].append(e["v"])
-    layer = _layers(nodes, edges)
+    if target is None:
+        layer = _layers(nodes, edges)
+        effect: set = set()
+        inward: dict = {}
+    else:
+        depth, effect, outward = _depths(nodes, edges, target)
+        maxl = max((d for d in depth.values() if d is not None), default=0)
+        layer = {n: (-depth[n] if n in effect else
+                     (depth[n] if depth[n] is not None else maxl + 1))
+                 for n in nodes}
+        inward = {n: [] for n in nodes}
+        for n, outs in outward.items():
+            for m in outs:
+                inward[m].append(n)
 
     x: dict = {}
     counter = [0]
@@ -114,7 +270,7 @@ def _positions(nodes: Sequence, edges: Sequence[dict],
     def assign(n):
         if n in x:
             return x[n]
-        ins = inputs.get(n, [])
+        ins = [i for i in inputs.get(n, []) if i not in effect]
         if not ins:
             x[n] = counter[0] * X_SPACING
             counter[0] += 1
@@ -122,9 +278,18 @@ def _positions(nodes: Sequence, edges: Sequence[dict],
             x[n] = sum(assign(i) for i in ins) / len(ins)
         return x[n]
 
-    for root in sorted((n for n in nodes if not succ.get(n)),
-                       key=lambda n: getattr(n, "id", id(n))):
+    roots = ([target] if target is not None else
+             sorted((n for n in nodes if not succ.get(n)),
+                    key=lambda n: getattr(n, "id", id(n))))
+    for root in roots:
         assign(root)
+    # the effect side, nearest the target first: each node centred over the
+    # already-placed nodes it is joined to on the target's side
+    for n in sorted(effect, key=lambda n: (-layer[n], getattr(n, "id", id(n)))):
+        near = [x[m] for m in inward.get(n, []) if m in x]
+        x[n] = sum(near) / len(near) if near else counter[0] * X_SPACING
+        if not near:
+            counter[0] += 1
     for n in nodes:                       # any disconnected stragglers
         if n not in x:
             x[n] = counter[0] * X_SPACING
@@ -328,6 +493,51 @@ def _route_rad(start, end, obstacles, *, buffer=_CLEAR_BUFFER, center=None):
     return best_rad
 
 
+def _edge_geometries(nodes, edges, pos, marker_of, center=None):
+    """Where every edge is drawn: `(edge, start, end, rad)` per edge, in input
+    order. A node-to-node edge runs border to border (with a small gap before
+    the head) and is bowed by `_route_rad` around any node its straight line
+    would cross. An edge that ATTACKS another edge (`attacks=(a, b)`, an
+    undercut) is straight and lands on the MIDPOINT OF THE ARC the attacked
+    edge is actually drawn as — a bowed edge's arc, not its chord — so the
+    head meets the line whatever its curvature. Two passes: node edges first,
+    so the attacked geometry exists whichever order the edges were listed in."""
+    geo = {}
+    order = []
+    for e in edges:
+        if "attacks" in e:
+            continue
+        cu, cv = pos[e["u"]], pos[e["v"]]
+        start = _boundary(cu, cv, marker_of(e["u"]))
+        end = _boundary(cv, cu, marker_of(e["v"]))
+        gdx, gdy = start[0] - end[0], start[1] - end[1]
+        gd = math.hypot(gdx, gdy) or 1.0
+        end = (end[0] + gdx / gd * 0.06, end[1] + gdy / gd * 0.06)  # small gap
+        # bow the (solid) edge around any node it would otherwise cross.
+        obstacles = [(pos[n], R_NODE) for n in nodes
+                     if n is not e["u"] and n is not e["v"]]
+        rad = _route_rad(start, end, obstacles, center=center)
+        item = (e, start, end, rad)
+        order.append(item)
+        if e.get("arrow", True):
+            geo.setdefault((e["u"], e["v"]), item)
+    out = []
+    for e in edges:
+        if "attacks" not in e:
+            out.append(next(item for item in order if item[0] is e))
+            continue
+        a, b = e["attacks"]
+        hit = geo.get((a, b))
+        if hit is not None:                        # the arc's midpoint
+            _e, s0, e0, r0 = hit
+            end = _bezier_point(s0, _ctrl_for_rad(s0, e0, r0), e0, 0.5)
+        else:                                      # attacked edge not drawn here
+            end = ((pos[a][0] + pos[b][0]) / 2, (pos[a][1] + pos[b][1]) / 2)
+        start = _boundary(pos[e["u"]], end, marker_of(e["u"]))
+        out.append((e, start, end, 0.0))
+    return out
+
+
 def _arrow(ax, start, end, *, color, linestyle, lw, rad=0.0, arrow=True):
     """Draw an arrow, optionally bowed by `rad` (matplotlib `arc3` curvature) to
     route around a node. A dashed/dotted edge is split into a dashed shaft and a
@@ -391,20 +601,22 @@ def draw_layered(
     positions: Optional[Mapping] = None,
     orientation: str = "vertical",
     center: Optional[tuple] = None,
+    target=None,
 ):
     """Draw a layered DAG. By default the root sits at the bottom and the graph
     grows up; pass `orientation="horizontal"` to lay it out left to right with the
-    root (sink) on the right. `edges` are dicts with keys u, v and optional
-    label / color / style / width / label_pos, or `attacks=(a, b)` to land the
-    arrow on the midpoint of the a->b edge. `positions` overrides the layout for any
-    node it names. `legend` is a sequence of `(label, style)` where style is
-    `{marker, fill}` (a node swatch) or `{color, linestyle}` (an edge swatch).
-    Returns the matplotlib Axes."""
+    root (sink) on the right. `target` names the root when it is not the sink
+    (its effects are then laid out below it, see `_positions`). `edges` are dicts
+    with keys u, v and optional label / color / style / width / label_pos, or
+    `attacks=(a, b)` to land the arrow on the midpoint of the a->b edge.
+    `positions` overrides the layout for any node it names. `legend` is a
+    sequence of `(label, style)` where style is `{marker, fill}` (a node swatch)
+    or `{color, linestyle}` (an edge swatch). Returns the matplotlib Axes."""
     _require_matplotlib()
     import matplotlib.pyplot as plt
     from matplotlib.patches import Circle, FancyBboxPatch
 
-    pos = _positions(nodes, edges, orientation)
+    pos = _positions(nodes, edges, orientation, target)
     for n, p in (positions or {}).items():
         if n in pos:
             pos[n] = (float(p[0]), float(p[1]))
@@ -426,24 +638,8 @@ def draw_layered(
         fig.canvas.draw()                 # finalise the transform so label fitting
         #                                   sees the real on-screen node size
 
-        for e in edges:
-            cu = pos[e["u"]]
-            rad = 0.0
-            if "attacks" in e:                         # arrow lands on another edge
-                a, b = e["attacks"]
-                end = ((pos[a][0] + pos[b][0]) / 2, (pos[a][1] + pos[b][1]) / 2)
-                start = _boundary(cu, end, marker_of(e["u"]))
-            else:                                       # arrow lands on node v
-                cv = pos[e["v"]]
-                start = _boundary(cu, cv, marker_of(e["u"]))
-                end = _boundary(cv, cu, marker_of(e["v"]))
-                gdx, gdy = start[0] - end[0], start[1] - end[1]
-                gd = math.hypot(gdx, gdy) or 1.0
-                end = (end[0] + gdx / gd * 0.06, end[1] + gdy / gd * 0.06)  # small gap
-                # bow the (solid) edge around any node it would otherwise cross.
-                obstacles = [(pos[n], R_NODE) for n in nodes
-                             if n is not e["u"] and n is not e["v"]]
-                rad = _route_rad(start, end, obstacles, center=center)
+        for e, start, end, rad in _edge_geometries(nodes, edges, pos, marker_of,
+                                                    center):
             _arrow(ax, start, end, color=e.get("color", _NEUTRAL_EDGE),
                    linestyle=e.get("style", "-"), lw=e.get("width", 1.7), rad=rad,
                    arrow=e.get("arrow", True))
@@ -574,11 +770,14 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
            positions: Optional[Mapping] = None, colorbar: bool = False,
            legend: bool = False, ax=None, orientation: str = "vertical",
            title: Optional[str] = None, path: Optional[str] = None,
-           layout: str = "radial"):
+           layout: str = "radial", target=None):
     """Draw a compiled `BayesianNetwork`. `layout="radial"` (default) puts the root
     at the centre with the d-separated evidence branches fanning outward (see
     `layout.py`); `layout="layered"` puts the root at the bottom and grows upward,
-    and `orientation="horizontal"` lays that form out left to right.
+    and `orientation="horizontal"` lays that form out left to right. `target`
+    names the root; it defaults to the network's sink, which is right for a
+    sink-rooted network and wrong for one whose target has effects (there the
+    sink is an effect) — the argument-level renderers always pass it.
 
     A node with no parents shows its `prior`; a node with parents (or any node
     under evidence) shows its posterior `P`. Observed nodes get a bold amber
@@ -592,7 +791,7 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
         values = marginals(bn, evidence)
     if layout == "radial":
         from .layout import radial_positions
-        positions = {**radial_positions(bn), **(positions or {})}
+        positions = {**radial_positions(bn, target), **(positions or {})}
     cpd_of = {n: bn.compiled_cpd(n).cpd for n in bn.nodes}
 
     all_lrs = [edge_lr(cpd_of[n], inp) for n in bn.nodes for inp in cpd_of[n].inputs]
@@ -636,4 +835,5 @@ def render(bn, values: Optional[Mapping["Node", float]] = None, evidence=None,
         legend=_legend_entries(cpd_of.values()) if legend else None,
         emphasize=set(evidence or {}), positions=positions,
         orientation=orientation, center=(0.0, 0.0) if layout == "radial" else None,
+        target=target,
     )

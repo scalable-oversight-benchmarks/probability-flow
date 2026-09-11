@@ -90,6 +90,22 @@ stays one node. Undercutting a strict edge is allowed (decision 7): the splice
 goes into the strict input of the conclusion's NoisyOr gate, and a certain
 undercutter drops the conclusion back to its defeasible backbone.
 
+The splice is exact only when the undercutter's branch is disjoint from the
+rest of the inference it attacks. `compile()` warns (an `ArgumentWarning`, never
+an error) when an undercutter shares leaf premises with *any* parent of the
+attacked conclusion — the attacked source, or a fellow parent such as an
+effect's co-cause — or with another undercutter on the same node; any of those
+closes a loop through the conclusion. An undercutter's own subgraph
+(`compile._subgraph`) may itself have EFFECTS — claims the undercutter head feeds,
+with co-causes of their own — the undercutter's ancestry plus its effects and
+their ancestry, never crossing an undercut attachment in either direction, so
+it stays the side-debate. Subgraphs partition the argument: the main graph and
+one subgraph per undercutter, each joined to the structure it attacks by that
+single undercut and nothing else. An undercutter of an edge *inside* another
+undercutter's subgraph (a nested undercutter) owns a subgraph of its own — with
+causes and effects like any other — disjoint from the one it sits in. The
+disjointness check covers each subgraph whole, an effect's co-cause included.
+
 ## Authoring API (proposed)
 
 Free constructors in `aspic/`, used exactly like the core `Node` builder: nodes
@@ -153,9 +169,24 @@ Key shapes (all mirroring the core builder):
 Every argumentative edge is a method on its downstream node (support / rebut /
 strict add an upstream input to the conclusion; undermine adds the underminer to
 the attacked node; undercut attaches the undercutter at the downstream end of the
-attacked edge). So the whole graph is reachable by walking inputs from the root
-target, the same traversal `compile()` already performs, with no free functions
-and no dangling edge objects.
+attacked edge), and each call records the downstream node in the source's
+`_consumers`. So the whole graph is reachable from any claim by walking inputs
+and consumers, the traversal `compile()` performs, with no free functions and no
+dangling edge objects.
+
+### Effects of the target
+
+The target need not be the sink. A claim may take the target as an input —
+`effect.support(target, lr=6)` says the target, when it holds, raises the odds
+of `effect` — and `effect` may have co-causes of its own. `compile()` collects
+the weakly connected component around the target: its ancestors, its effects,
+the effects' co-causes and their subtrees. Observing an effect then updates the
+target in the diagnostic direction (`arg.posterior(evidence={effect: 1})`), and
+observing a node that is not part of the argument raises instead of being
+silently ignored. Serialization carries effect edges like any other edge (schema
+`0.4`); a payload listing a node not joined to the target is rejected on load.
+The generator and the layouts still treat the target as the sink — see the
+effect-cone change list for what remains.
 
 ### Partial arguments: drawing a graph mid-construction
 

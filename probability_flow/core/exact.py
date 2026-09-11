@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Mapping, Optional
 import numpy as np
 
 from ._logmath import logsumexp
-from .network import require_network
+from .network import require_evidence, require_network
 
 if TYPE_CHECKING:
     from .network import BayesianNetwork
@@ -36,6 +36,7 @@ class ExactSolver:
         nodes = bn.nodes
         index = bn.index
         evidence = dict(evidence or {})
+        require_evidence(bn, evidence)
 
         cards = [n.cardinality for n in nodes]
         comp = [bn.compiled_cpd(n) for n in nodes]

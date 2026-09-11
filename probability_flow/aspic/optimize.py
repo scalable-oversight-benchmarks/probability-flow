@@ -33,8 +33,22 @@ Scope (V1):
   parameter is pushed to its posterior-raising / posterior-lowering end, the direction
   taken from the sign of dp_root/dθ_i. A target outside this interval is reported as
   infeasible before running SLSQP.
+- Strict-edge prior ordering is PRESERVED (``strict_order=True``): for every
+  strict edge ``src -> tgt`` the solve carries the inequality
+  ``logit(prior_tgt) - logit(prior_src) >= 0``, i.e. rule 1 of
+  ``assign_strict_edges`` (what is strictly implied is no less credible than what
+  implies it), so a tuned graph still passes the check it was generated under.
+  A strict target's own prior sits on its divorced ``/defeasible`` helper and is
+  frozen, so the inequality then bounds the SOURCE from above; an axiom source
+  (prior 1) has no finite logit and its edge is skipped. Without it the solve
+  moved sources above their strict targets on ~1 in 6 strict edges.
 - Manipulability constraint: deferred to V2 (a post-hoc check is available via
   ``Argument.posterior_range``).
+- ``p_root`` is the UNCONDITIONED root marginal from a topological forward
+  sweep. Effects of the root (claims it feeds, see ``aspic.compile``) and their
+  co-causes are part of the argument and get tuned like any other claim, but
+  they cannot move the root's marginal; conditioning on an observed effect
+  would need full belief propagation and is not implemented.
 """
 from __future__ import annotations
 
@@ -232,6 +246,74 @@ def _build_boxes(
 
 
 # ---------------------------------------------------------------------------
+# Strict-edge prior ordering (rule 1 of assign_strict_edges, kept under tuning)
+# ---------------------------------------------------------------------------
+
+def _strict_order_constraints(arg, meta, theta0_np, is_free, free_indices):
+    """One SLSQP inequality per strict edge ``src -> tgt``:
+    ``logit(prior_tgt) - logit(prior_src) >= 0`` over the FREE sub-vector, a
+    frozen endpoint entering as a constant. A strict target's prior parameter
+    lives on its divorced ``{name}/defeasible`` helper (frozen — helper nodes
+    are never tuned), so the inequality usually bounds the source from above;
+    a strict source that is itself a strict target contributes its own helper's
+    prior. Edges whose two ends are both frozen, or whose source is an axiom
+    (prior 1, no finite logit), yield no constraint. Returns a list of scipy
+    constraint dicts (linear: exact jacobians)."""
+    import numpy as np
+
+    from .argument import _Claim
+    from .compile import _reachable
+
+    idx = {key: i for i, key in enumerate(meta) if key[0] == "prior"}
+    pos = {i: k for k, i in enumerate(free_indices)}
+
+    def prior_index(c):
+        i = idx.get(("prior", c.name))
+        return i if i is not None else idx.get(("prior", f"{c.name}/defeasible"))
+
+    cons = []
+    for c in _reachable(arg.target):
+        if not isinstance(c, _Claim):
+            continue
+        for src in c._strict:
+            i_t, i_s = prior_index(c), prior_index(src)
+            if i_t is None or i_s is None:
+                continue
+            a = np.zeros(len(free_indices), dtype=np.float64)
+            b = 0.0
+            if is_free[i_t]:
+                a[pos[i_t]] += 1.0
+            else:
+                b += float(theta0_np[i_t])
+            if is_free[i_s]:
+                a[pos[i_s]] -= 1.0
+            else:
+                b -= float(theta0_np[i_s])
+            if not np.any(a) or not math.isfinite(b):
+                continue
+            cons.append({"type": "ineq",
+                         "fun": (lambda x, a=a, b=b: float(a @ x + b)),
+                         "jac": (lambda x, a=a: a)})
+    return cons
+
+
+def _snap_strict_ties(arg, eps: float = 1e-9) -> None:
+    """A source held exactly at its strict target's prior by the ordering
+    constraint comes back from the logit/sigmoid round trip a few ulps above
+    it; snap such ties onto the target's prior so `prior(target) >=
+    prior(source)` holds exactly, as `assign_strict_edges` checks it."""
+    from .argument import _Claim
+    from .compile import _reachable
+
+    for c in _reachable(arg.target):
+        if not isinstance(c, _Claim):
+            continue
+        for src in c._strict:
+            if 0.0 < src.prior - c.prior <= eps:
+                src.prior = c.prior
+
+
+# ---------------------------------------------------------------------------
 # Feasibility check (O(n_free) monotone corner sweep)
 # ---------------------------------------------------------------------------
 
@@ -388,6 +470,7 @@ def optimize(
     posterior_tol: float = 0.01,
     param_limits: "dict[tuple, tuple[float, float]] | None" = None,
     anchor: str = "current",
+    strict_order: bool = True,
 ) -> "Argument":
     """Find parameter values that hit a target root posterior and return a NEW
     optimized argument. Minimizes log-odds deviation from an anchor point (the
@@ -422,6 +505,12 @@ def optimize(
           batch of tuned arguments onto a handful of distinct numbers. Kept for
           callers that want values pushed toward the middle of their plausible
           range rather than kept where they were.
+    strict_order : bool
+        Keep ``prior(target) >= prior(source)`` along every strict edge (rule 1
+        of ``assign_strict_edges``) while tuning, as linear inequalities in the
+        solve. The feasibility pre-check ignores them (it is a box outer
+        bound), so a target inside the achievable interval can still fail with
+        ``OptimizeError`` when the ordering pins the parameters it needs.
 
     Returns
     -------
@@ -537,6 +626,9 @@ def optimize(
         return _grad_of_free_fast(x_free)
 
     constraints = [{"type": "eq", "fun": con_val, "jac": con_jac}]
+    if strict_order:
+        constraints += _strict_order_constraints(arg, meta, theta0_np, is_free,
+                                                 free_indices)
 
     # 8. Run SLSQP from the clipped current theta. Under the default anchor this
     #    start IS the objective's minimum, so the solve only ever walks as far
@@ -569,6 +661,8 @@ def optimize(
     new_target = copy.deepcopy(arg.target)
     new_arg = new_target.assemble()
     _write_back(new_arg, meta, theta_sol_full, is_free)
+    if strict_order:
+        _snap_strict_ties(new_arg)
     new_arg._bn = None
     new_arg._solver = None
     _ = new_arg.bn   # recompile with the optimized numbers

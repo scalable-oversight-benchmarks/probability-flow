@@ -545,3 +545,38 @@ def test_radial_renders_both_views(tmp_path):
         arg.render(layout="radial", path=str(arg_png))
     assert bn_png.exists() and bn_png.stat().st_size > 0
     assert arg_png.exists() and arg_png.stat().st_size > 0
+
+
+def test_undercut_arrow_lands_on_the_bowed_edges_arc_midpoint():
+    """A node sitting on the straight line between two nodes bows their edge;
+    the undercut arrow must then meet the ARC's midpoint, not the chord's."""
+    from probability_flow.visualization.image import (
+        R_NODE,
+        _bezier_point,
+        _ctrl_for_rad,
+        _edge_geometries,
+    )
+    a, b, blocker, uc = object(), object(), object(), object()
+    nodes = [a, b, blocker, uc]
+    edges = [{"u": uc, "v": b, "attacks": (a, b)},          # listed BEFORE its target edge
+             {"u": a, "v": b}]
+
+    def geometry(pos):
+        items = _edge_geometries(nodes, edges, pos, lambda n: "o")
+        edge = next(it for it in items if "attacks" not in it[0])
+        attack = next(it for it in items if "attacks" in it[0])
+        return edge, attack
+
+    pos = {a: (0.0, 0.0), b: (6.0, 0.0), blocker: (3.0, 0.0), uc: (3.0, -3.0)}
+    (_e, s0, e0, rad), (_u, _us, u_end, u_rad) = geometry(pos)
+    assert rad != 0.0                                      # the edge was bowed
+    arc_mid = _bezier_point(s0, _ctrl_for_rad(s0, e0, rad), e0, 0.5)
+    assert u_rad == 0.0
+    assert abs(u_end[0] - arc_mid[0]) < 1e-9 and abs(u_end[1] - arc_mid[1]) < 1e-9
+    assert abs(u_end[1]) > R_NODE                          # well off the chord midpoint
+    # a straight edge: the midpoint of the drawn segment (border to border)
+    pos2 = {a: (0.0, 0.0), b: (6.0, 0.0), blocker: (3.0, 4.0), uc: (3.0, -3.0)}
+    (_e, s1, e1, rad1), (_u, _us, u_end2, _r) = geometry(pos2)
+    assert rad1 == 0.0
+    mid = ((s1[0] + e1[0]) / 2, (s1[1] + e1[1]) / 2)
+    assert abs(u_end2[0] - mid[0]) < 1e-9 and abs(u_end2[1] - mid[1]) < 1e-9

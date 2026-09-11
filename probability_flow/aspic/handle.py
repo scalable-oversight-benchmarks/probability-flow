@@ -28,7 +28,10 @@ if TYPE_CHECKING:
     from ..core import BayesianNetwork, Node
     from .argument import _Claim
 
-SCHEMA_VERSION = "0.3"   # 0.2 adds `correlations`; 0.3 adds `conjunctions`
+# 0.2 adds `correlations`; 0.3 adds `conjunctions`; 0.4 admits edges OUT of the
+# target (its effects and their co-causes are part of the argument and are
+# serialized like any other claim — a 0.3 reader would drop them).
+SCHEMA_VERSION = "0.4"
 
 # argument-edge kind (stored on the node) <-> serialized "type"
 _KIND_TO_TYPE = {"support": "support/defeas", "rebut": "rebut", "undermine": "undermine"}
@@ -109,9 +112,12 @@ class Argument:
     def posterior(self, node: "Node" = None, evidence=None) -> float:
         """`P(node = 1 | evidence)` under the compiled network. `node` defaults to
         the argument's target, so `arg.posterior()` is the root posterior — the
-        common case — and `arg.posterior(other)` queries any other claim. (See
-        `solver` for how the solver is chosen; querying state 1 is the convention,
-        drop to `arg.solver` for the full distribution.)"""
+        common case — and `arg.posterior(other)` queries any other claim.
+        `evidence` may observe any claim of the argument, an effect of the target
+        included (the diagnostic direction); observing a node that is not part of
+        the argument is an error, never silently ignored. (See `solver` for how
+        the solver is chosen; querying state 1 is the convention, drop to
+        `arg.solver` for the full distribution.)"""
         return self.solver.prob(self.target if node is None else node, 1,
                                 evidence=evidence)
 
@@ -148,7 +154,10 @@ class Argument:
     def posterior_range(self, node: "Node") -> tuple[float, float]:
         """(min, max) posterior `node` could be pushed to over partial reveals of
         its upstream evidence — the manipulability range. The cheap polynomial outer
-        bound; see `metrics.posterior_range` for the reveal model."""
+        bound; see `metrics.posterior_range` for the reveal model. The reveal model
+        covers the node's ancestors only: effects of the node (and their
+        co-causes) are not revealable in it, so an argument with effects gets the
+        same range as the same argument without them."""
         from ..metrics import posterior_range
 
         return posterior_range(self.bn, node)
@@ -167,6 +176,10 @@ class Argument:
         - "posteriors": marginals only (one solver pass); the range /
           group-size analysis fields are null.
         - "none": topology and parameters only — no inference at all.
+
+        Every `posterior` is the UNCONDITIONED marginal: nothing is observed,
+        an effect of the target included. Evidence is a runtime notion
+        (`posterior(evidence=...)`) and is not part of the schema.
         """
         from .argument import Axiom, Premise, _Claim
 
@@ -336,7 +349,19 @@ class Argument:
                 rule=conj.get("rule"),
             )
 
-        arg = cls(by_id[data["target"]])
+        target = by_id[data["target"]]
+        # Every listed node must belong to the argument (be joined to the target
+        # by some chain of edges); a stray node would otherwise load fine and
+        # vanish on the next `to_dict`, silently.
+        reached = {id(n) for n in _reachable(target)}
+        stray = sorted(nid for nid, n in by_id.items() if id(n) not in reached)
+        if stray:
+            raise ValueError(
+                f"node(s) {stray} are not connected to the target "
+                f"{data['target']!r} by any edge; every node in a payload must "
+                "be part of the argument"
+            )
+        arg = cls(target)
         arg._edge_meta = edge_meta
         return arg
 

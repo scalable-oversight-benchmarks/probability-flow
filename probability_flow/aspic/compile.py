@@ -1,8 +1,10 @@
 """Lowering an ASPIC argument to a core `BayesianNetwork`. See `docs/aspic.md`.
 
-`compile_argument(target)` collects everything reachable from the target, runs
-validation (raising on sign / axiom errors, warning on soft slips), lowers each
-claim to core CPDs, then defers to the core compiler. The lowerings:
+`compile_argument(target)` collects the whole argument around the target — its
+ancestors, its EFFECTS (claims that take the target as an input) and everything
+those connect to, i.e. the weakly connected component over declared edges —
+runs validation (raising on sign / axiom errors, warning on soft slips), lowers
+each claim to core CPDs, then defers to the core compiler. The lowerings:
 
 - premise / conclusion with only defeasible edges -> `IndependentEvidenceCPD`
   (a premise is just the zero-support case; an undermined premise gains an
@@ -31,7 +33,9 @@ def compile_argument(target: "_Claim") -> "BayesianNetwork":
     for c in claims:
         if isinstance(c, _Claim):
             _lower(c)
-    return BayesianNetwork.from_nodes([target])
+    # Every claim of the component is a compile root: the core closure only walks
+    # inputs, so handing it the target alone would drop the target's effects.
+    return BayesianNetwork.from_nodes([c for c in claims if isinstance(c, _Claim)])
 
 
 # --- traversal -------------------------------------------------------------
@@ -48,21 +52,101 @@ def _upstream(c: "Node") -> list["Node"]:
     return out
 
 
-def _reachable(target: "Node") -> list["Node"]:
-    """Every node reachable from the target through declared argument edges, in a
-    deterministic, dependency-respecting order (sources before the nodes using
-    them is not required here; the core compiler re-orders)."""
+def _downstream(c: "Node") -> list["Node"]:
+    """The claims `c` is a declared input of (its `_consumers`, kept by the edge
+    methods on `_Claim`). Plain nodes keep no index and so have no consumers."""
+    return list(getattr(c, "_consumers", []))
+
+
+def _walk(start: "Node", step) -> list["Node"]:
     seen: dict[int, "Node"] = {}
     order: list["Node"] = []
-    stack = [target]
+    stack = [start]
     while stack:
         c = stack.pop()
         if id(c) in seen:
             continue
         seen[id(c)] = c
         order.append(c)
-        stack.extend(_upstream(c))
+        stack.extend(step(c))
     return order
+
+
+def _ancestors(node: "Node") -> list["Node"]:
+    """`node` plus every node upstream of it through declared argument edges (the
+    walk over inputs only), in a deterministic order. This is the branch that
+    argues INTO `node`; use it for questions about a node's own evidence — the
+    undercut disjointness check, the generator's within-branch sharing and cycle
+    test — never to enumerate the argument, which since effects exist is wider
+    than any one node's ancestry (see `_reachable`)."""
+    return _walk(node, _upstream)
+
+
+def _reachable(target: "Node") -> list["Node"]:
+    """Every node of the argument `target` belongs to: the weakly connected
+    component over declared argument edges, walked both ways — upstream through
+    each claim's inputs and downstream through each claim's consumers. That is
+    the target's ancestors, its effects (claims the target is an input of), the
+    effects' own co-causes and their subtrees, and whatever else is joined to
+    any of them. Deterministic order; dependency order is not promised here (the
+    core compiler re-orders). Starting from any node of the component gives the
+    same set."""
+    return _walk(target, lambda c: _upstream(c) + _downstream(c))
+
+
+def _is_undercutter(n: "Node") -> bool:
+    """Whether `n` attacks some inference — appears as the `by` of an undercut
+    on one of its consumers."""
+    return any(u is n for k in _downstream(n)
+               for _src, u in getattr(k, "_undercuts", []))
+
+
+def _upstream_edges(c: "Node") -> list["Node"]:
+    """`_upstream` without the undercutters: the sources of `c`'s own edges
+    (defeasible, strict, conjunct). An undercutter attached to one of those
+    edges is a separate side-debate, not part of `c`'s evidence."""
+    out: list["Node"] = []
+    out.extend(src for src, _lr, _kind in getattr(c, "_edges", []))
+    out.extend(getattr(c, "_strict", []))
+    for srcs, _leak, _rule in getattr(c, "_conjunctions", []):
+        out.extend(srcs)
+    return out
+
+
+def _subgraph(by: "Node") -> list["Node"]:
+    """The undercutter `by`'s own subgraph — its side-debate proper: its
+    ancestry over edges, its effects (claims it feeds, and what those feed)
+    and their ancestry over edges (co-causes). Undercut attachments are never
+    crossed in either direction: the downstream walk does not step from a node
+    into a conclusion it undercuts, so the subgraph stops at the attacked
+    conclusion; and the ancestry walk does not step into an undercutter of an
+    edge inside the subgraph — a NESTED undercutter's subgraph is its own,
+    disjoint from this one, attached to it by that single undercut exactly as
+    this one attaches to the main argument. Only `by` and its descendants are
+    walked downward; a premise reached upstream is not, so a hand-built
+    undercutter that shares a premise with the main argument (the case the
+    disjointness check flags) does not pull the whole argument in. For an
+    undercutter with no effects and no nested undercutters this is
+    `_ancestors(by)`."""
+    def below(c):
+        return [k for k in _downstream(c)
+                if not any(u is c for _src, u in getattr(k, "_undercuts", []))]
+
+    seen: dict[int, "Node"] = {}
+    order: list["Node"] = []
+    for d in _walk(by, below):
+        for n in _walk(d, _upstream_edges):
+            if id(n) not in seen:
+                seen[id(n)] = n
+                order.append(n)
+    return order
+
+
+def _subgraph_leaves(by: "Node") -> set["Node"]:
+    """The leaf premises anywhere in the undercutter's subgraph (its own
+    ancestry AND the co-causes of its effects) — what the disjointness check
+    compares against the attacked inference's premises."""
+    return {n for n in _subgraph(by) if not _upstream(n)}
 
 
 def _leaf_premises(c: "Node") -> set["Node"]:
@@ -115,22 +199,51 @@ def _validate(claims: list["Node"]) -> None:
 
         edge_sources = {id(src) for src, _lr, _kind in c._edges}
         strict_sources = {id(s) for s in c._strict}
+        # Every parent of `c`, not just the attacked source: an undercutter that
+        # shares premises with a fellow parent (a co-cause of an effect, say) or
+        # with another undercutter on the same node also closes a loop through
+        # `c`, and the splice is exact only when the undercutter's branch is
+        # disjoint from all of them.
+        parents = [src for src, _lr, _kind in c._edges] + list(c._strict)
+        for srcs, _leak, _rule in conjs:
+            parents.extend(srcs)
+        seen_pairs: set[tuple[int, int]] = set()
         for source, by in c._undercuts:
             if id(source) not in edge_sources and id(source) not in strict_sources:
                 raise ValueError(
                     f"undercut on {c.name!r}: {source.name!r} is not a source of any "
                     "edge into it; undercut attacks an existing inference"
                 )
-            shared = _leaf_premises(source) & _leaf_premises(by)
-            if shared:
+            by_leaves = _subgraph_leaves(by)
+            for other in parents:
+                shared = _leaf_premises(other) & by_leaves
+                if not shared:
+                    continue
                 names = ", ".join(sorted(p.name for p in shared))
+                where = ("its attacked source" if other is source
+                         else f"the fellow parent {other.name!r}")
                 warnings.warn(
-                    f"undercut on the {source.name!r} -> {c.name!r} edge shares "
-                    f"premise(s) {{{names}}} with its undercutter {by.name!r}; the "
-                    "splice is exact only for disjoint branches.",
+                    f"undercut on the {source.name!r} -> {c.name!r} edge: the "
+                    f"undercutter {by.name!r} shares premise(s) {{{names}}} with "
+                    f"{where}; the splice is exact only for disjoint branches.",
                     ArgumentWarning,
                     stacklevel=2,
                 )
+            for _source2, by2 in c._undercuts:
+                pair = (min(id(by), id(by2)), max(id(by), id(by2)))
+                if by2 is by or pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                shared = _subgraph_leaves(by2) & by_leaves
+                if shared:
+                    names = ", ".join(sorted(p.name for p in shared))
+                    warnings.warn(
+                        f"undercutters {by.name!r} and {by2.name!r} on {c.name!r} "
+                        f"share premise(s) {{{names}}}; the splices are exact only "
+                        "for disjoint branches.",
+                        ArgumentWarning,
+                        stacklevel=2,
+                    )
 
 
 # --- lowering --------------------------------------------------------------

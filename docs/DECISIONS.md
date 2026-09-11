@@ -42,7 +42,7 @@ We avoid ambiguous tree/PGM words. Fixed terms:
 | **outputs** | children, successors | nodes a node points to |
 | **premise** | leaf, root | a node with no inputs (a source; its CPD is a prior) |
 | **conclusion** | — | a node with inputs |
-| **target** | root | the final downstream node (sink) |
+| **target** | root | the node the argument is about; usually the sink, but it may feed effects |
 | **upstream / downstream** | — | relative position along inference flow |
 
 CPD classes: `IndependentEvidenceCPD` (default), `TabularCPD`, `NoisyOrCPD`,

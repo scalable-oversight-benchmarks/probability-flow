@@ -1,8 +1,10 @@
 """The in-memory graph behind the web UI: one argument being built and explored.
 
 A `GraphSession` wraps a single ASPIC `Conclusion` (the root) and the partial
-argument growing under it. It assigns each claim a stable integer id (so the
-browser can refer to nodes across requests), tracks evidence and the current
+argument growing around it — its causes above (`add_premise`) and, since a
+target may have effects, the claims it feeds below (`add_effect`). It assigns
+each claim a stable integer id (so the browser can refer to nodes across
+requests), tracks evidence and the current
 node positions, and turns the graph into the JSON the front end renders. Topology
 changes return a warm-started `radial_frames` trajectory — the same Obsidian-style
 settling the renderer animates — so the browser can play the layout into its new
@@ -14,7 +16,7 @@ import warnings
 from typing import Optional
 
 from ..aspic.argument import Axiom, Conclusion, Premise, _Claim
-from ..aspic.compile import _reachable
+from ..aspic.compile import _ancestors, _reachable
 from ..visualization.image import _NEUTRAL_EDGE, _lr_colormap, marginals
 from ..visualization.layout import radial_frames, radial_positions
 
@@ -84,6 +86,25 @@ class GraphSession:
             parent.strict(leaf)
         return self._relayout()
 
+    def add_effect(self, source_id: int, name: str, kind: str,
+                   lr: Optional[float], prior: float) -> list:
+        """Add a claim that the node `source_id` FEEDS — an effect of it: the
+        new conclusion takes the node as a support / rebut / strict input, so
+        the node's odds ratio acts on it, and observing it updates the node
+        diagnostically. (`undermine` is an attack on a premise and does not
+        apply: an effect is a conclusion.)"""
+        if kind not in {"support", "rebut", "strict"}:
+            raise ValueError(f"an effect takes a support, rebut or strict edge, not {kind!r}")
+        source = self._by_id[source_id]
+        effect = Conclusion(name or "effect", prior=prior)
+        if kind == "support":
+            effect.support(source, lr)
+        elif kind == "rebut":
+            effect.rebut(source, lr)
+        else:
+            effect.strict(source)
+        return self._relayout()
+
     def set_lr(self, target_id: int, src_id: int, lr: Optional[float]) -> None:
         c = self._by_id[target_id]
         src = self._by_id[src_id]
@@ -148,6 +169,10 @@ class GraphSession:
                 return "premise"
             return "conclusion"
 
+        # the cause side is the target's ancestry; everything else joined to it
+        # (its effects, their descendants and co-causes) is the effect side
+        cause = {id(c) for c in _ancestors(self.target)}
+
         nodes = []
         for c in claims:
             x, y = self.positions.get(c, (0.0, 0.0))
@@ -162,6 +187,7 @@ class GraphSession:
                 "y": round(float(y), 4),
                 "observed": (self.evidence.get(c) if c in self.evidence else None),
                 "is_root": c is self.target,
+                "side": "cause" if id(c) in cause else "effect",
             })
 
         edges = []

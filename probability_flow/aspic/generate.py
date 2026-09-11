@@ -9,7 +9,11 @@ undermines and retypes their premise-like targets — pure metadata, since rebut
 and undermine lower identically.
 
 Structural model: a root fed by `n_support` supporting and `n_attack` attacking
-branches. In the default no-share mode every branch is built from fresh nodes, so
+branches, and — when `n_effects_support` / `n_effects_attack` are set — feeding
+that many EFFECT branches below it (see `add_effect_branch`: a tree of effects
+growing away from the root, each effect with optional premise co-causes; every
+effect branch is one `metrics.effect_groups` group, d-separated from the others
+given the root). In the default no-share mode every branch is built from fresh nodes, so
 the branches are mutually d-separated and `n_groups` (= `n_support + n_attack`) is
 the *exact* d-separated-group count. A branch is a **tree** (a conclusion can draw
 several sub-arguments — fan-in — not just a chain); a sub-argument can support or
@@ -48,7 +52,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .argument import Axiom, Conclusion, Premise, _Claim
-from .compile import _reachable
+from .compile import _ancestors, _reachable, _subgraph
 from .handle import Argument
 
 
@@ -59,9 +63,30 @@ class StructuralParams:
 
     n_support: int = 2                       # supporting branches into the root
     n_attack: int = 1                        # attacking branches into the root
+    n_effects_support: int = 0               # effect branches OUT of the root whose
+                                             # head edge is a support (the root raises
+                                             # the effect's odds) ...
+    n_effects_attack: int = 0                # ... or a rebut (the root inhibits it).
+                                             # Each is one effect group (see
+                                             # `add_effect_branch`); 0 + 0 = today's
+                                             # sink-rooted graphs, byte for byte
+    cocause_prob: float = 0.05               # the effect side's fan-IN coin, the
+                                             # counterpart of `fanin_prob` (which acts
+                                             # on cause cones only): per `max_fanin`
+                                             # slot of each effect, the effect gets an
+                                             # independent CO-CAUSE — a fresh premise,
+                                             # or, with `share_prob` drawn inside a
+                                             # firing slot, a node of its own branch
+                                             # reused (see `_cocause`). Small by
+                                             # default: most effects have the root (or
+                                             # the effect above) as their only cause
     min_depth: int = 1                       # per-branch chain length, drawn uniform
-    max_depth: int = 3
-    depths: Optional[list] = None            # exact per-branch depths (len == n_groups)
+    max_depth: int = 3                       # (effect branches draw from the same band)
+    depths: Optional[list] = None            # exact per-branch depths: len == n_groups
+                                             # (cause branches, support then attack;
+                                             # effect depths drawn) or n_groups +
+                                             # n_effect_groups (then effect branches
+                                             # too, support then attack)
     max_fanin: int = 2                       # extra sub-arguments per conclusion
     fanin_prob: float = 0.3                  # probability of each extra sub-argument
     internal_attack_prob: float = 0.1        # a sub-argument rebuts its parent conclusion
@@ -86,6 +111,18 @@ class StructuralParams:
                                              # uniformly from it;
                                              # P(fires | all antecedents) = 1 - leak
     axiom_prob: float = 0.2                  # per leaf
+    undercutter_effect_prob: float = 0.0     # per undercutter: its head grows ONE
+                                             # effect tree below it (an undercutter
+                                             # subgraph may have descendants of its
+                                             # head, like the root has effects): the
+                                             # effect-branch machinery — fan-out from
+                                             # max_fanin / fanin_prob, co-causes from
+                                             # cocause_prob, polarity from
+                                             # internal_attack_prob — at a depth from
+                                             # the depth band clamped to the remaining
+                                             # budget; fresh nodes, walled with the
+                                             # rest of the subgraph. 0 = today's
+                                             # graphs, byte for byte
     undercutter_depth_range: Optional[tuple] = None
                                              # undercutter sub-argument depth (1 = bare
                                              # premise). None -> (1, 3). Both ends are
@@ -105,6 +142,11 @@ class StructuralParams:
     @property
     def n_groups(self) -> int:
         return self.n_support + self.n_attack
+
+    @property
+    def n_effect_groups(self) -> int:
+        """Effect branches below the root — the realized `effect_groups` count."""
+        return self.n_effects_support + self.n_effects_attack
 
     @classmethod
     def independent_only(cls, **overrides) -> "StructuralParams":
@@ -134,11 +176,20 @@ class StructuralParams:
     def __post_init__(self):
         if self.n_support < 0 or self.n_attack < 0:
             raise ValueError("n_support and n_attack must be >= 0")
+        if self.n_effects_support < 0 or self.n_effects_attack < 0:
+            raise ValueError("n_effects_support and n_effects_attack must be >= 0")
+        if not 0.0 <= self.cocause_prob <= 1.0:
+            raise ValueError("cocause_prob must be a probability in [0, 1]")
+        if not 0.0 <= self.undercutter_effect_prob <= 1.0:
+            raise ValueError("undercutter_effect_prob must be a probability in [0, 1]")
         if self.n_groups < 1:
             raise ValueError("need at least one branch (n_support + n_attack >= 1)")
-        if self.depths is not None and len(self.depths) != self.n_groups:
+        if (self.depths is not None
+                and len(self.depths) not in (self.n_groups,
+                                             self.n_groups + self.n_effect_groups)):
             raise ValueError(
-                f"depths has {len(self.depths)} entries but n_groups is {self.n_groups}"
+                f"depths has {len(self.depths)} entries but n_groups is "
+                f"{self.n_groups} (plus {self.n_effect_groups} effect branches)"
             )
         if self.undercutter_depth_range is not None:
             lo, hi = self.undercutter_depth_range
@@ -173,6 +224,7 @@ class DifficultyTargets:
     min_depth: Optional[int] = None          # realized longest input-path into the root
     d_sep_groups: Optional[int] = None       # realized d-separated group count (for share mode)
     max_d_sep_groups: Optional[int] = None   # upper bound on d-sep group count
+    effect_groups: Optional[int] = None      # realized effect-group count (metrics.effect_groups)
 
 
 @dataclass
@@ -228,6 +280,9 @@ class ArgumentGenerator:
         self._strict_assigned = False       # assign_strict runs at most once
         self._uc_nodes: set = set()         # excluded from sharing: undercutter
                                             # subgraph nodes and underminers
+        self._effect_pool: Optional[list] = None   # the effect branch under
+                                            # construction, for within-branch sharing
+        self._effect_depth: dict = {}       # effect -> its distance from the root
         prior = (self.p.root_prior if self.p.root_prior is not None
                  else round(rng.uniform(0.3, 0.7), 4))
         self.root = Conclusion("Root", prior=prior)
@@ -239,6 +294,40 @@ class ArgumentGenerator:
 
     def add_attack_branch(self, depth: Optional[int] = None) -> None:
         self._branch(self.root, "attack", depth or self._depth())
+
+    def add_effect_branch(self, polarity: str = "support",
+                          depth: Optional[int] = None) -> None:
+        """Add one EFFECT branch below the root: a tree of effects growing away
+        from it — the head effect takes the root as an input (a support edge for
+        `polarity="support"`, the root raising its odds; a rebut for "attack",
+        the root inhibiting it), and each effect may feed further effects
+        (`max_fanin` / `fanin_prob` fan-out, `internal_attack_prob` for the
+        polarity of those edges) down to `depth` (drawn from the same
+        `min_depth` / `max_depth` band as a cause branch): the fan-OUT below
+        the root mirrors the fan-in above it. Fan-IN on the effect side is
+        `cocause_prob`, not `fanin_prob`: per `max_fanin` slot each effect may
+        take an independent CO-CAUSE — a fresh premise, never a subtree — and
+        `share_prob` is drawn only inside a firing co-cause slot. Every edge
+        into an effect may be undercut like any other (`undercut_prob`); a
+        non-head effect with co-causes may be
+        conjunctive (`conjunction_prob`: `support_all` over its effect parent
+        and its co-causes). With `share_prob` a co-cause slot may instead REUSE
+        a node of this same branch — an effect, a co-cause, or an effect on the
+        path back to the root (never the root, never a cause branch, never an
+        undercutter subgraph), so sharing stays inside the branch and the
+        branches remain d-separated given the root; a reused effect sits no
+        deeper than the effect's own parent, so no chain grows past the drawn
+        depth. Built from fresh nodes, so each call is exactly one
+        `metrics.effect_groups` group."""
+        if polarity not in ("support", "attack"):
+            raise ValueError(
+                f"an effect branch is 'support' or 'attack', not {polarity!r}")
+        self._effect_pool = []
+        try:
+            self._effect(self.root, depth or self._depth(), node_depth=1,
+                         head_polarity=polarity)
+        finally:
+            self._effect_pool = None
 
     def build(self) -> Argument:
         self.assign_strict()
@@ -332,7 +421,7 @@ class ArgumentGenerator:
         Sharing and conjunctions apply inside undercutter subgraphs exactly as
         anywhere else. Disjointness needs no flag here: a subtree is built
         *detached* (attached to its parent only afterwards), so share candidates
-        — drawn from `_reachable(conclusion)` — can never leave the subgraph
+        — drawn from `_ancestors(conclusion)` — can never leave the subgraph
         under construction, and once an undercutter subgraph is finished
         `_mark_uc` walls it off from all later sharing outside it."""
         assert conclusion is not self.root, "the root never receives a conjunction"
@@ -371,7 +460,7 @@ class ArgumentGenerator:
         matching role, not the root, not already a source of it, not inside an
         undercutter subgraph, and not an ancestor of it (which would make a directed
         cycle). Candidates are drawn from `conclusion`'s OWN branch — its already-built
-        upstream subtree (`_reachable(conclusion)`) — never from sibling branches, so a
+        upstream subtree (`_ancestors(conclusion)`) — never from sibling branches, so a
         reused node creates a within-branch reconvergence but never merges two
         d-separated branches at the root. (Bug fix 2026-06-26: this used to iterate
         `_reachable(self.root)`; because a branch is attached to the root only *after*
@@ -379,18 +468,20 @@ class ArgumentGenerator:
         built sibling branches, collapsing root-level d-separation.)"""
         existing = {s for s, _lr, _k in conclusion._edges} | set(conclusion._strict)
         out = []
-        for n in _reachable(conclusion):               # within this branch only
+        for n in _ancestors(conclusion):               # within this branch only
             if not isinstance(n, role) or n is self.root or n is conclusion:
                 continue
             if n in self._uc_nodes or n in existing:
                 continue
-            if conclusion in _reachable(n):            # n is an ancestor -> cycle
+            if conclusion in _ancestors(n):            # n is an ancestor -> cycle
                 continue
             out.append(n)
         return out
 
     def _mark_uc(self, node) -> None:
-        for c in _reachable(node):
+        """Wall the undercutter's whole subgraph — its ancestry and, when it
+        has any, the effects below its head and their co-causes."""
+        for c in _subgraph(node):
             if isinstance(c, _Claim):
                 self._uc_nodes.add(c)
 
@@ -435,7 +526,102 @@ class ArgumentGenerator:
         if self.rng.random() < self.p.undercut_prob:
             by = self._undercutter(depth)
             downstream.undercut(source, by=by)
+            self._undercutter_effects(by, depth)
             self._mark_uc(by)
+
+    def _undercutter_effects(self, by, attacked_depth: int) -> None:
+        """With `undercutter_effect_prob`, grow ONE effect tree below the
+        undercutter head `by` — claims the undercutter feeds — using the
+        effect-branch machinery (`_effect`) on a pool of its own, so any
+        sharing stays inside this undercutter's subgraph. The tree's depth is
+        drawn from the depth band and clamped to the budget left below the
+        attacked edge (`max_depth - attacked_depth`), so nested decorations
+        keep terminating. Draws no randomness when the knob is off."""
+        if self.p.undercutter_effect_prob <= 0:
+            return
+        if self.rng.random() >= self.p.undercutter_effect_prob:
+            return
+        budget = self.p.max_depth - attacked_depth
+        if budget < 1:
+            return
+        depth = min(self._depth(), budget)
+        outer = self._effect_pool
+        self._effect_pool = []
+        try:
+            self._effect(by, depth, node_depth=attacked_depth + 1)
+        finally:
+            self._effect_pool = outer
+
+    # --- the effect side ------------------------------------------------------
+
+    def _effect(self, parent, height: int, *, node_depth: int,
+                head_polarity: Optional[str] = None):
+        """One effect fed by `parent` (the root for the branch head, else the
+        effect above it), with its co-causes, then its child effects down to
+        `height` more levels. `node_depth` is the effect's distance from the
+        root (caps undercutter depth). Returns the effect."""
+        eff = Conclusion(self._name(), prior=self._prior(self.p.mid_prior_range))
+        self._effect_depth[eff] = node_depth
+        cocauses = []
+        for _ in range(self.p.max_fanin):
+            if self.rng.random() < self.p.cocause_prob:
+                k = self._cocause(eff, parent, cocauses, node_depth)
+                if k is not None:
+                    cocauses.append(k)
+        fresh = [k for k in cocauses if k not in self._effect_pool]
+        # A non-head effect with co-causes may be one conjunctive inference over
+        # its effect parent and its co-causes; the head's edge from the root is
+        # always a plain support / rebut (the branch's polarity).
+        conjoin = (head_polarity is None and cocauses
+                   and self.p.conjunction_prob > 0
+                   and self.rng.random() < self.p.conjunction_prob)
+        if conjoin:
+            eff.support_all([parent] + cocauses,
+                            leak=self._prior(self.p.conjunction_leak))
+        else:
+            if head_polarity == "support":
+                eff.support(parent, self._lr(*self.p.support_lr_range))
+            elif head_polarity == "attack":
+                eff.rebut(parent, lr=self._lr(*self.p.attack_lr_range))
+            else:
+                polarity = ("attack" if self.rng.random() < self.p.internal_attack_prob
+                            else "support")
+                self._attach(eff, parent, polarity)
+            self._decorate(eff, parent, depth=node_depth)
+            for k in cocauses:
+                polarity = ("attack" if self.rng.random() < self.p.internal_attack_prob
+                            else "support")
+                self._attach(eff, k, polarity)
+                if k in fresh:                     # a reused node already has structure
+                    self._decorate(eff, k, depth=node_depth)
+        self._effect_pool.append(eff)
+        self._effect_pool.extend(fresh)
+        if height > 1:
+            n_extra = sum(self.rng.random() < self.p.fanin_prob
+                          for _ in range(self.p.max_fanin))
+            heights = ([height - 1]
+                       + [self.rng.randint(1, height - 1) for _ in range(n_extra)])
+            for h in heights:
+                self._effect(eff, h, node_depth=node_depth + 1)
+        return eff
+
+    def _cocause(self, eff, parent, taken, node_depth):
+        """A co-cause for `eff`: a fresh premise, or with `share_prob` a node of
+        the effect branch under construction reused — an effect, a co-cause, or
+        an effect on the path back to the root; never the root, a cause-side
+        node, or an undercutter subgraph node, so sharing never leaves the
+        branch. A reused EFFECT must sit no deeper than `eff`'s parent
+        (`node_depth - 1`): a deeper one would open a root -> ... -> it -> eff
+        path longer than the branch's drawn depth. A reused co-cause premise is
+        a root and lengthens nothing. Returns None when a share was drawn but
+        nothing qualifies."""
+        if self.p.share_prob > 0 and self.rng.random() < self.p.share_prob:
+            cands = [n for n in self._effect_pool
+                     if n is not eff and n is not parent and n not in taken
+                     and n not in self._uc_nodes
+                     and self._effect_depth.get(n, 0) <= node_depth - 1]
+            return self.rng.choice(cands) if cands else None
+        return Premise(self._name(), prior=self._prior(self.p.leaf_prior_range))
 
 
 def assign_strict_edges(target, rng: random.Random, strict_prob: float) -> int:
@@ -646,6 +832,14 @@ def _build_one(rng, params) -> "ArgumentGenerator":
             g.add_support_branch()
         for _ in range(params.n_attack):
             g.add_attack_branch()
+    eff_depths = (params.depths[params.n_groups:]
+                  if params.depths is not None
+                  and len(params.depths) > params.n_groups else None)
+    for i in range(params.n_effects_support):
+        g.add_effect_branch("support", depth=eff_depths[i] if eff_depths else None)
+    for i in range(params.n_effects_attack):
+        g.add_effect_branch("attack", depth=(eff_depths[params.n_effects_support + i]
+                                             if eff_depths else None))
     if params.n_claims_range is not None:
         lo, _hi = params.n_claims_range
         guard = 0
@@ -677,7 +871,7 @@ def generate(seed: Optional[int] = None, *,
     (`n_support`/`n_attack`, depth, features) is set directly; the difficulty
     targets are screened, and `target_posterior` is reached by calibrating the root
     prior. Raises `RuntimeError` if no graph passes within `max_attempts`."""
-    from ..metrics import d_separated_groups, manipulability, max_depth
+    from ..metrics import d_separated_groups, effect_groups, manipulability, max_depth
     from ..metrics.solver_policy import screening_solver
 
     params = structural or StructuralParams()
@@ -713,6 +907,11 @@ def generate(seed: Optional[int] = None, *,
 
         n_dsep = len(d_separated_groups(bn, arg.target))
         if tgt.d_sep_groups is not None and n_dsep != tgt.d_sep_groups:
+            continue
+        if (tgt.effect_groups is not None
+                and len(effect_groups(bn, arg.target)) != tgt.effect_groups):
+            if verbose:
+                print(f"attempt {attempt}: effect groups != {tgt.effect_groups}")
             continue
         if tgt.max_d_sep_groups is not None and n_dsep > tgt.max_d_sep_groups:
             if verbose:

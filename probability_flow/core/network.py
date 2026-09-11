@@ -230,6 +230,25 @@ class BayesianNetwork:
         return cls(tuple(topo), compiled)
 
 
+def require_evidence(network: "BayesianNetwork", evidence) -> None:
+    """Guard the solvers take on every query: every observed node must be part
+    of the compiled network. An observation on a node outside it used to be
+    silently ignored by the loopy solver (the query answered as if nothing had
+    been observed) and to surface as a bare `KeyError` in the exact one; either
+    way the caller could not tell. The classic case is an EFFECT of an argument's
+    target that the compile did not include."""
+    if not evidence:
+        return
+    index = network.index
+    unknown = [n for n in evidence if n not in index]
+    if unknown:
+        names = ", ".join(repr(getattr(n, "name", n)) for n in unknown)
+        raise ValueError(
+            f"evidence on node(s) not in the network: {names}; a node must be "
+            "part of the compiled argument to be observed"
+        )
+
+
 def require_network(obj: object) -> "BayesianNetwork":
     """Guard the solvers take on construction: return `obj` if it is a compiled
     `BayesianNetwork`, else raise a `TypeError` that points at the likely fix.

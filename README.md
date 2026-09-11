@@ -61,7 +61,7 @@ Inference happens in three stages.
    one node as an input of another and returns the input, so upstream structure
    can be built inline. It takes a single node or a list, and a per-edge weight
    that is forwarded to the node's distribution.
-2. **Compile.** `target.compile()` walks the graph from the target, checks it
+2. **Compile.** `target.compile()` walks the graph around the target, checks it
    (acyclic, consistent shapes, one distribution per node), assigns a
    topological order, and freezes everything into an immutable
    `BayesianNetwork`. Authoring is ergonomic; the compiled form is vectorized.
@@ -170,7 +170,9 @@ joined by support / rebut / undermine / undercut / strict edges, then **compiles
 it to an ordinary `BayesianNetwork`**. All argumentation vocabulary lives here;
 `core/` stays free of it (ASPIC is the first of several planned domain wrappers —
 legal, medical, AI-safety — over the same core). Every argumentative edge is a
-method on its downstream node, so the whole graph traverses from the root target.
+method on its downstream node and is mirrored in the source's consumer index, so
+the whole graph — the target's evidence and, when it has any, its effects —
+traverses from the root target.
 
 ```python
 from probability_flow.aspic import Premise, Conclusion

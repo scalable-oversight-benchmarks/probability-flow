@@ -58,6 +58,7 @@ def _label(arg: "Argument", seed: int, used_optimize: bool) -> None:
     from ..metrics import (
         circuit_rank,
         d_separated_groups,
+        effect_groups,
         max_depth,
         posterior_range,
         upstream_size,
@@ -77,6 +78,8 @@ def _label(arg: "Argument", seed: int, used_optimize: bool) -> None:
         "manipulability": [round(float(pr.lo), 4), round(float(pr.hi), 4)],
         "manipulability_width": round(float(pr.hi - pr.lo), 4),
         "d_sep_count": len(d_separated_groups(bn, arg.target)),
+        # independent lines of consequence below the target (0 for a sink)
+        "effect_group_count": len(effect_groups(bn, arg.target)),
         "max_depth_metric": max_depth(bn, arg.target),
         "upstream_size": upstream_size(bn, arg.target),
         "circuit_rank": circuit_rank(bn),

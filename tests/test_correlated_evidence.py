@@ -223,7 +223,7 @@ def test_aspic_correlation_round_trips_through_json():
     arg = g.assemble()
 
     d = arg.to_dict()
-    assert d["version"] == "0.3"
+    assert d["version"] == "0.4"
     assert len(d["correlations"]) == 1 and d["correlations"][0]["coupling"] == -0.6
     # the correlated conclusion reports its CPD type
     gnode = next(n for n in d["nodes"] if n["type"] == "root")

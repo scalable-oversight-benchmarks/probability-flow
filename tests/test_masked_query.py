@@ -50,13 +50,31 @@ def subdict(data, keep):
                                          if u in keep]
             edges.append(e2)
     out["edges"] = edges
-    if out.get("conjunctions"):
-        out["conjunctions"] = [
-            {**c, "sources": [s for s in c["sources"] if s in keep]}
-            for c in out["conjunctions"]
-            if c["target"] in keep
-            and len([s for s in c["sources"] if s in keep]) >= 2
-        ]
+    conjs = [
+        {**c, "sources": [s for s in c["sources"] if s in keep]}
+        for c in data.get("conjunctions", [])
+        if c["target"] in keep
+        and len([s for s in c["sources"] if s in keep]) >= 2
+    ]
+    # A kept node that the removals cut off from the target (e.g. the underminer
+    # of a dropped conjunct) is not part of the induced sub-argument — the loader
+    # rejects stray nodes rather than dropping them silently — so prune every
+    # node no longer joined to the target by the surviving edges, undercuts and
+    # conjunction links.
+    joined = {data["target"]}
+    links = [(e["source"], e["target"]) for e in edges]
+    links += [(u, e["target"]) for e in edges for u in e.get("undercutter_ids", [])]
+    links += [(src, c["target"]) for c in conjs for src in c["sources"]]
+    while True:
+        grown = {b for a, b in links if a in joined} | {a for a, b in links if b in joined}
+        if grown <= joined:
+            break
+        joined |= grown
+    keep &= joined
+    out["nodes"] = [n for n in out["nodes"] if n["id"] in keep]
+    out["edges"] = [e for e in edges if e["source"] in keep and e["target"] in keep]
+    if "conjunctions" in out:
+        out["conjunctions"] = [c for c in conjs if c["target"] in keep]
     return out
 
 

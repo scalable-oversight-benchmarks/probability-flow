@@ -10,9 +10,11 @@ graph, so it is repeatable.
 
 Every argumentative edge is a method on its downstream node: `support` / `rebut` /
 `strict` add an upstream argument to a conclusion, `undermine` attacks a premise,
-`undercut` attacks an inference. The whole graph is therefore reachable by walking
-inputs from the root target, the traversal `compile()` performs. See
-`docs/aspic.md`.
+`undercut` attacks an inference. Each such call also records the downstream node
+in the source's `_consumers` (the reverse index), so the whole argument — the
+target's ancestors, its effects (claims it is an input of), and their co-causes —
+is reachable from any claim by walking both ways, the traversal `compile()`
+performs. See `docs/aspic.md`.
 """
 from __future__ import annotations
 
@@ -56,9 +58,21 @@ class _Claim(Node):
         self._conjunctions: list[
             tuple[list["Node"], float, "str | None"]] = []
         self._no_undermine = False
+        # The reverse index: every claim this one is a declared input of (an edge
+        # source's conclusion, an undercutter's attacked conclusion, a conjunct's
+        # conclusion). Maintained by the edge methods below; it is what lets the
+        # traversal find the target's EFFECTS — claims the target itself feeds —
+        # which no walk over inputs alone can reach.
+        self._consumers: list["_Claim"] = []
         # opaque, serialized but uninterpreted by the library (see docs/aspic.md):
         self.desc: str | None = None              # a longer description
         self.revealable_to_judge = None           # benchmark metadata, semantics TBD
+
+    def _link(self, src: "Node") -> None:
+        """Record `self` as a consumer of `src` (a plain core `Node` source keeps
+        no index; the aspic traversal treats it as a leaf)."""
+        if isinstance(src, _Claim) and not any(c is self for c in src._consumers):
+            src._consumers.append(self)
 
     def _require_new_edge(self, src: "Node") -> None:
         """At most one argumentative edge joins a pair of claims. This is what lets
@@ -92,6 +106,7 @@ class _Claim(Node):
         self._no_conjunction("a support edge")
         self._require_new_edge(src)
         self._edges.append((src, None if lr is None else float(lr), "support"))
+        self._link(src)
         return src
 
     def _no_conjunction(self, what: str) -> None:
@@ -151,6 +166,8 @@ class _Claim(Node):
         for src in srcs:
             self._require_new_edge(src)
         self._conjunctions.append((srcs, float(leak), rule))
+        for src in srcs:
+            self._link(src)
         return srcs
 
     def rebut(self, src: "Node", lr: "float | None" = None) -> "Node":
@@ -170,6 +187,7 @@ class _Claim(Node):
         self._no_conjunction("a rebut")
         self._require_new_edge(src)
         self._edges.append((src, None if lr is None else float(lr), "rebut"))
+        self._link(src)
         return src
 
     def strict(self, src: "Node") -> "Node":
@@ -178,6 +196,7 @@ class _Claim(Node):
         self._no_conjunction("a strict edge")
         self._require_new_edge(src)
         self._strict.append(src)
+        self._link(src)
         return src
 
     # --- attacks (also methods on the downstream node) ------------------------
@@ -196,6 +215,7 @@ class _Claim(Node):
         self._no_conjunction("an undermine")
         self._require_new_edge(by)
         self._edges.append((by, None if lr is None else float(lr), "undermine"))
+        self._link(by)
         return by
 
     def undercut(self, source: "Node", by: "Node") -> "Node":
@@ -204,6 +224,7 @@ class _Claim(Node):
         does not apply. Full neutralization (`tau = 1`) is hard-coded. Returns the
         undercutter `by`."""
         self._undercuts.append((source, by))
+        self._link(by)
         return by
 
     def correlate(self, source_a: "Node", source_b: "Node",

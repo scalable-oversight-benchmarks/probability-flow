@@ -13,6 +13,13 @@ apart when too close, pulled together when too far — so each branch clusters
 instead of spreading maximally, while the radius stays pinned to the depth ring so
 the root remains centred.
 
+A target with EFFECTS (claims it feeds, see `aspic.compile`) keeps the centre.
+Its effect side — the effects, their descendants and their co-causes — rings
+outward by the mirror rule (`image._depths`: longest path away from the target)
+and takes one contiguous arc centred on the bottom, sized by its node count, one
+sector per `effect_groups` group; the cause branches fan over the rest. A
+sink-rooted network has no effect side and lays out exactly as before.
+
 `radial_positions(bn, target)` returns `{node: (x, y)}` for feeding the renderer
 via `render(..., layout="radial")`.
 """
@@ -20,80 +27,101 @@ from __future__ import annotations
 
 import numpy as np
 
-from .image import R_NODE, _layers
+from .image import R_NODE, _depths, _layers
 
 _COLLIDE = 2.3   # hard-core collision kicks in within this * R_NODE (the min node gap)
+_EFFECT_ARC_CENTRE = 1.5 * np.pi   # the effect side hangs below the target
 
 
 def _sink(bn):
-    """The root: the one node that feeds nothing (no outgoing edge)."""
+    """The default root: the first node that feeds nothing (no outgoing edge).
+    Right for a sink-rooted network; a network whose target has effects must
+    name its target, since there the sink is an effect."""
     used = {i for n in bn.nodes for i in bn.compiled_cpd(n).inputs}
     sinks = [n for n in bn.nodes if n not in used]
     return sinks[0] if sinks else bn.nodes[-1]
 
 
-def _radial_angles(bn, target, inputs_of, gap_frac):
-    from ..metrics import d_separated_groups
+def _radial_angles(bn, target, outward, depth, gap_frac):
+    """Angle per node. `outward[n]` are n's neighbours one ring farther from the
+    target and `depth[n]` its ring (both from `image._depths`); on a sink-rooted
+    network `outward` is just each node's inputs."""
+    from ..metrics import d_separated_groups, effect_groups
 
     # Sort the groups and their parents by node id. d_separated_groups returns sets,
     # whose iteration order is hash-seed-dependent; without this the whole layout
     # (and its crossing count) varies between processes for the same network.
-    groups = sorted(d_separated_groups(bn, target),
-                    key=lambda g: min(n.id for n in g.nodes))
+    cause_groups = sorted(d_separated_groups(bn, target),
+                          key=lambda g: min(n.id for n in g.nodes))
+    eff_groups = sorted(effect_groups(bn, target),
+                        key=lambda g: min(n.id for n in g.nodes))
 
-    def dfs_leaves(parents):
+    def dfs_leaves(heads):
         seen, order = set(), []
 
         def rec(n):
             if n in seen:
                 return
             seen.add(n)
-            if not inputs_of[n]:
+            if not outward[n]:
                 order.append(n)
             else:
-                for i in inputs_of[n]:
+                for i in outward[n]:
                     rec(i)
-        for p in parents:
+        for p in heads:
             rec(p)
         return order
 
-    group_nodes = [(g, dfs_leaves(sorted(g.parents, key=lambda n: n.id)))
-                   for g in groups]
-    group_nodes = [(g, gl) for g, gl in group_nodes if gl]
+    cause = [(g, dfs_leaves(sorted(g.parents, key=lambda n: n.id)))
+             for g in cause_groups]
+    cause = [(g, gl) for g, gl in cause if gl]
+    eff = [(g, dfs_leaves(sorted(g.children, key=lambda n: n.id)))
+           for g in eff_groups]
+    eff = [(g, gl) for g, gl in eff if gl]
     nodes = list(bn.nodes)
-    if not group_nodes:                             # no leaf reaches the root
+    if not cause and not eff:                       # no leaf reaches the root
         return {n: 2.0 * np.pi * i / max(1, len(nodes)) for i, n in enumerate(nodes)}
 
-    ng = len(group_nodes)
+    ng = len(cause) + len(eff)
     # Each branch gets a contiguous arc whose width is proportional to its NODE count
     # (not just its leaf count), so a deep, node-heavy branch fans across a wide arc
     # rather than collapsing into a narrow spoke that drags the layout off-centre.
     # Leaves spread evenly inside the arc; a small inter-branch gap keeps branches
-    # distinct.
-    total = sum(len(g.nodes) for g, _ in group_nodes) or 1
+    # distinct. The effect groups, when there are any, sit together in one block
+    # centred on the bottom; the cause groups take the rest of the circle.
+    total = sum(len(g.nodes) for g, _ in cause + eff) or 1
     gap = (gap_frac * 2 * np.pi / ng) if ng > 1 else 0.0
     span = 2 * np.pi - gap * ng
 
-    leaf_angle: dict = {}
-    cursor = gap / 2.0
-    for g, gl in group_nodes:
-        width = span * (len(g.nodes) / total)
-        m = max(1, len(gl))
-        for k, leaf in enumerate(gl):
-            leaf_angle[leaf] = cursor + width * ((k + 0.5) / m)
-        cursor += width + gap
+    def place(block, cursor):
+        for g, gl in block:
+            width = span * (len(g.nodes) / total)
+            m = max(1, len(gl))
+            for k, leaf in enumerate(gl):
+                leaf_angle[leaf] = cursor + width * ((k + 0.5) / m)
+            cursor += width + gap
+        return cursor
 
-    # Tidy-tree internal placement: work bottom-up (deepest first; a node's inputs
-    # are always strictly deeper, so they are placed first) and set each internal
-    # node to the circular mean of its DIRECT children's angles. A node then sits
-    # centred over its inputs and a branching subtree fans out, instead of every
-    # internal node collapsing onto its whole subtree's leaf-centroid.
-    layer = _layers(nodes, [{"u": i, "v": n} for n in nodes for i in inputs_of[n]])
+    leaf_angle: dict = {}
+    if eff:
+        eff_block = (span * sum(len(g.nodes) for g, _ in eff) / total
+                     + gap * (len(eff) - 1))
+        cursor = place(eff, _EFFECT_ARC_CENTRE - eff_block / 2.0)
+        place(cause, cursor + gap)
+    else:
+        place(cause, gap / 2.0)
+
+    # Tidy-tree internal placement: work from the outermost ring inward (a node's
+    # outward neighbours are always strictly farther, so they are placed first)
+    # and set each internal node to the circular mean of its DIRECT outward
+    # neighbours' angles. A node then sits centred over them and a branching
+    # subtree fans out, instead of every internal node collapsing onto its whole
+    # subtree's leaf-centroid.
     ang: dict = dict(leaf_angle)
-    for n in sorted(nodes, key=lambda x: (-layer.get(x, 0), x.id)):
+    for n in sorted(nodes, key=lambda x: (-(depth.get(x) or 0), x.id)):
         if n in ang:
             continue
-        ch = [ang[i] for i in inputs_of[n] if i in ang]
+        ch = [ang[i] for i in outward[n] if i in ang]
         if ch:
             ang[n] = float(np.arctan2(sum(np.sin(c) for c in ch),
                                       sum(np.cos(c) for c in ch)))
@@ -222,22 +250,26 @@ def _setup(bn, target, *, ring, gap_frac, k_anchor, dsep_rep, init):
     locally instead of recomputing it from scratch. `r0` is each node's starting
     radius (the previous radius, or a new node's spawn radius), used to ease the
     radial transition when a node's depth ring changes."""
-    from ..metrics import d_separated_groups
+    from ..metrics import d_separated_groups, effect_groups
 
     target = target if target is not None else _sink(bn)
     nodes = list(bn.nodes)
     idx = {n: i for i, n in enumerate(nodes)}
     inputs_of = {n: list(bn.compiled_cpd(n).inputs) for n in nodes}
     edge_dicts = [{"u": inp, "v": n} for n in nodes for inp in inputs_of[n]]
+    # rings around the target on both sides (`image._depths`); a node in a
+    # separate component has no ring of its own: keep it where the plain
+    # layering puts it, or on a ring of its own beyond everything if that is
+    # the centre — never piled on top of the target
+    ring_of, _effect, outward = _depths(nodes, edge_dicts, target)
     layer = _layers(nodes, edge_dicts)
-    # `_layers` gives the root (the sink) depth 0; a disconnected node feeds nothing
-    # so it also lands at 0. Push such orphans out to their own ring rather than
-    # piling them on top of the root at the centre.
-    maxl = max(layer.values(), default=0)
-    depth = np.array([0.0 if n is target else float(layer[n] or maxl + 1)
+    maxl = max((d for d in ring_of.values() if d is not None), default=0)
+    depth = np.array([0.0 if n is target else
+                      float(ring_of[n] if ring_of[n] is not None
+                            else (layer[n] or maxl + 1))
                       for n in nodes])
 
-    ang = _radial_angles(bn, target, inputs_of, gap_frac)
+    ang = _radial_angles(bn, target, outward, ring_of, gap_frac)
     R = depth * ring
     root_i = idx[target]
     pos = np.array([[R[idx[n]] * np.cos(ang[n]), R[idx[n]] * np.sin(ang[n])]
@@ -261,7 +293,8 @@ def _setup(bn, target, *, ring, gap_frac, k_anchor, dsep_rep, init):
         pos[root_i] = [0.0, 0.0]
     r0 = np.hypot(pos[:, 0], pos[:, 1])
 
-    groups = d_separated_groups(bn, target)
+    # every group on either side repels the others harder (`dsep_rep`)
+    groups = list(d_separated_groups(bn, target)) + list(effect_groups(bn, target))
     ng = max(1, len(groups))
     # many independent branches balance themselves around the root, so a light
     # anchor lets them cluster; few (a densely shared blob) have nothing to fan,
@@ -367,8 +400,10 @@ def radial_positions(bn, target=None, *, ring=2.9, relax=True, iters=500,
                      gap_frac=0.22, k_anchor=0.18, dsep_rep=1.8, init=None,
                      uncross=True):
     """`{node: (x, y)}` for a root-centred radial layout. `target` defaults to the
-    network's sink (its root). The d-separation assignment fans each branch around
-    the root; with `relax`, repulsion then evens out the angular spacing (without
+    network's sink (its root) — pass it explicitly for a target that has effects,
+    since there the sink is an effect. The d-separation assignment fans each
+    branch around the root (the effect side, if any, in one arc at the bottom);
+    with `relax`, repulsion then evens out the angular spacing (without
     collapsing that spread — see `_relax`) while depths stay ringed. With `uncross`,
     a final pass reorders loop nodes to cut edge crossings (a no-op on polytrees,
     gated so it never adds crossings). `init` warm-starts from a previous layout

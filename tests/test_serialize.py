@@ -254,7 +254,7 @@ def test_conjunction_serializes_in_its_own_array():
     murderer.support_all([a, b], leak=0.1, rule="means and motive")
     data = murderer.assemble().to_dict()
 
-    assert data["version"] == "0.3"
+    assert data["version"] == "0.4"
     assert len(data["conjunctions"]) == 1
     conj = data["conjunctions"][0]
     assert conj["target"] == "x-is-the-murderer"

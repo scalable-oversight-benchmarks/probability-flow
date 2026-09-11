@@ -65,6 +65,21 @@ def create_app():
             raise HTTPException(400, str(exc))
         return {"state": session.state(), "frames": frames}
 
+    @app.post("/api/add_effect")
+    async def add_effect(req: Request):
+        body = await req.json()
+        try:
+            frames = session.add_effect(
+                source_id=int(body["source_id"]),
+                name=str(body.get("name", "")).strip(),
+                kind=str(body.get("kind", "support")),
+                lr=(None if body.get("lr") in (None, "") else float(body["lr"])),
+                prior=float(body.get("prior", 0.5)),
+            )
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(400, str(exc))
+        return {"state": session.state(), "frames": frames}
+
     @app.post("/api/lr")
     async def set_lr(req: Request):
         body = await req.json()
