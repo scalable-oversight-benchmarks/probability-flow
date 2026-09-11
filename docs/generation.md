@@ -71,6 +71,11 @@ stays inside the branch. `depths` may list the effect branches too (cause
 branches first, then effect support, then effect attack); with only the cause
 entries the effect depths are drawn. `DifficultyTargets.effect_groups` screens
 the realized effect-group count.
+An undercutter head may grow effects too (`undercutter_effect_prob`, default
+0): one effect tree below it, built with the same machinery on a pool of its
+own, at a depth from the depth band clamped to the budget left below the
+attacked edge, and walled with the rest of the undercutter subgraph.
+
 Every effect branch is built from fresh nodes, so it is exactly one
 `metrics.effect_groups` group, d-separated from the others given the root; the
 cause-side `K` is untouched by effects. Effect priors come from
@@ -211,6 +216,11 @@ runs projected gradient descent over the root's prior *and* edge LRs (other subt
 held fixed), writing the result back. The same forward pass gives **sensitivities**
 — `d p_root / d parameter` for every prior and LR via `jax.grad` — a per-parameter
 importance signal. (Do not port the core to JAX; only this fixed-structure step.)
+The value optimizer (`aspic/optimize.py`) keeps rule 1 of the strict
+classification while it tunes: every strict edge carries the inequality
+`prior(target) >= prior(source)` in the solve (`strict_order=True`), so a tuned
+graph still passes the check it was generated under — the earlier tuning pass
+inverted about one strict edge in six.
 
 ## The generation loop — hybrid (rejection now, optimization later)
 

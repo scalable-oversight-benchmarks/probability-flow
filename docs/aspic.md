@@ -95,7 +95,16 @@ rest of the inference it attacks. `compile()` warns (an `ArgumentWarning`, never
 an error) when an undercutter shares leaf premises with *any* parent of the
 attacked conclusion — the attacked source, or a fellow parent such as an
 effect's co-cause — or with another undercutter on the same node; any of those
-closes a loop through the conclusion.
+closes a loop through the conclusion. An undercutter's own subgraph
+(`compile._subgraph`) may itself have EFFECTS — claims the undercutter head feeds,
+with co-causes of their own — the undercutter's ancestry plus its effects and
+their ancestry, never crossing an undercut attachment in either direction, so
+it stays the side-debate. Subgraphs partition the argument: the main graph and
+one subgraph per undercutter, each joined to the structure it attacks by that
+single undercut and nothing else. An undercutter of an edge *inside* another
+undercutter's subgraph (a nested undercutter) owns a subgraph of its own — with
+causes and effects like any other — disjoint from the one it sits in. The
+disjointness check covers each subgraph whole, an effect's co-cause included.
 
 ## Authoring API (proposed)
 

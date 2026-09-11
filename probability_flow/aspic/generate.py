@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .argument import Axiom, Conclusion, Premise, _Claim
-from .compile import _ancestors, _reachable
+from .compile import _ancestors, _reachable, _subgraph
 from .handle import Argument
 
 
@@ -111,6 +111,18 @@ class StructuralParams:
                                              # uniformly from it;
                                              # P(fires | all antecedents) = 1 - leak
     axiom_prob: float = 0.2                  # per leaf
+    undercutter_effect_prob: float = 0.0     # per undercutter: its head grows ONE
+                                             # effect tree below it (an undercutter
+                                             # subgraph may have descendants of its
+                                             # head, like the root has effects): the
+                                             # effect-branch machinery — fan-out from
+                                             # max_fanin / fanin_prob, co-causes from
+                                             # cocause_prob, polarity from
+                                             # internal_attack_prob — at a depth from
+                                             # the depth band clamped to the remaining
+                                             # budget; fresh nodes, walled with the
+                                             # rest of the subgraph. 0 = today's
+                                             # graphs, byte for byte
     undercutter_depth_range: Optional[tuple] = None
                                              # undercutter sub-argument depth (1 = bare
                                              # premise). None -> (1, 3). Both ends are
@@ -168,6 +180,8 @@ class StructuralParams:
             raise ValueError("n_effects_support and n_effects_attack must be >= 0")
         if not 0.0 <= self.cocause_prob <= 1.0:
             raise ValueError("cocause_prob must be a probability in [0, 1]")
+        if not 0.0 <= self.undercutter_effect_prob <= 1.0:
+            raise ValueError("undercutter_effect_prob must be a probability in [0, 1]")
         if self.n_groups < 1:
             raise ValueError("need at least one branch (n_support + n_attack >= 1)")
         if (self.depths is not None
@@ -465,7 +479,9 @@ class ArgumentGenerator:
         return out
 
     def _mark_uc(self, node) -> None:
-        for c in _ancestors(node):
+        """Wall the undercutter's whole subgraph — its ancestry and, when it
+        has any, the effects below its head and their co-causes."""
+        for c in _subgraph(node):
             if isinstance(c, _Claim):
                 self._uc_nodes.add(c)
 
@@ -510,7 +526,31 @@ class ArgumentGenerator:
         if self.rng.random() < self.p.undercut_prob:
             by = self._undercutter(depth)
             downstream.undercut(source, by=by)
+            self._undercutter_effects(by, depth)
             self._mark_uc(by)
+
+    def _undercutter_effects(self, by, attacked_depth: int) -> None:
+        """With `undercutter_effect_prob`, grow ONE effect tree below the
+        undercutter head `by` — claims the undercutter feeds — using the
+        effect-branch machinery (`_effect`) on a pool of its own, so any
+        sharing stays inside this undercutter's subgraph. The tree's depth is
+        drawn from the depth band and clamped to the budget left below the
+        attacked edge (`max_depth - attacked_depth`), so nested decorations
+        keep terminating. Draws no randomness when the knob is off."""
+        if self.p.undercutter_effect_prob <= 0:
+            return
+        if self.rng.random() >= self.p.undercutter_effect_prob:
+            return
+        budget = self.p.max_depth - attacked_depth
+        if budget < 1:
+            return
+        depth = min(self._depth(), budget)
+        outer = self._effect_pool
+        self._effect_pool = []
+        try:
+            self._effect(by, depth, node_depth=attacked_depth + 1)
+        finally:
+            self._effect_pool = outer
 
     # --- the effect side ------------------------------------------------------
 

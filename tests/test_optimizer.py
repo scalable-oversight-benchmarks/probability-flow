@@ -22,6 +22,7 @@ from probability_flow.aspic import StructuralParams, generate  # noqa: E402
 from probability_flow.aspic.argument import Conclusion, Premise  # noqa: E402
 from probability_flow.aspic.optimize import (  # noqa: E402
     InfeasibleTargetError,
+    OptimizeError,
     achievable_interval,
     optimize,
 )
@@ -313,3 +314,85 @@ def test_gate_admits_target_below_the_naive_corner():
     assert lo_reported < 0.0196          # the old all-lo/all-hi floor
     new = optimize(arg, target_posterior=0.01, posterior_tol=0.01)
     assert abs(new.posterior(new.target) - 0.01) < 0.01
+
+
+# ---------------------------------------------------------------------------
+# Strict-edge prior ordering survives tuning (rule 1 of assign_strict_edges)
+# ---------------------------------------------------------------------------
+
+def _strict_pairs(arg):
+    from probability_flow.aspic.argument import _Claim
+    from probability_flow.aspic.compile import _reachable
+    return [(src, c) for c in _reachable(arg.target) if isinstance(c, _Claim)
+            for src in c._strict]
+
+
+def _inversions(arg):
+    return [(s.name, c.name) for s, c in _strict_pairs(arg) if c.prior < s.prior]
+
+
+def test_tuning_keeps_strict_edge_prior_ordering():
+    import warnings
+
+    from probability_flow.aspic.generate import StructuralParams, generate
+    # polytrees without undercutters: the optimizer's forward pass is then the
+    # exact posterior, so the target can be checked on the tuned argument
+    p = StructuralParams(strict_prob=0.3, undercut_prob=0.0, max_depth=4,
+                         n_support=3, n_attack=1, root_prior=0.5)
+    inverted_without = 0
+    checked = 0
+    for seed in range(12):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arg = generate(seed=seed, structural=p)
+        if not _strict_pairs(arg):
+            continue
+        assert _inversions(arg) == []                    # the generator's guarantee
+        pin = {("prior", arg.target.name): (0.5, 0.5)}
+        for target in (0.15, 0.85):
+            try:
+                loose = optimize(arg, target_posterior=target, param_limits=pin,
+                                 strict_order=False)
+            except (InfeasibleTargetError, OptimizeError):
+                continue
+            inverted_without += len(_inversions(loose))
+            try:
+                tuned = optimize(arg, target_posterior=target, param_limits=pin)
+            except OptimizeError:
+                continue                                 # ordering pinned what the target needed
+            checked += 1
+            assert _inversions(tuned) == [], (seed, target)
+            assert abs(tuned.posterior() - target) <= 0.02
+    assert checked >= 5
+    assert inverted_without > 0                          # the fix has something to fix
+
+
+def test_strict_order_bounds_a_free_source_under_a_frozen_target():
+    """T strictly entails from the premise S and also takes a defeasible
+    support; T's own prior sits on its divorced helper and is frozen, so with
+    every other parameter pinned the only way to raise the root is to raise S —
+    which the ordering caps at T's prior."""
+    from probability_flow.aspic import Conclusion, Premise
+    t = Conclusion("T", prior=0.35)
+    t.strict(Premise("S", prior=0.3))
+    t.support(Premise("E", prior=0.4), lr=3.0)
+    root = Conclusion("Root", prior=0.5)
+    root.support(t, lr=4.0)
+    root.support(Premise("Other", prior=0.4), lr=2.0)
+    arg = root.assemble()
+    pin = {("prior", "Root"): (0.5, 0.5), ("prior", "E"): (0.4, 0.4),
+           ("prior", "Other"): (0.4, 0.4),
+           ("lr", ("T", "Root")): (4.0, 4.0), ("lr", ("Other", "Root")): (2.0, 2.0),
+           ("lr", ("E", "T")): (3.0, 3.0)}
+    from probability_flow.aspic.optimize import achievable_interval
+    _lo, hi = achievable_interval(arg, param_limits=pin)
+    target = hi - 0.01                                     # needs S near its top
+    loose = optimize(arg, target_posterior=target, param_limits=pin, strict_order=False)
+    s_loose = next(c for s_, c_ in _strict_pairs(loose) for c in (s_,) if c.name == "S")
+    assert s_loose.prior > 0.35 + 1e-6                     # the ordering would be binding
+    try:
+        tuned = optimize(arg, target_posterior=target, param_limits=pin)
+    except OptimizeError:
+        return                                             # capped S cannot reach it: correct
+    s_t, t_t = _strict_pairs(tuned)[0]
+    assert s_t.prior <= t_t.prior + 1e-6

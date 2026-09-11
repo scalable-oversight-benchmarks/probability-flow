@@ -176,7 +176,61 @@ def _depths(nodes: Sequence, edges: Sequence[dict], target) -> tuple:
     for n in nodes:
         if n in effect:
             eff_depth(n)
-        elif n not in cause:
+
+    # Attached effects: nodes joined to the cause side elsewhere than at the
+    # target — the effects of an undercutter head (and their co-causes). They
+    # hang off their cause-side anchor: rings continue outward from the
+    # anchor's own ring, and the anchor lists them as outward neighbours so
+    # the tidy placement keeps them in the anchor's sector.
+    rest = {n for n in nodes if n not in cause and n not in effect}
+    if rest:
+        adist: dict = {}
+        anchor_depth: dict = {}
+        frontier = []
+        for n in rest:
+            for m in succ[n] + pred[n]:
+                if m in cause and m is not target:
+                    adist[n] = 1
+                    anchor_depth[n] = depth[m]
+                    frontier.append(n)
+                    outward[m].append(n)
+                    break
+        while frontier:
+            nxt = []
+            for n in frontier:
+                for m in succ[n] + pred[n]:
+                    if m in rest and m not in adist:
+                        adist[m] = adist[n] + 1
+                        anchor_depth[m] = anchor_depth[n]
+                        nxt.append(m)
+            frontier = nxt
+        attached = set(adist)
+        a_in: dict = {n: [] for n in attached}
+        for n in attached:
+            outward[n] = []
+        for e in edges:
+            u, v = e["u"], e["v"]
+            if u not in attached and v not in attached:
+                continue
+            du, dv = adist.get(u, 0), adist.get(v, 0)
+            near, far = (u, v) if du <= dv else (v, u)
+            if far in attached:
+                a_in[far].append(near)
+                if near in attached:
+                    outward[near].append(far)
+
+        def att_depth(n):
+            if depth.get(n) is None:
+                depth[n] = 1 + max((att_depth(m) if m in attached
+                                    else (depth[m] or 0)) for m in a_in[n])
+            return depth[n]
+
+        for n in attached:
+            att_depth(n)
+        effect |= attached
+
+    for n in nodes:
+        if n not in cause and n not in effect:
             depth[n] = None
             outward[n] = list(pred[n])
     return depth, effect, outward
@@ -439,6 +493,51 @@ def _route_rad(start, end, obstacles, *, buffer=_CLEAR_BUFFER, center=None):
     return best_rad
 
 
+def _edge_geometries(nodes, edges, pos, marker_of, center=None):
+    """Where every edge is drawn: `(edge, start, end, rad)` per edge, in input
+    order. A node-to-node edge runs border to border (with a small gap before
+    the head) and is bowed by `_route_rad` around any node its straight line
+    would cross. An edge that ATTACKS another edge (`attacks=(a, b)`, an
+    undercut) is straight and lands on the MIDPOINT OF THE ARC the attacked
+    edge is actually drawn as — a bowed edge's arc, not its chord — so the
+    head meets the line whatever its curvature. Two passes: node edges first,
+    so the attacked geometry exists whichever order the edges were listed in."""
+    geo = {}
+    order = []
+    for e in edges:
+        if "attacks" in e:
+            continue
+        cu, cv = pos[e["u"]], pos[e["v"]]
+        start = _boundary(cu, cv, marker_of(e["u"]))
+        end = _boundary(cv, cu, marker_of(e["v"]))
+        gdx, gdy = start[0] - end[0], start[1] - end[1]
+        gd = math.hypot(gdx, gdy) or 1.0
+        end = (end[0] + gdx / gd * 0.06, end[1] + gdy / gd * 0.06)  # small gap
+        # bow the (solid) edge around any node it would otherwise cross.
+        obstacles = [(pos[n], R_NODE) for n in nodes
+                     if n is not e["u"] and n is not e["v"]]
+        rad = _route_rad(start, end, obstacles, center=center)
+        item = (e, start, end, rad)
+        order.append(item)
+        if e.get("arrow", True):
+            geo.setdefault((e["u"], e["v"]), item)
+    out = []
+    for e in edges:
+        if "attacks" not in e:
+            out.append(next(item for item in order if item[0] is e))
+            continue
+        a, b = e["attacks"]
+        hit = geo.get((a, b))
+        if hit is not None:                        # the arc's midpoint
+            _e, s0, e0, r0 = hit
+            end = _bezier_point(s0, _ctrl_for_rad(s0, e0, r0), e0, 0.5)
+        else:                                      # attacked edge not drawn here
+            end = ((pos[a][0] + pos[b][0]) / 2, (pos[a][1] + pos[b][1]) / 2)
+        start = _boundary(pos[e["u"]], end, marker_of(e["u"]))
+        out.append((e, start, end, 0.0))
+    return out
+
+
 def _arrow(ax, start, end, *, color, linestyle, lw, rad=0.0, arrow=True):
     """Draw an arrow, optionally bowed by `rad` (matplotlib `arc3` curvature) to
     route around a node. A dashed/dotted edge is split into a dashed shaft and a
@@ -539,24 +638,8 @@ def draw_layered(
         fig.canvas.draw()                 # finalise the transform so label fitting
         #                                   sees the real on-screen node size
 
-        for e in edges:
-            cu = pos[e["u"]]
-            rad = 0.0
-            if "attacks" in e:                         # arrow lands on another edge
-                a, b = e["attacks"]
-                end = ((pos[a][0] + pos[b][0]) / 2, (pos[a][1] + pos[b][1]) / 2)
-                start = _boundary(cu, end, marker_of(e["u"]))
-            else:                                       # arrow lands on node v
-                cv = pos[e["v"]]
-                start = _boundary(cu, cv, marker_of(e["u"]))
-                end = _boundary(cv, cu, marker_of(e["v"]))
-                gdx, gdy = start[0] - end[0], start[1] - end[1]
-                gd = math.hypot(gdx, gdy) or 1.0
-                end = (end[0] + gdx / gd * 0.06, end[1] + gdy / gd * 0.06)  # small gap
-                # bow the (solid) edge around any node it would otherwise cross.
-                obstacles = [(pos[n], R_NODE) for n in nodes
-                             if n is not e["u"] and n is not e["v"]]
-                rad = _route_rad(start, end, obstacles, center=center)
+        for e, start, end, rad in _edge_geometries(nodes, edges, pos, marker_of,
+                                                    center):
             _arrow(ax, start, end, color=e.get("color", _NEUTRAL_EDGE),
                    linestyle=e.get("style", "-"), lw=e.get("width", 1.7), rad=rad,
                    arrow=e.get("arrow", True))

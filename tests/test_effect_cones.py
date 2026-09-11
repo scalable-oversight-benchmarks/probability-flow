@@ -9,6 +9,7 @@ import pytest
 
 from probability_flow import ExactSolver, LoopySolver
 from probability_flow.aspic import Argument, Conclusion, Premise
+from probability_flow.aspic.argument import _Claim
 from probability_flow.aspic.compile import _ancestors, _reachable
 from probability_flow.aspic.handle import SCHEMA_VERSION
 
@@ -633,3 +634,210 @@ def test_undercut_disjointness_covers_cocauses_and_fellow_undercutters():
     u4.support(ps, lr=2.0)
     t4.undercut(s4, by=u4)
     assert any("attacked source" in m and "Ps4" in m for m in _warns(t4.compile))
+
+
+# ── undercutter subgraphs with descendants (item 32) ─────────────────────
+
+def _uc_effect_graph():
+    """T <- A, the A -> T edge undercut by U; U -> V <- K (an effect of the
+    undercutter with a co-cause). Returns (t, a, u, v, k)."""
+    t = Conclusion("T")
+    a = t.support(Premise("A"), lr=3.0)
+    u = Conclusion("U")
+    u.support(Premise("Pu"), lr=2.0)
+    t.undercut(a, by=u)
+    v = Conclusion("V")
+    v.support(u, lr=4.0)
+    k = v.support(Premise("K"), lr=2.0)
+    return t, a, u, v, k
+
+
+def test_undercutter_subgraph_includes_its_effects_and_stops_at_the_attacked_node():
+    from probability_flow.aspic.compile import _subgraph
+    t, a, u, v, k = _uc_effect_graph()
+    assert _names(_subgraph(u)) == ["K", "Pu", "U", "V"]
+    assert _names(_ancestors(u)) == ["Pu", "U"]          # ancestry alone, as before
+    assert "T" not in _names(_subgraph(u)) and "A" not in _names(_subgraph(u))
+    # from an effect of the undercutter the same subgraph comes back
+    assert _names(_subgraph(v)) == _names(_subgraph(u))
+    # the whole argument still compiles the effect and its co-cause
+    assert {"V", "K"} <= {n.name for n in t.compile().nodes}
+
+
+def test_disjointness_check_sees_an_effects_cocause():
+    """An undercutter whose EFFECT shares a co-cause with the attacked source
+    is flagged, though the undercutter's own ancestry is disjoint."""
+    t = Conclusion("T")
+    src = Conclusion("Src")
+    t.support(src, lr=3.0)
+    shared = src.support(Premise("Shared"), lr=2.0)
+    u = Conclusion("U")
+    u.support(Premise("Pu"), lr=2.0)
+    t.undercut(src, by=u)
+    v = Conclusion("V")
+    v.support(u, lr=2.0)
+    v.support(shared, lr=2.0)                               # the loop
+    msgs = _warns(t.compile)
+    assert any("attacked source" in m and "Shared" in m for m in msgs), msgs
+
+
+def test_generator_grows_effects_below_undercutters():
+    from probability_flow.aspic.compile import _subgraph
+    from probability_flow.aspic.generate import StructuralParams
+    p = StructuralParams(undercut_prob=0.6, undercutter_effect_prob=1.0,
+                         cocause_prob=0.3, max_depth=3, strict_prob=0.0)
+    grown = 0
+    for seed in range(6):
+        g, arg = _gen(seed, p)
+        cause, _effect = _sides(arg)
+        for c in cause:
+            for src, by in c._undercuts:
+                sub = set(_subgraph(by))
+                below = sub - set(_ancestors(by))
+                grown += len(below)
+                assert sub <= g._uc_nodes | {n for n in sub if not isinstance(n, _Claim)}
+                # the subgraph never reaches the attacked conclusion or its source
+                assert c not in sub and src not in sub
+                # everything below is an effect of the head or in an effect's
+                # own ancestry (a co-cause); a nested undercutter is not here —
+                # it owns a subgraph of its own
+                effects = [d for d in below if by in _ancestors(d)]
+                assert effects
+                assert all(any(n in _ancestors(d) for d in effects) for n in below)
+                from probability_flow.aspic.compile import _is_undercutter
+                assert not any(_is_undercutter(n) for n in below)
+    assert grown > 0
+    # the head's effect edge takes the internal polarity coin (rebut possible)
+    from probability_flow.aspic.compile import _reachable
+    kinds = set()
+    for seed in range(20):
+        g, arg = _gen(seed, StructuralParams(undercut_prob=0.8, undercutter_effect_prob=1.0,
+                                             internal_attack_prob=0.5, max_depth=3,
+                                             strict_prob=0.0, cocause_prob=0.0))
+        for c in _reachable(arg.target):
+            if isinstance(c, _Claim):
+                for s, _lr, kind in c._edges:
+                    if any(by is s for k2 in _reachable(arg.target) if isinstance(k2, _Claim)
+                           for _src, by in k2._undercuts):
+                        kinds.add(kind)
+    # a rebut from a bare undercutter premise into an effect with no other
+    # parent is relabelled undermine post-build, like any such attack
+    assert "support" in kinds and kinds & {"rebut", "undermine"}
+
+
+def test_layout_hangs_an_undercutters_effects_off_the_undercutter():
+    import math
+
+    from probability_flow.visualization.image import _depths
+    from probability_flow.visualization.layout import radial_positions
+    t, a, u, v, k = _uc_effect_graph()
+    bn = t.compile()
+    depth, effect, outward = _depths(list(bn.nodes), _bn_edges(bn), t)
+    d = {n.name: depth[n] for n in bn.nodes}
+    assert d["U"] == 2 and d["V"] == d["U"] + 1 and d["K"] == d["V"] + 1
+    assert {n.name for n in effect} >= {"V", "K"}
+    assert "V" in {m.name for m in outward[u]}            # hangs off U
+    pos = radial_positions(bn, t, ring=2.9)
+    by = {n.name: n for n in bn.nodes}
+    assert abs(math.hypot(*pos[by["V"]]) - 3 * 2.9) < 1e-6
+    ang = lambda n: math.atan2(pos[by[n]][1], pos[by[n]][0])   # noqa: E731
+    gap = abs((ang("V") - ang("U") + math.pi) % (2 * math.pi) - math.pi)
+    assert gap < math.radians(90)                          # in U's sector
+    t.assemble()   # renders elsewhere; here only the layout is pinned
+
+
+def _main_graph(arg):
+    """Everything joined to the target by edges, never crossing an undercut
+    attachment in either direction."""
+    from probability_flow.aspic.compile import _downstream, _upstream
+
+    def step(c):
+        out = [m for m in _upstream(c)
+               if not any(u is m for _s, u in getattr(c, "_undercuts", []))]
+        out += [k for k in _downstream(c)
+                if not any(u is c for _s, u in getattr(k, "_undercuts", []))]
+        return out
+    seen, stack = set(), [arg.target]
+    while stack:
+        c = stack.pop()
+        if c in seen:
+            continue
+        seen.add(c)
+        stack.extend(step(c))
+    return seen
+
+
+@pytest.mark.parametrize("params", [
+    dict(n_effects_support=2, n_effects_attack=1, undercut_prob=0.4,
+         undercutter_effect_prob=0.7, cocause_prob=0.3, max_depth=3),
+    dict(n_effects_support=2, n_effects_attack=1, undercut_prob=0.4,
+         undercutter_effect_prob=0.7, cocause_prob=0.5, share_prob=0.5,
+         conjunction_prob=0.3, max_depth=3),
+    dict(undercut_prob=0.4, undercutter_effect_prob=0.7, share_prob=0.6,
+         cocause_prob=0.5, max_depth=4, n_support=3),
+])
+def test_undercutter_subgraphs_attach_only_through_their_undercut(params):
+    """The subgraphs partition the argument: every undercutter's subgraph —
+    its ancestry, effects and co-causes — is joined to the rest by exactly
+    one link, the undercutter's own attachment to the edge it attacks; a
+    nested undercutter owns a disjoint subgraph of its own, attached to the
+    enclosing one the same way. Subgraphs are pairwise disjoint, none reaches
+    the main graph, and every claim belongs to the main graph or to exactly
+    one subgraph."""
+    from probability_flow.aspic.compile import _downstream, _subgraph, _upstream
+    from probability_flow.aspic.generate import StructuralParams
+    p = StructuralParams(**params)
+    n_uc = 0
+    for seed in range(12):
+        g, arg = _gen(seed, p)
+        claims = [c for c in _reachable(arg.target) if isinstance(c, _Claim)]
+        items = []
+        for c in claims:
+            for src, by in c._undercuts:
+                n_uc += 1
+                S = set(_subgraph(by))
+                items.append((by, S))
+                assert c not in S and src not in S and arg.target not in S
+                for n in S:
+                    for m in _upstream(n):
+                        nested = any(u is m for _s, u in n._undercuts)
+                        # an edge source stays inside; an undercutter of one of
+                        # n's edges is another subgraph, attached here and only here
+                        assert (m in S) != nested, (seed, by.name, n.name, m.name)
+                    for k in _downstream(n):
+                        if k in S:
+                            continue
+                        attach = any(u is n for _s, u in getattr(k, "_undercuts", []))
+                        assert attach and n is by, (seed, by.name, n.name, k.name)
+                attaches = [k for k in _downstream(by)
+                            if any(u is by for _s, u in k._undercuts)]
+                assert len(attaches) == 1
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                (b1, S1), (b2, S2) = items[i], items[j]
+                assert not (S1 & S2), (seed, b1.name, b2.name)      # strictly disjoint
+        main = _main_graph(arg)
+        for by, S in items:
+            assert not (S & main), (seed, by.name)
+        covered = main.union(*(S for _b, S in items))
+        assert all(c in covered for c in claims)
+    assert n_uc > 0
+
+
+def test_nested_undercutter_owns_a_disjoint_subgraph():
+    """U undercuts A -> T; U -> V is itself undercut by U2, and U2 feeds W.
+    U2's subgraph (U2 and its effect W) is its own, disjoint from U's, and
+    attached to U's only by the undercut on U -> V."""
+    from probability_flow.aspic.compile import _subgraph
+    t = Conclusion("T")
+    a = t.support(Premise("A"), lr=3.0)
+    u = Premise("U")
+    t.undercut(a, by=u)
+    v = Conclusion("V")
+    v.support(u, lr=2.0)
+    u2 = Premise("U2")
+    v.undercut(u, by=u2)
+    w = Conclusion("W")
+    w.support(u2, lr=2.0)
+    assert _names(_subgraph(u)) == ["U", "V"]              # U2 is its own side-debate
+    assert _names(_subgraph(u2)) == ["U2", "W"]

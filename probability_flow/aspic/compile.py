@@ -94,6 +94,61 @@ def _reachable(target: "Node") -> list["Node"]:
     return _walk(target, lambda c: _upstream(c) + _downstream(c))
 
 
+def _is_undercutter(n: "Node") -> bool:
+    """Whether `n` attacks some inference — appears as the `by` of an undercut
+    on one of its consumers."""
+    return any(u is n for k in _downstream(n)
+               for _src, u in getattr(k, "_undercuts", []))
+
+
+def _upstream_edges(c: "Node") -> list["Node"]:
+    """`_upstream` without the undercutters: the sources of `c`'s own edges
+    (defeasible, strict, conjunct). An undercutter attached to one of those
+    edges is a separate side-debate, not part of `c`'s evidence."""
+    out: list["Node"] = []
+    out.extend(src for src, _lr, _kind in getattr(c, "_edges", []))
+    out.extend(getattr(c, "_strict", []))
+    for srcs, _leak, _rule in getattr(c, "_conjunctions", []):
+        out.extend(srcs)
+    return out
+
+
+def _subgraph(by: "Node") -> list["Node"]:
+    """The undercutter `by`'s own subgraph — its side-debate proper: its
+    ancestry over edges, its effects (claims it feeds, and what those feed)
+    and their ancestry over edges (co-causes). Undercut attachments are never
+    crossed in either direction: the downstream walk does not step from a node
+    into a conclusion it undercuts, so the subgraph stops at the attacked
+    conclusion; and the ancestry walk does not step into an undercutter of an
+    edge inside the subgraph — a NESTED undercutter's subgraph is its own,
+    disjoint from this one, attached to it by that single undercut exactly as
+    this one attaches to the main argument. Only `by` and its descendants are
+    walked downward; a premise reached upstream is not, so a hand-built
+    undercutter that shares a premise with the main argument (the case the
+    disjointness check flags) does not pull the whole argument in. For an
+    undercutter with no effects and no nested undercutters this is
+    `_ancestors(by)`."""
+    def below(c):
+        return [k for k in _downstream(c)
+                if not any(u is c for _src, u in getattr(k, "_undercuts", []))]
+
+    seen: dict[int, "Node"] = {}
+    order: list["Node"] = []
+    for d in _walk(by, below):
+        for n in _walk(d, _upstream_edges):
+            if id(n) not in seen:
+                seen[id(n)] = n
+                order.append(n)
+    return order
+
+
+def _subgraph_leaves(by: "Node") -> set["Node"]:
+    """The leaf premises anywhere in the undercutter's subgraph (its own
+    ancestry AND the co-causes of its effects) — what the disjointness check
+    compares against the attacked inference's premises."""
+    return {n for n in _subgraph(by) if not _upstream(n)}
+
+
 def _leaf_premises(c: "Node") -> set["Node"]:
     """The leaf premises (no incoming argument) upstream of `c`, for the undercut
     disjointness check."""
@@ -159,7 +214,7 @@ def _validate(claims: list["Node"]) -> None:
                     f"undercut on {c.name!r}: {source.name!r} is not a source of any "
                     "edge into it; undercut attacks an existing inference"
                 )
-            by_leaves = _leaf_premises(by)
+            by_leaves = _subgraph_leaves(by)
             for other in parents:
                 shared = _leaf_premises(other) & by_leaves
                 if not shared:
@@ -179,7 +234,7 @@ def _validate(claims: list["Node"]) -> None:
                 if by2 is by or pair in seen_pairs:
                     continue
                 seen_pairs.add(pair)
-                shared = _leaf_premises(by2) & by_leaves
+                shared = _subgraph_leaves(by2) & by_leaves
                 if shared:
                     names = ", ".join(sorted(p.name for p in shared))
                     warnings.warn(
