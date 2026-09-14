@@ -14,8 +14,8 @@ def alarm():
     g.set_prior(b, 0.001)
     g.set_prior(q, 0.002)
     g.set_cpd(a, {
-        ("false", "false"): 0.001, ("false", "true"): 0.290,
-        ("true", "false"): 0.940, ("true", "true"): 0.950,
+        (False, False): 0.001, (False, True): 0.290,
+        (True, False): 0.940, (True, True): 0.950,
     })
     return g, b, q, a
 
@@ -32,8 +32,8 @@ def test_to_text_shows_structure_parameters_and_beliefs():
     out = to_text(g)
     assert "root (uncaused)" in out
     assert "caused by Burglary, Earthquake" in out
-    assert "P(Alarm | Burglary=true, Earthquake=false)" in out
-    assert "P = false=0.9990, true=0.0010" in out
+    assert "P(Alarm | Burglary=True, Earthquake=False)" in out
+    assert "P = False=0.9990, True=0.0010" in out
 
 
 def test_to_text_marks_observations():

@@ -5,14 +5,14 @@ from probability_flow import Variable
 
 def test_binary_by_default():
     v = Variable("X")
-    assert v.states == ("false", "true")
+    assert v.states == (False, True)
     assert v.is_binary
 
 
 def test_index_accepts_label_index_and_bool():
     v = Variable("X")
-    assert v.index("true") == v.index(1) == v.index(True) == 1
-    assert v.index("false") == v.index(0) == v.index(False) == 0
+    assert v.index(True) == v.index(1) == v.index(True) == 1
+    assert v.index(False) == v.index(0) == v.index(False) == 0
 
 
 def test_multi_state():

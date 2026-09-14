@@ -5,25 +5,36 @@ probability of its own.  Where a variable's probability lives is decided by the
 graph: every variable has exactly one CPD, whose conditioning set is exactly its
 parents (see `cpd.py`).  A parentless variable's CPD is the zero-parent case --
 what would elsewhere be called a prior.
+
+A variable added to a graph remembers it, so the readable spellings
+
+    burglary.causes(alarm)
+    burglary.set_prior(0.001)
+    alarm.set_cpd(...)
+
+work as well as the graph-level ones.  A variable belongs to at most one graph.
 """
 
 from __future__ import annotations
 
-BINARY: tuple[str, str] = ("false", "true")
+#: The states of a binary variable are Python's own booleans.  There is no
+#: reason to spell them "true"/"false" when `True`/`False` exist and are what
+#: every caller would reach for first.
+BINARY: "tuple[bool, bool]" = (False, True)
 
 
 class Variable:
     """A discrete random variable.
 
     Identity is by object, not by name: two variables with the same name are two
-    variables.  The graph is responsible for rejecting duplicate names, so that
-    serialization and rendering have something stable to key on.
+    variables.  The graph rejects duplicate names, so rendering and serialization
+    have something stable to key on.
     """
 
-    __slots__ = ("name", "states")
+    __slots__ = ("name", "states", "_graph")
 
-    def __init__(self, name: str, states: "tuple[str, ...]" = BINARY):
-        if not name or not name.strip():
+    def __init__(self, name: str, states=BINARY):
+        if not isinstance(name, str) or not name.strip():
             raise ValueError("a variable needs a non-empty name")
         states = tuple(states)
         if len(states) < 2:
@@ -34,18 +45,16 @@ class Variable:
             raise ValueError(f"{name!r}: duplicate states in {states!r}")
         self.name = name
         self.states = states
+        self._graph = None
+
+    # -- states ------------------------------------------------------------
 
     @property
     def is_binary(self) -> bool:
-        return len(self.states) == 2
+        return self.states == BINARY
 
     def index(self, state) -> int:
-        """The position of `state`, accepting either the label or the index.
-
-        Accepting both is deliberate: `True`/`1` is the natural way to talk about
-        a binary variable, and a label is the readable way to talk about any
-        other.  Everything internal works in indices.
-        """
+        """The position of `state`, accepting the state itself or its index."""
         if isinstance(state, bool):
             if not self.is_binary:
                 raise ValueError(
@@ -56,8 +65,7 @@ class Variable:
         if isinstance(state, int):
             if not 0 <= state < len(self.states):
                 raise IndexError(
-                    f"{self.name!r}: state index {state} out of range for "
-                    f"{self.states}"
+                    f"{self.name!r}: state index {state} out of range for {self.states}"
                 )
             return state
         try:
@@ -66,6 +74,70 @@ class Variable:
             raise KeyError(
                 f"{self.name!r} has no state {state!r}; states are {self.states}"
             ) from None
+
+    # -- graph-bound conveniences -----------------------------------------
+
+    @property
+    def graph(self):
+        if self._graph is None:
+            raise ValueError(
+                f"{self.name!r} has not been added to a graph yet; use "
+                "graph.add(variable) or graph.add_variable(name)"
+            )
+        return self._graph
+
+    def causes(self, effect: "Variable", p_if=None, p_if_not=None) -> "Variable":
+        """Declare that this variable causes `effect`.  Returns `effect`.
+
+        With `p_if` / `p_if_not` it also sets the effect's CPD outright:
+        P(effect | this) and P(effect | not this).  That is only well defined
+        while this is the effect's *only* cause -- with two causes there is no
+        combination rule until you give one -- so it raises otherwise rather
+        than inventing one.
+        """
+        self.graph.add_edge(self, effect)
+        if p_if is None and p_if_not is None:
+            return effect
+        if p_if is None or p_if_not is None:
+            raise ValueError(
+                f"{self.name!r}.causes({effect.name!r}, ...): give both p_if and "
+                "p_if_not, or neither"
+            )
+        parents = self.graph.parents(effect)
+        if parents != (self,):
+            others = ", ".join(p.name for p in parents if p is not self)
+            raise ValueError(
+                f"cannot set {effect.name!r} from this edge alone: it is also caused "
+                f"by {others}. Two causes need a rule for how they combine -- set "
+                f"{effect.name!r}'s CPD explicitly."
+            )
+        self.graph.set_cpd(effect, {(True,): p_if, (False,): p_if_not})
+        return effect
+
+    def set_prior(self, value) -> None:
+        """P(this).  Only for an uncaused variable -- see `CausalGraph.set_prior`."""
+        self.graph.set_prior(self, value)
+
+    def set_cpd(self, spec) -> None:
+        """P(this | its causes).  See `CausalGraph.set_cpd` for what `spec` may be."""
+        self.graph.set_cpd(self, spec)
+
+    @property
+    def parents(self) -> "tuple[Variable, ...]":
+        return self.graph.parents(self)
+
+    @property
+    def children(self) -> "tuple[Variable, ...]":
+        return self.graph.children(self)
+
+    @property
+    def cpd(self):
+        return self.graph.cpd(self)
+
+    def posterior(self, evidence=None):
+        """P(this | evidence) -- the graph-level `posterior(graph, this, ...)`."""
+        from .inference import posterior
+        return posterior(self.graph, self, evidence)
 
     def __repr__(self) -> str:
         if self.is_binary:

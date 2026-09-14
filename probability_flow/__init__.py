@@ -7,26 +7,26 @@
     quake    = g.add_variable("Earthquake")
     alarm    = g.add_variable("Alarm")
 
-    g.add_edge(burglary, alarm)          # cause -> effect
-    g.add_edge(quake, alarm)
+    burglary.causes(alarm)               # an edge means cause -> effect
+    quake.causes(alarm)
 
-    g.set_prior(burglary, 0.001)         # priors only on uncaused variables
-    g.set_prior(quake, 0.002)
-    g.set_cpd(alarm, {                   # P(Alarm | Burglary, Earthquake)
-        ("false", "false"): 0.001,
-        ("false", "true"):  0.290,
-        ("true",  "false"): 0.940,
-        ("true",  "true"):  0.950,
-    })
+    burglary.set_prior(0.001)            # priors only on uncaused variables
+    quake.set_prior(0.002)
 
-    posterior(g, burglary, evidence={alarm: True}).p_true
+    alarm.set_cpd(CPT()                  # P(Alarm | Burglary, Earthquake)
+        .when({burglary: True,  quake: True },  0.950)
+        .when({burglary: True,  quake: False},  0.940)
+        .when({burglary: False, quake: True },  0.290)
+        .otherwise(0.001))
+
+    burglary.posterior({alarm: True}).p_true
 
 The variable you ask about is an argument to `posterior`, not a property of the
 graph: being "the hypothesis" is a fact about the question, not about the causal
 structure.
 """
 
-from .cpd import CPD, Table
+from .cpd import CPD, CPT, Table
 from .graph import CausalGraph
 from .inference import Distribution, marginals, posterior
 from .variable import BINARY, Variable
@@ -40,6 +40,7 @@ __all__ = [
     "Variable",
     "BINARY",
     "CPD",
+    "CPT",
     "Table",
     "posterior",
     "marginals",

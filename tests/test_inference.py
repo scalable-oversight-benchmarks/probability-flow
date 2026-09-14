@@ -16,10 +16,10 @@ def alarm():
     g.set_prior(b, 0.001)
     g.set_prior(q, 0.002)
     g.set_cpd(a, {
-        ("false", "false"): 0.001,
-        ("false", "true"): 0.290,
-        ("true", "false"): 0.940,
-        ("true", "true"): 0.950,
+        (False, False): 0.001,
+        (False, True): 0.290,
+        (True, False): 0.940,
+        (True, True): 0.950,
     })
     return g, b, q, a
 
@@ -49,7 +49,7 @@ def test_evidence_on_a_descendant_moves_an_ancestor():
     effect = g.add_variable("Effect")
     g.add_edge(cause, effect)
     g.set_prior(cause, 0.4)
-    g.set_cpd(effect, {("false",): 0.1, ("true",): 0.8})
+    g.set_cpd(effect, {(False,): 0.1, (True,): 0.8})
 
     assert posterior(g, cause).p_true == pytest.approx(0.4)
     up = posterior(g, cause, {effect: True}).p_true
@@ -97,8 +97,8 @@ def test_chain_screens_off():
     g.add_edge(a, b)
     g.add_edge(b, c)
     g.set_prior(a, 0.3)
-    g.set_cpd(b, {("false",): 0.2, ("true",): 0.9})
-    g.set_cpd(c, {("false",): 0.1, ("true",): 0.7})
+    g.set_cpd(b, {(False,): 0.2, (True,): 0.9})
+    g.set_cpd(c, {(False,): 0.1, (True,): 0.7})
     assert posterior(g, c, {b: True}).p_true == pytest.approx(
         posterior(g, c, {b: True, a: True}).p_true
     )
@@ -121,7 +121,7 @@ def test_impossible_evidence_is_refused():
     a, b = g.add_variable("A"), g.add_variable("B")
     g.add_edge(a, b)
     g.set_prior(a, 0.5)
-    g.set_cpd(b, {("false",): 0.0, ("true",): 0.0})
+    g.set_cpd(b, {(False,): 0.0, (True,): 0.0})
     with pytest.raises(ValueError, match="probability zero"):
         posterior(g, a, {b: True})
 
@@ -150,5 +150,5 @@ def test_results_report_exactness():
 def test_distribution_accessors():
     g, b, q, a = alarm()
     d = posterior(g, b, {a: True})
-    assert d.p(True) == d.p_true == d.p(1) == d.p("true")
+    assert d.p(True) == d.p_true == d.p(1)
     assert math.isclose(sum(d.as_dict().values()), 1.0)

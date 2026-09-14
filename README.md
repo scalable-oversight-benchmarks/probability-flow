@@ -12,7 +12,7 @@ still on `main` if you want to refer back to it.
 Define a causal graph, observe some variables, and ask for a posterior.
 
 ```python
-from probability_flow import CausalGraph, posterior, render, to_text
+from probability_flow import CausalGraph, CPT, render, to_text
 
 g = CausalGraph("alarm")
 
@@ -20,21 +20,46 @@ burglary = g.add_variable("Burglary")
 quake    = g.add_variable("Earthquake")
 alarm    = g.add_variable("Alarm")
 
-g.add_edge(burglary, alarm)          # an edge means cause -> effect
-g.add_edge(quake, alarm)
+burglary.causes(alarm)               # an edge means cause -> effect
+quake.causes(alarm)
 
-g.set_prior(burglary, 0.001)         # priors: uncaused variables only
-g.set_prior(quake, 0.002)
+burglary.set_prior(0.001)            # priors: uncaused variables only
+quake.set_prior(0.002)
 
-g.set_cpd(alarm, {                   # P(Alarm | Burglary, Earthquake)
-    ("false", "false"): 0.001,
-    ("false", "true"):  0.290,
-    ("true",  "false"): 0.940,
-    ("true",  "true"):  0.950,
-})
+alarm.set_cpd(CPT()                  # P(Alarm | Burglary, Earthquake)
+    .when({burglary: True,  quake: True },  0.950)
+    .when({burglary: True,  quake: False},  0.940)
+    .when({burglary: False, quake: True },  0.290)
+    .otherwise(0.001))
 
-posterior(g, burglary, {alarm: True}).p_true    # 0.3736
+burglary.posterior({alarm: True}).p_true    # 0.3736
 ```
+
+A binary variable's states are Python's own `True` and `False` — there is no
+reason to spell them `"true"`/`"false"` when the booleans exist.
+
+Three ways to write a CPD, all ending in the same table:
+
+```python
+# named, order-independent, and it says what it means
+alarm.set_cpd(CPT().when({burglary: True, quake: False}, 0.94).otherwise(0.001))
+
+# positional: keys follow the order the causes were added
+alarm.set_cpd({(True, True): 0.95, (True, False): 0.94,
+               (False, True): 0.29, (False, False): 0.001})
+
+# a single cause is fully specified by two numbers
+rain.causes(wet, p_if=0.95, p_if_not=0.01)
+```
+
+The last is only well defined while `rain` is `wet`\'s only cause — with two
+causes there is no combination rule until you give one, so it raises rather than
+inventing one. `.otherwise()` fills every row you did not name, which is the
+common shape: a few interesting rows and a default.
+
+Everything has a graph-level spelling too (`g.add_edge`, `g.set_cpd`,
+`posterior(g, v, evidence)`); the variable-level ones are the same calls with the
+graph filled in.
 
 `to_text(g)` prints the structure, every CPD row and the current beliefs, with no
 dependencies. `render(g, evidence)` draws it with matplotlib, causes above
@@ -54,7 +79,7 @@ caused variable cannot also carry a prior — the illegal state is unrepresentab
 rather than validated against. `set_prior` is a convenience for the zero-parent
 case and refuses a variable that has causes.
 
-**Structure before parameters.** Adding a parent to a variable that already has a
+**Structure before parameters.** Adding a cause to a variable that already has a
 CPD raises, because that CPD was written for a different set of parents. You find
 out at the line that caused it rather than at query time.
 

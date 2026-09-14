@@ -3,14 +3,27 @@
 **One concept, not two.**  Every variable in a graph has exactly one CPD, and its
 conditioning set is exactly that variable's parents.  A prior is not a separate
 kind of thing: it is the zero-parent CPD.  This is why "priors only on uncaused
-variables" needs no enforcement here -- a variable has one CPD and the graph
-fixes its scope, so a caused variable cannot also carry a prior.  The illegal
-state is unrepresentable rather than validated against.
+variables" needs no enforcement -- a variable has one CPD and the graph fixes its
+scope, so a caused variable cannot also carry a prior.  The illegal state is
+unrepresentable rather than validated against.
 
-A CPD is a mapping from an assignment of the parents to a distribution over the
-child's states.  `Table` writes every row out explicitly.  Compact parameterised
-forms (noisy-OR and friends) will subclass `CPD` and *materialise* to the same
-rows, so they can be tested against a table they are supposed to equal.
+Three ways to write one down, all ending in the same `Table`:
+
+    # positional: keys follow the order the causes were added
+    alarm.set_cpd({(True, True): 0.95, (True, False): 0.94, ...})
+
+    # named: order-independent, and it says what it means
+    alarm.set_cpd(CPT()
+        .when({burglary: True,  quake: True },  0.950)
+        .when({burglary: True,  quake: False},  0.940)
+        .when({burglary: False, quake: True },  0.290)
+        .otherwise(0.001))
+
+    # a CPD object, for compact parameterised forms once they land
+    alarm.set_cpd(NoisyOr(...))
+
+Compact forms subclass `CPD` and *materialise* to the same rows via `as_table()`,
+so each one can be tested against the table it claims to abbreviate.
 """
 
 from __future__ import annotations
@@ -24,13 +37,13 @@ TOL = 1e-9
 class CPD(ABC):
     """P(child | parents).
 
-    Subclasses supply `distribution(assignment)`; everything else -- validation,
-    iteration over rows -- is shared.  `parents` is an ordered tuple and row keys
-    are tuples of *state indices* in that order.
+    Subclasses supply `distribution(assignment)`; validation and row iteration
+    are shared.  `parents` is an ordered tuple and row keys are tuples of *state
+    indices* in that order.
     """
 
-    child: "Variable"           # noqa: F821
-    parents: "tuple[Variable, ...]"  # noqa: F821
+    child: "Variable"                 # noqa: F821
+    parents: "tuple[Variable, ...]"   # noqa: F821
 
     @abstractmethod
     def distribution(self, assignment: "tuple[int, ...]") -> "tuple[float, ...]":
@@ -38,85 +51,162 @@ class CPD(ABC):
 
     def rows(self):
         """Every (assignment, distribution) pair, in odometer order."""
-        for a in itertools.product(*(range(len(p.states)) for p in self.parents)):
+        for a in _assignments(self.parents):
             yield a, self.distribution(a)
 
     def validate(self) -> None:
-        """Check every row is a probability distribution over the child's states."""
         n = len(self.child.states)
         for assignment, dist in self.rows():
+            where = self._label(assignment)
             if len(dist) != n:
                 raise ValueError(
-                    f"CPD for {self.child.name!r}: row {self._label(assignment)} has "
-                    f"{len(dist)} probabilities, expected {n} (one per state)"
+                    f"CPD for {self.child.name!r}: row {where} has {len(dist)} "
+                    f"probabilities, expected {n} (one per state)"
                 )
             if any(p < -TOL or p > 1 + TOL for p in dist):
                 raise ValueError(
-                    f"CPD for {self.child.name!r}: row {self._label(assignment)} has a "
-                    f"probability outside [0, 1]: {tuple(dist)}"
+                    f"CPD for {self.child.name!r}: row {where} has a probability "
+                    f"outside [0, 1]: {tuple(dist)}"
                 )
             total = sum(dist)
             if abs(total - 1.0) > 1e-6:
                 raise ValueError(
-                    f"CPD for {self.child.name!r}: row {self._label(assignment)} sums "
-                    f"to {total!r}, not 1"
+                    f"CPD for {self.child.name!r}: row {where} sums to {total!r}, not 1"
                 )
 
     def _label(self, assignment) -> str:
         if not self.parents:
             return "()"
-        return "(" + ", ".join(
+        inner = ", ".join(
             f"{p.name}={p.states[i]}" for p, i in zip(self.parents, assignment)
-        ) + ")"
+        )
+        return f"({inner})"
 
     def as_table(self) -> "Table":
         """Materialise to an explicit `Table`.
 
-        Every parameterised form must be able to write itself out in full.  That
-        keeps the semantics inspectable and gives each compact form an obvious
-        test: it must equal the table it claims to abbreviate.
+        Every parameterised form must be able to write itself out in full: it
+        keeps the semantics inspectable, and gives each compact form an obvious
+        test -- it must equal the table it abbreviates.
         """
         return Table(self.child, self.parents, dict(self.rows()))
+
+
+def _assignments(parents):
+    return itertools.product(*(range(len(p.states)) for p in parents))
+
+
+class CPT:
+    """A CPD written row by row, conditions named rather than positional.
+
+        CPT().when({burglary: True, quake: False}, 0.94).otherwise(0.001)
+
+    It holds no reference to the child or the parents: it is resolved against
+    them by `set_cpd`, which is also what checks that the conditions mention
+    exactly the variable's causes.  `otherwise` fills every row not yet given,
+    which is the common shape -- a handful of interesting rows and a default.
+    """
+
+    def __init__(self):
+        self._rows: "list[tuple[dict, object]]" = []
+        self._default = None
+        self._has_default = False
+
+    def when(self, conditions: dict, value) -> "CPT":
+        if self._has_default:
+            raise ValueError("otherwise() must come last; it fills the rows left over")
+        if not isinstance(conditions, dict):
+            raise TypeError(
+                "when() takes a dict of {variable: state}, e.g. "
+                "when({burglary: True}, 0.94)"
+            )
+        self._rows.append((dict(conditions), value))
+        return self
+
+    def otherwise(self, value) -> "CPT":
+        """Every row not named by a `when` takes this value."""
+        if self._has_default:
+            raise ValueError("otherwise() was already given")
+        self._default = value
+        self._has_default = True
+        return self
+
+    def build(self, child, parents) -> "Table":
+        parents = tuple(parents)
+        by_id = {id(p): i for i, p in enumerate(parents)}
+        rows: dict = {}
+
+        for conditions, value in self._rows:
+            stray = [v for v in conditions if id(v) not in by_id]
+            if stray:
+                names = ", ".join(repr(v.name) for v in stray)
+                causes = ", ".join(p.name for p in parents) or "nothing"
+                raise ValueError(
+                    f"CPD for {child.name!r}: condition mentions {names}, which "
+                    f"{'is' if len(stray) == 1 else 'are'} not among its causes "
+                    f"({causes})"
+                )
+            missing = [p for p in parents if p not in conditions]
+            if missing:
+                names = ", ".join(repr(p.name) for p in missing)
+                raise ValueError(
+                    f"CPD for {child.name!r}: condition "
+                    f"{{{_show(conditions)}}} does not say what {names} "
+                    f"{'is' if len(missing) == 1 else 'are'}. Either name every "
+                    "cause, or use otherwise() for the rest."
+                )
+            key = tuple(p.index(conditions[p]) for p in parents)
+            if key in rows:
+                raise ValueError(
+                    f"CPD for {child.name!r}: two rows both describe "
+                    f"{{{_show(conditions)}}}"
+                )
+            rows[key] = value
+
+        if self._has_default:
+            for key in _assignments(parents):
+                rows.setdefault(key, self._default)
+        return Table(child, parents, rows, _keys_are_indices=True)
+
+
+def _show(conditions) -> str:
+    return ", ".join(f"{v.name}={s}" for v, s in conditions.items())
 
 
 class Table(CPD):
     """A CPD with every row written out explicitly.
 
-    Rows are keyed by a tuple of parent states, in `parents` order.  Each value is
-    either a full distribution over the child's states, or -- for a binary child
-    -- a single float meaning P(child = its *last* state), i.e. P(true).
+    Rows are keyed by a tuple of parent states, in `parents` order.  Each value
+    is either a full distribution over the child's states, or -- for a binary
+    child -- a single number meaning P(child is True).
 
-        Table(alarm, [burglary, quake], {
-            ("false", "false"): 0.001,
-            ("false", "true"):  0.290,
-            ("true",  "false"): 0.940,
-            ("true",  "true"):  0.950,
-        })
-
-    A zero-parent table is a prior, and its single row is keyed by the empty
-    tuple; `Table.prior(v, 0.001)` is the readable spelling.
+    A zero-parent table is a prior; its one row is keyed by the empty tuple, and
+    `Table.prior(v, 0.001)` is the readable spelling.
     """
 
-    def __init__(self, child, parents, rows: dict):
+    def __init__(self, child, parents, rows: dict, *, _keys_are_indices: bool = False):
         self.child = child
         self.parents = tuple(parents)
         self._rows: "dict[tuple[int, ...], tuple[float, ...]]" = {}
 
         for key, value in rows.items():
-            assignment = self._normalise_key(key)
+            assignment = (
+                tuple(key) if _keys_are_indices else self._normalise_key(key)
+            )
+            if assignment in self._rows:
+                raise ValueError(
+                    f"CPD for {self.child.name!r}: two rows both describe "
+                    f"{self._label(assignment)}"
+                )
             self._rows[assignment] = self._normalise_value(assignment, value)
 
-        missing = [
-            a for a in itertools.product(
-                *(range(len(p.states)) for p in self.parents)
-            ) if a not in self._rows
-        ]
+        missing = [a for a in _assignments(self.parents) if a not in self._rows]
         if missing:
             shown = ", ".join(self._label(a) for a in missing[:4])
             more = f" (and {len(missing) - 4} more)" if len(missing) > 4 else ""
             raise ValueError(
                 f"CPD for {self.child.name!r} is missing {len(missing)} row(s): "
-                f"{shown}{more}. Every combination of the parents needs a row."
+                f"{shown}{more}. Every combination of the causes needs a row."
             )
         self.validate()
 
@@ -129,24 +219,33 @@ class Table(CPD):
         if not isinstance(key, tuple):
             key = (key,)
         if len(key) != len(self.parents):
+            causes = ", ".join(p.name for p in self.parents) or "none"
             raise ValueError(
                 f"CPD for {self.child.name!r}: row key {key!r} has {len(key)} "
-                f"entries but there are {len(self.parents)} parent(s) "
-                f"({', '.join(p.name for p in self.parents)})"
+                f"entr{'y' if len(key) == 1 else 'ies'} but there "
+                f"{'is' if len(self.parents) == 1 else 'are'} "
+                f"{len(self.parents)} cause(s) ({causes})"
             )
         return tuple(p.index(s) for p, s in zip(self.parents, key))
 
     def _normalise_value(self, assignment, value) -> "tuple[float, ...]":
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            if not self.child.is_binary:
-                raise ValueError(
-                    f"CPD for {self.child.name!r}: row {self._label(assignment)} is a "
-                    f"single number, but {self.child.name!r} has "
-                    f"{len(self.child.states)} states -- give a probability per state"
-                )
-            p = float(value)
-            return (1.0 - p, p)
-        return tuple(float(x) for x in value)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            try:
+                dist = tuple(float(x) for x in value)
+            except TypeError:
+                raise TypeError(
+                    f"CPD for {self.child.name!r}: row {self._label(assignment)} is "
+                    f"{value!r}; expected a probability or one per state"
+                ) from None
+            return dist
+        p = float(value)
+        if not self.child.is_binary:
+            raise ValueError(
+                f"CPD for {self.child.name!r}: row {self._label(assignment)} is a "
+                f"single number, but {self.child.name!r} has "
+                f"{len(self.child.states)} states -- give a probability per state"
+            )
+        return (1.0 - p, p)
 
     def distribution(self, assignment):
         return self._rows[tuple(assignment)]

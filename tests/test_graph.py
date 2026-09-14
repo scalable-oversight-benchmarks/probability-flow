@@ -9,7 +9,7 @@ def chain():
     b = g.add_variable("B")
     g.add_edge(a, b)
     g.set_prior(a, 0.3)
-    g.set_cpd(b, {("false",): 0.1, ("true",): 0.9})
+    g.set_cpd(b, {(False,): 0.1, (True,): 0.9})
     return g, a, b
 
 
@@ -46,7 +46,7 @@ def test_structure_comes_before_parameters():
     g = CausalGraph()
     a, b, c = (g.add_variable(n) for n in "ABC")
     g.add_edge(a, c)
-    g.set_cpd(c, {("false",): 0.1, ("true",): 0.9})
+    g.set_cpd(c, {(False,): 0.1, (True,): 0.9})
     with pytest.raises(ValueError, match="already has a CPD"):
         g.add_edge(b, c)
 
@@ -56,8 +56,8 @@ def test_cpd_must_condition_on_exactly_the_parents():
     a, b, c = (g.add_variable(n) for n in "ABC")
     g.add_edge(a, c)
     stray = Table(c, [a, b], {k: 0.5 for k in
-                              [("false", "false"), ("false", "true"),
-                               ("true", "false"), ("true", "true")]})
+                              [(False, False), (False, True),
+                               (True, False), (True, True)]})
     with pytest.raises(ValueError, match="exactly the variable's parents"):
         g.set_cpd(c, stray)
 

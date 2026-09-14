@@ -19,8 +19,8 @@ parents.  Getting told immediately beats discovering it at query time.
 
 from __future__ import annotations
 
-from .cpd import CPD, Table
-from .variable import Variable
+from .cpd import CPD, CPT, Table
+from .variable import BINARY, Variable
 
 
 class CausalGraph:
@@ -34,13 +34,19 @@ class CausalGraph:
 
     # -- structure ---------------------------------------------------------
 
-    def add_variable(self, name, states=("false", "true")) -> Variable:
+    def add_variable(self, name, states=BINARY) -> Variable:
         """Create a variable and add it.  Returns it, so it can be named inline."""
         return self.add(Variable(name, states))
 
     def add(self, variable: Variable) -> Variable:
         if variable.name in self._by_name:
             raise ValueError(f"a variable named {variable.name!r} is already here")
+        if variable._graph is not None:
+            raise ValueError(
+                f"{variable.name!r} already belongs to another graph; a variable "
+                "belongs to exactly one"
+            )
+        variable._graph = self
         self._variables.append(variable)
         self._by_name[variable.name] = variable
         self._parents[id(variable)] = []
@@ -105,12 +111,30 @@ class CausalGraph:
     def set_cpd(self, variable: Variable, cpd_or_rows) -> None:
         """P(variable | its causes).
 
-        Accepts a `CPD`, or the row mapping for a `Table` built over exactly this
-        variable's parents (in the order they were added).
+        Accepts any of:
+
+        - a `CPT` builder -- rows named by condition, order-independent;
+        - a mapping of positional keys, in the order the causes were added;
+        - a list of `(conditions, value)` pairs, the same thing `CPT.when` takes;
+        - a ready-made `CPD` (a compact parameterised form, say).
         """
         self._require(variable)
         parents = tuple(self._parents[id(variable)])
-        if isinstance(cpd_or_rows, CPD):
+        if isinstance(cpd_or_rows, CPT):
+            cpd = cpd_or_rows.build(variable, parents)
+        elif isinstance(cpd_or_rows, list):
+            builder = CPT()
+            for entry in cpd_or_rows:
+                try:
+                    conditions, value = entry
+                except (TypeError, ValueError):
+                    raise TypeError(
+                        f"CPD for {variable.name!r}: expected (conditions, value) "
+                        f"pairs, got {entry!r}"
+                    ) from None
+                builder.when(conditions, value)
+            cpd = builder.build(variable, parents)
+        elif isinstance(cpd_or_rows, CPD):
             cpd = cpd_or_rows
             if cpd.child is not variable:
                 raise ValueError(
