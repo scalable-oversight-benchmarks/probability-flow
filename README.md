@@ -109,12 +109,40 @@ Every result carries `is_exact`. An approximate answer must never be mistaken fo
 ground truth downstream, so exactness travels with the number rather than being a
 property of the library.
 
+## Virtual evidence is a shape, not a feature
+
+Pearl\'s construction — hang a childless node off a variable, parameterised by
+P(given | X) and P(given | not X), and observe it — needs no special support
+here. It is a dangling child plus an observation:
+
+```python
+x.causes(v, p_if=0.9, p_if_not=0.1)     # the two numbers
+x.posterior({v: True})                   # odds multiplied by 0.9/0.1
+```
+
+Two properties this relies on, both pinned by tests. Observing the node
+multiplies the variable\'s odds by exactly `p_if / p_if_not`, and several such
+nodes compose multiplicatively. And an *un*observed one is off-path: adding it
+changes no other probability in the graph, so making a variable revealable never
+perturbs what the graph says.
+
+The ratio here really is a likelihood ratio, not an odds ratio, because a
+dangling node has exactly one parent — its two numbers are the two conditional
+probabilities outright. The ambiguity that makes "LR" a loaded word elsewhere
+needs a second parent to appear.
+
 ## Not here yet
 
 Compact CPD forms (noisy-OR and friends), a scalable exact engine, serialization,
 and the edge-type distinctions (constitutive, gating). Compact forms will
 materialise to the same explicit rows, so each one can be tested against the
 table it claims to abbreviate.
+
+One constraint on whatever fast engine lands next: **evidence has to be an axis
+of it from the start.** A batched engine whose only per-row lever is "is this
+variable present" can express "absent" and "present but unobserved" — but not
+"observed in this state", which is the one virtual evidence needs. Retrofitting
+that onto a presence mask is the expensive version.
 
 ## Development
 
