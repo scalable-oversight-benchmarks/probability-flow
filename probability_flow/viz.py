@@ -1,0 +1,135 @@
+"""Looking at a graph.
+
+Two views, because they answer different questions:
+
+- `to_text(graph)` needs no dependencies and always works.  It is the one you
+  reach for when something is wrong, because it shows the *parameters*.
+- `render(graph)` draws the DAG with matplotlib, causes above effects.  It is the
+  one you reach for to see the shape.
+
+Both will show posteriors when the graph is complete, and both mark observed
+variables, so you can see what the evidence did.
+"""
+
+from __future__ import annotations
+
+
+def depths(graph) -> "dict[int, int]":
+    """Longest path from a root to each variable -- the drawing layer."""
+    depth: "dict[int, int]" = {}
+    for v in graph.topological_order():
+        parents = graph.parents(v)
+        depth[id(v)] = 1 + max((depth[id(p)] for p in parents), default=-1)
+    return depth
+
+
+def _beliefs(graph, evidence):
+    if not graph.is_complete:
+        return None
+    from .inference import marginals
+    return marginals(graph, evidence)
+
+
+def to_text(graph, evidence=None) -> str:
+    """A plain-text view of the structure *and* the numbers."""
+    lines = []
+    title = graph.name or "causal graph"
+    lines.append(f"{title}: {len(graph)} variables, {len(graph.edges())} edges")
+
+    belief = _beliefs(graph, evidence)
+    observed = {id(v) for v in (evidence or {})}
+    if not graph.is_complete:
+        missing = ", ".join(repr(v.name) for v in graph.missing_cpds())
+        lines.append(f"  incomplete -- no CPD for: {missing}")
+
+    layer = depths(graph)
+    for v in graph.topological_order():
+        parents = graph.parents(v)
+        origin = (
+            "root (uncaused)" if not parents
+            else "caused by " + ", ".join(p.name for p in parents)
+        )
+        mark = "  [observed]" if id(v) in observed else ""
+        lines.append(f"\n  {v.name}  (layer {layer[id(v)]}, {origin}){mark}")
+        if belief is not None:
+            d = belief[v]
+            shown = ", ".join(
+                f"{s}={p:.4f}" for s, p in zip(v.states, d.probabilities)
+            )
+            lines.append(f"      P = {shown}")
+        try:
+            cpd = graph.cpd(v)
+        except KeyError:
+            lines.append("      (no CPD)")
+            continue
+        for assignment, dist in cpd.as_table().rows():
+            cond = cpd._label(assignment)
+            body = ", ".join(f"{s}:{p:.4g}" for s, p in zip(v.states, dist))
+            lines.append(f"      P({v.name} | {cond[1:-1] or 'nothing'}) = {body}")
+    return "\n".join(lines)
+
+
+def render(graph, evidence=None, ax=None, title=None):
+    """Draw the DAG, causes above effects.  Returns the matplotlib axes.
+
+    Observed variables get a heavy border; when the graph is complete each node
+    shows P of its last state (P(true) for a binary variable).
+    """
+    try:
+        import matplotlib.pyplot as plt
+        from matplotlib.patches import FancyArrowPatch
+    except ImportError as e:   # pragma: no cover - depends on the environment
+        raise ImportError(
+            "render() needs matplotlib (pip install 'probability-flow[viz]'). "
+            "to_text() works without it."
+        ) from e
+
+    layer = depths(graph)
+    rows: "dict[int, list]" = {}
+    for v in graph.topological_order():
+        rows.setdefault(layer[id(v)], []).append(v)
+
+    pos = {}
+    for d, row in rows.items():
+        for i, v in enumerate(row):
+            pos[id(v)] = ((i + 1) / (len(row) + 1), -d)
+
+    belief = _beliefs(graph, evidence)
+    observed = {id(v) for v in (evidence or {})}
+
+    if ax is None:
+        height = 1.6 * (max(rows) + 1) + 1
+        _, ax = plt.subplots(figsize=(max(6, 2.4 * max(len(r) for r in rows.values())),
+                                      height))
+
+    for cause, effect in graph.edges():
+        x0, y0 = pos[id(cause)]
+        x1, y1 = pos[id(effect)]
+        ax.add_patch(FancyArrowPatch(
+            (x0, y0 - 0.12), (x1, y1 + 0.12),
+            arrowstyle="-|>", mutation_scale=14,
+            color="#555555", linewidth=1.2, shrinkA=0, shrinkB=0,
+        ))
+
+    for v in graph.variables:
+        x, y = pos[id(v)]
+        is_obs = id(v) in observed
+        label = v.name
+        if belief is not None:
+            p = belief[v].probabilities[-1]
+            label += f"\n{p:.3f}"
+        ax.text(
+            x, y, label, ha="center", va="center", fontsize=9, zorder=3,
+            bbox=dict(
+                boxstyle="round,pad=0.45",
+                facecolor="#ffe9b3" if is_obs else "#eef3fb",
+                edgecolor="#b8860b" if is_obs else "#7f9dc4",
+                linewidth=2.2 if is_obs else 1.0,
+            ),
+        )
+
+    ax.set_xlim(0, 1)
+    ax.set_ylim(-max(rows) - 0.6, 0.6)
+    ax.axis("off")
+    ax.set_title(title or graph.name or "")
+    return ax

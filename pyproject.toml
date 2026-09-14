@@ -1,8 +1,6 @@
 # The importable package lives in the inner `probability_flow/` directory, so the
 # repo can keep its (hyphenated) name and `import probability_flow` resolves from
-# the repo root regardless of the clone directory's name. pytest puts the repo
-# root on the path (pythonpath = ["."]). Built with hatchling; the wheel and sdist
-# scope themselves to the `probability_flow` package (see [tool.hatch.build]).
+# the repo root. pytest puts the repo root on the path (pythonpath = ["."]).
 
 [build-system]
 requires = ["hatchling"]
@@ -10,20 +8,19 @@ build-backend = "hatchling.build"
 
 [project]
 name = "probability-flow"
-version = "0.5.0"
-description = "A from-scratch, modular discrete Bayesian-network library."
+version = "1.0.0.dev0"
+description = "Discrete causal graphs and exact inference."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Alex Roman", email = "dr.alexroman@gmail.com" }]
 keywords = [
+    "causal-graphs",
     "bayesian-network",
     "probabilistic-graphical-models",
-    "belief-propagation",
+    "causal-inference",
     "inference",
-    "argumentation",
-    "aspic",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -38,28 +35,22 @@ classifiers = [
     "Operating System :: OS Independent",
     "Typing :: Typed",
 ]
-dependencies = ["numpy"]
+dependencies = []            # the core is pure Python
 
 [project.optional-dependencies]
-viz = ["matplotlib"]        # optional: the matplotlib renderers (arg.render() / bn.render())
-jax = ["jax", "scipy"]      # optional: posterior calibration + sensitivities (aspic/calibrate.py) + value optimizer (aspic/optimize.py)
-dev = ["pytest", "ruff", "matplotlib"]   # matplotlib: the renderer tests + demos
+viz = ["matplotlib"]                     # optional: render(); to_text() needs nothing
+dev = ["pytest", "ruff", "matplotlib"]
 
 [project.urls]
 Homepage = "https://github.com/scalable-oversight-benchmarks/probability-flow"
 Repository = "https://github.com/scalable-oversight-benchmarks/probability-flow"
 Issues = "https://github.com/scalable-oversight-benchmarks/probability-flow/issues"
 
-# webui/ is an unfinished browser builder; it lives in the repo but is not shipped
-# yet (it would also drag fastapi/uvicorn into the release). Re-add it as a `[web]`
-# extra once it is ready.
 [tool.hatch.build.targets.wheel]
 packages = ["probability_flow"]
-exclude = ["probability_flow/webui"]
 
 [tool.hatch.build.targets.sdist]
 include = ["/probability_flow", "/README.md", "/LICENSE", "/pyproject.toml"]
-exclude = ["probability_flow/webui"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
@@ -72,12 +63,6 @@ extend-exclude = ["*.ipynb"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
-
-[tool.ruff.lint.per-file-ignores]
-# tools/ and demos/ hold dev-only scripts (not shipped in the wheel); wide
-# data/config tables, title strings and printed benchmark rows read better unwrapped.
-"tools/**" = ["E501"]
-"demos/**" = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["probability_flow"]
