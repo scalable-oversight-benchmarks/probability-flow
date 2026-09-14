@@ -142,3 +142,104 @@ def test_unbound_variable_says_so():
     v = Variable("X")
     with pytest.raises(ValueError, match="not been added to a graph"):
         v.set_prior(0.5)
+
+
+# -- the ordered causes= / table= form ------------------------------------
+
+
+def test_table_form_matches_the_other_spellings():
+    g = CausalGraph()
+    b, q, a = (g.add_variable(n) for n in ("B", "Q", "A"))
+    b.causes(a)
+    q.causes(a)
+    b.set_prior(0.001)
+    q.set_prior(0.002)
+    a.set_cpd(CPT(causes=[b, q], table=[[0.001, 0.290],
+                                        [0.940, 0.950]]))
+    assert b.posterior({a: True}).p_true == pytest.approx(0.3736, abs=5e-5)
+
+
+def test_naming_the_causes_makes_edge_order_irrelevant():
+    """The table is permuted into the graph's parent order, so the order the
+    edges happened to be added in cannot change the answer."""
+    def build(transposed):
+        g = CausalGraph()
+        b, q, a = (g.add_variable(n) for n in ("B", "Q", "A"))
+        b.causes(a)
+        q.causes(a)          # parent order is always (b, q)
+        b.set_prior(0.001)
+        q.set_prior(0.002)
+        if transposed:
+            a.set_cpd(CPT(causes=[q, b], table=[[0.001, 0.940],
+                                                [0.290, 0.950]]))
+        else:
+            a.set_cpd(CPT(causes=[b, q], table=[[0.001, 0.290],
+                                                [0.940, 0.950]]))
+        return b.posterior({a: True}).p_true
+
+    assert build(False) == build(True)
+
+
+def test_table_form_with_no_causes_is_a_prior():
+    g = CausalGraph()
+    x = g.add_variable("X")
+    x.set_cpd(CPT(causes=[], table=0.25))
+    assert x.posterior().p_true == pytest.approx(0.25)
+
+
+def test_table_form_with_a_multi_state_child():
+    """Nesting depth is fixed by the number of causes, so a leaf may itself be
+    a distribution without being mistaken for another level."""
+    g = CausalGraph()
+    switch = g.add_variable("Switch")
+    light = g.add_variable("Light", states=("off", "dim", "bright"))
+    switch.causes(light)
+    switch.set_prior(0.5)
+    light.set_cpd(CPT(causes=[switch], table=[(0.9, 0.08, 0.02),
+                                              (0.05, 0.15, 0.80)]))
+    d = light.posterior({switch: True})
+    assert d.p("bright") == pytest.approx(0.80)
+
+
+def test_table_form_with_a_multi_state_cause():
+    g = CausalGraph()
+    sev = g.add_variable("Severity", states=("none", "mild", "severe"))
+    call = g.add_variable("Call")
+    sev.causes(call)
+    sev.set_prior((0.5, 0.3, 0.2))
+    call.set_cpd(CPT(causes=[sev], table=[0.01, 0.4, 0.95]))
+    assert sev.posterior({call: True}).p("severe") > 0.5
+
+
+def test_table_form_checks_the_causes_it_was_given():
+    g = CausalGraph()
+    b, q, a, d = (g.add_variable(n) for n in ("B", "Q", "A", "D"))
+    b.causes(a)
+    q.causes(a)
+    with pytest.raises(ValueError, match="'D' is not a cause; 'Q' is missing"):
+        a.set_cpd(CPT(causes=[b, d], table=[[0.1, 0.2], [0.3, 0.4]]))
+    with pytest.raises(ValueError, match="'Q' is missing"):
+        a.set_cpd(CPT(causes=[b], table=[0.1, 0.2]))
+
+
+def test_table_form_checks_its_shape():
+    g = CausalGraph()
+    b, q, a = (g.add_variable(n) for n in ("B", "Q", "A"))
+    b.causes(a)
+    q.causes(a)
+    with pytest.raises(ValueError, match="has 1 entry, but 'Q' has 2 states"):
+        a.set_cpd(CPT(causes=[b, q], table=[[0.1, 0.2], [0.3]]))
+    with pytest.raises(ValueError, match="1 more level of nesting was expected"):
+        a.set_cpd(CPT(causes=[b, q], table=[0.1, 0.2]))
+
+
+def test_table_and_when_are_not_mixed():
+    g = CausalGraph()
+    b, a = g.add_variable("B"), g.add_variable("A")
+    b.causes(a)
+    with pytest.raises(ValueError, match="two ways of saying the same thing"):
+        CPT(causes=[b], table=[0.1, 0.2]).when({b: True}, 0.5)
+    with pytest.raises(ValueError, match="needs both"):
+        CPT(table=[0.1, 0.2])
+    with pytest.raises(ValueError, match="same cause twice"):
+        CPT(causes=[b, b], table=[[0.1, 0.2], [0.3, 0.4]])

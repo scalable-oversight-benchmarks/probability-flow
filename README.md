@@ -38,11 +38,15 @@ burglary.posterior({alarm: True}).p_true    # 0.3736
 A binary variable's states are Python's own `True` and `False` — there is no
 reason to spell them `"true"`/`"false"` when the booleans exist.
 
-Three ways to write a CPD, all ending in the same table:
+Several ways to write a CPD, all ending in the same table:
 
 ```python
-# named, order-independent, and it says what it means
+# named rows: order-independent, and each one says what it means
 alarm.set_cpd(CPT().when({burglary: True, quake: False}, 0.94).otherwise(0.001))
+
+# dense table: name the causes, then index in that order
+alarm.set_cpd(CPT(causes=[burglary, quake], table=[[0.001, 0.290],
+                                                   [0.940, 0.950]]))
 
 # positional: keys follow the order the causes were added
 alarm.set_cpd({(True, True): 0.95, (True, False): 0.94,
@@ -51,6 +55,13 @@ alarm.set_cpd({(True, True): 0.95, (True, False): 0.94,
 # a single cause is fully specified by two numbers
 rain.causes(wet, p_if=0.95, p_if_not=0.01)
 ```
+
+The table form reads as `table[burglary][quake]`. Naming the causes is what makes
+it safe: the order is yours, stated explicitly, and the table is permuted into
+the graph\'s own parent order on the way in — so which order the edges happened to
+be added in cannot change the answer. Nesting depth is fixed by the number of
+causes, so a leaf may itself be a distribution (for a multi-state child) without
+being mistaken for another level.
 
 The last is only well defined while `rain` is `wet`\'s only cause — with two
 causes there is no combination rule until you give one, so it raises rather than

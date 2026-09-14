@@ -105,14 +105,43 @@ class CPT:
     them by `set_cpd`, which is also what checks that the conditions mention
     exactly the variable's causes.  `otherwise` fills every row not yet given,
     which is the common shape -- a handful of interesting rows and a default.
+
+    For a dense table there is a second, compact form: name the causes in the
+    order you are about to index them, then give the table nested in that order.
+
+        CPT(causes=[burglary, quake], table=[[0.001, 0.290],
+                                             [0.940, 0.950]])
+
+    reads as `table[burglary][quake]`.  Naming the causes is what makes this
+    safe: the order is yours, stated explicitly, and the table is permuted into
+    the graph's own parent order on the way in.  So it does not matter which
+    order the edges happened to be added in.
     """
 
-    def __init__(self):
+    def __init__(self, causes=None, table=None):
         self._rows: "list[tuple[dict, object]]" = []
         self._default = None
         self._has_default = False
+        self._causes = None
+        self._table = None
+        if (causes is None) != (table is None):
+            raise ValueError(
+                "CPT(causes=..., table=...) needs both: the causes say what order "
+                "the table is indexed in"
+            )
+        if causes is not None:
+            causes = tuple(causes)
+            if len({id(c) for c in causes}) != len(causes):
+                raise ValueError("CPT(causes=...) lists the same cause twice")
+            self._causes = causes
+            self._table = table
 
     def when(self, conditions: dict, value) -> "CPT":
+        if self._table is not None:
+            raise ValueError(
+                "this CPT was built from a table; when() and a table are two ways "
+                "of saying the same thing, so use one or the other"
+            )
         if self._has_default:
             raise ValueError("otherwise() must come last; it fills the rows left over")
         if not isinstance(conditions, dict):
@@ -133,6 +162,8 @@ class CPT:
 
     def build(self, child, parents) -> "Table":
         parents = tuple(parents)
+        if self._table is not None:
+            return self._build_from_table(child, parents)
         by_id = {id(p): i for i, p in enumerate(parents)}
         rows: dict = {}
 
@@ -167,6 +198,63 @@ class CPT:
             for key in _assignments(parents):
                 rows.setdefault(key, self._default)
         return Table(child, parents, rows, _keys_are_indices=True)
+
+    def _build_from_table(self, child, parents) -> "Table":
+        """Resolve the `causes=`/`table=` form, permuting into parent order."""
+        given, actual = self._causes, parents
+        if {id(c) for c in given} != {id(p) for p in actual}:
+            extra = [c.name for c in given if c not in actual]
+            missing = [p.name for p in actual if p not in given]
+            detail = []
+            if extra:
+                detail.append(f"{', '.join(repr(n) for n in extra)} "
+                              f"{'is' if len(extra) == 1 else 'are'} not a cause")
+            if missing:
+                detail.append(f"{', '.join(repr(n) for n in missing)} "
+                              f"{'is' if len(missing) == 1 else 'are'} missing")
+            causes = ", ".join(p.name for p in actual) or "nothing"
+            raise ValueError(
+                f"CPD for {child.name!r}: causes=[{', '.join(c.name for c in given)}] "
+                f"does not match its actual causes ({causes}) -- "
+                f"{'; '.join(detail)}"
+            )
+
+        slot = {id(c): actual.index(c) for c in given}
+        rows: dict = {}
+        for key_in_given_order, value in _walk(self._table, given, child):
+            key = [0] * len(actual)
+            for c, i in zip(given, key_in_given_order):
+                key[slot[id(c)]] = i
+            rows[tuple(key)] = value
+        return Table(child, actual, rows, _keys_are_indices=True)
+
+
+def _walk(table, causes, child, prefix=()):
+    """Descend exactly `len(causes)` levels; whatever is at the bottom is a value.
+
+    Fixing the depth by the number of causes is what keeps a multi-state child
+    unambiguous: the leaf may itself be a sequence (one probability per state)
+    without that being mistaken for another level of the table.
+    """
+    if not causes:
+        yield prefix, table
+        return
+    head, rest = causes[0], causes[1:]
+    if isinstance(table, (str, bytes)) or not hasattr(table, "__len__"):
+        raise ValueError(
+            f"CPD for {child.name!r}: table={table!r} where "
+            f"{len(causes)} more level{'' if len(causes) == 1 else 's'} of nesting "
+            f"{'was' if len(causes) == 1 else 'were'} expected, indexed by "
+            f"{', '.join(c.name for c in causes)}"
+        )
+    if len(table) != len(head.states):
+        raise ValueError(
+            f"CPD for {child.name!r}: a level indexed by {head.name!r} has "
+            f"{len(table)} entr{'y' if len(table) == 1 else 'ies'}, but "
+            f"{head.name!r} has {len(head.states)} states {head.states}"
+        )
+    for i, sub in enumerate(table):
+        yield from _walk(sub, rest, child, prefix + (i,))
 
 
 def _show(conditions) -> str:
