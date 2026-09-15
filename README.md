@@ -109,27 +109,48 @@ Every result carries `is_exact`. An approximate answer must never be mistaken fo
 ground truth downstream, so exactness travels with the number rather than being a
 property of the library.
 
-## Virtual evidence is a shape, not a feature
+## Virtual evidence: possibility, then observation
 
-Pearl\'s construction — hang a childless node off a variable, parameterised by
-P(given | X) and P(given | not X), and observe it — needs no special support
-here. It is a dangling child plus an observation:
+Declaring that an observation is *possible* and recording *what it said* are two
+separate steps, and the observation has three states.
 
 ```python
-x.causes(v, p_if=0.9, p_if_not=0.1)     # the two numbers
-x.posterior({v: True})                   # odds multiplied by 0.9/0.1
+witness = guilty.add_evidence("witness", p_if=0.9, p_if_not=0.2)
+witness.observe(True)           # looked, positive
+witness.observe(False)          # looked, negative
+witness.unobserve()             # nobody looked
 ```
 
-Two properties this relies on, both pinned by tests. Observing the node
-multiplies the variable\'s odds by exactly `p_if / p_if_not`, and several such
-nodes compose multiplicatively. And an *un*observed one is off-path: adding it
-changes no other probability in the graph, so making a variable revealable never
-perturbs what the graph says.
+`add_evidence` hangs a childless node off the variable, parameterised by
+`P(observation positive | X)` and `P(observation positive | not X)`. Declaring it
+asserts nothing and changes nothing.
+
+**UNOBSERVED is not a synonym for observed-False.** "We have no witness" and "the
+witness says no" are different states of the world and they move the posterior in
+different directions — the second is evidence, the first is not. Making the third
+state first-class settles that by construction rather than by convention.
+`bool(UNOBSERVED)` raises on purpose, because `if node.observed:` is exactly the
+confusion it exists to prevent; test with `is UNOBSERVED` or `node.is_observed`.
+
+**Unobserved is off-path structurally, not incidentally.** An unobserved
+observation is childless, so it marginalises to 1 and inference drops it from the
+joint entirely. Declaring a hundred possibilities costs nothing and perturbs
+nothing — a graph with 14 real variables and 70 declared observations enumerates
+2¹⁴, not 2⁸⁴. Their marginals are still available, recovered from their parent.
+
+**Addressing.** `add_evidence` returns the node; the variable keeps them in
+`x.evidence`; and each is named `"X:label"`, so `graph["Guilty:witness"]` finds it
+after any round-trip that keys on names. A variable may carry several —
+independent witnesses are real, and their likelihood ratios compose
+multiplicatively.
 
 The ratio here really is a likelihood ratio, not an odds ratio, because a
 dangling node has exactly one parent — its two numbers are the two conditional
 probabilities outright. The ambiguity that makes "LR" a loaded word elsewhere
 needs a second parent to appear.
+
+An explicit `evidence=` argument overrides a recorded observation for that one
+query without disturbing it, so what-ifs are cheap.
 
 ## Not here yet
 

@@ -30,6 +30,14 @@ def _beliefs(graph, evidence):
     return marginals(graph, evidence)
 
 
+def _evidence_note(v) -> str:
+    from .evidence import Evidence
+    if not isinstance(v, Evidence):
+        return ""
+    state = "unobserved" if not v.is_observed else f"observed {v.observed}"
+    return f"  [observation of {v.about.name}, LR {v.likelihood_ratio:.4g}, {state}]"
+
+
 def to_text(graph, evidence=None) -> str:
     """A plain-text view of the structure *and* the numbers."""
     lines = []
@@ -49,7 +57,7 @@ def to_text(graph, evidence=None) -> str:
             "root (uncaused)" if not parents
             else "caused by " + ", ".join(p.name for p in parents)
         )
-        mark = "  [observed]" if id(v) in observed else ""
+        mark = "  [observed]" if id(v) in observed else _evidence_note(v)
         lines.append(f"\n  {v.name}  (layer {layer[id(v)]}, {origin}){mark}")
         if belief is not None:
             d = belief[v]
@@ -94,8 +102,12 @@ def render(graph, evidence=None, ax=None, title=None):
         for i, v in enumerate(row):
             pos[id(v)] = ((i + 1) / (len(row) + 1), -d)
 
+    from .evidence import Evidence
+
     belief = _beliefs(graph, evidence)
     observed = {id(v) for v in (evidence or {})}
+    observed |= {id(v) for v in graph.variables
+                 if isinstance(v, Evidence) and v.is_observed}
 
     if ax is None:
         height = 1.6 * (max(rows) + 1) + 1
@@ -114,7 +126,10 @@ def render(graph, evidence=None, ax=None, title=None):
     for v in graph.variables:
         x, y = pos[id(v)]
         is_obs = id(v) in observed
-        label = v.name
+        is_ev = isinstance(v, Evidence)
+        label = f"{v.label}?" if is_ev else v.name
+        if is_ev and is_obs:
+            label = f"{v.label} = {v.observed}"
         if belief is not None:
             p = belief[v].probabilities[-1]
             label += f"\n{p:.3f}"
@@ -122,9 +137,10 @@ def render(graph, evidence=None, ax=None, title=None):
             x, y, label, ha="center", va="center", fontsize=9, zorder=3,
             bbox=dict(
                 boxstyle="round,pad=0.45",
-                facecolor="#ffe9b3" if is_obs else "#eef3fb",
-                edgecolor="#b8860b" if is_obs else "#7f9dc4",
+                facecolor="#ffe9b3" if is_obs else ("#f2f2f2" if is_ev else "#eef3fb"),
+                edgecolor="#b8860b" if is_obs else ("#aaaaaa" if is_ev else "#7f9dc4"),
                 linewidth=2.2 if is_obs else 1.0,
+                linestyle="dashed" if (is_ev and not is_obs) else "solid",
             ),
         )
 

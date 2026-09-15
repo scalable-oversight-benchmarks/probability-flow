@@ -114,6 +114,41 @@ class Variable:
         self.graph.set_cpd(effect, {(True,): p_if, (False,): p_if_not})
         return effect
 
+    def add_evidence(self, label: str = "evidence", *, p_if: float,
+                     p_if_not: float):
+        """Declare that an observation of this variable is *possible*.
+
+        Hangs a childless `Evidence` node off this one, parameterised by
+        `p_if = P(observation positive | this is true)` and `p_if_not =
+        P(observation positive | this is false)`, and returns it.  Declaring the
+        possibility changes nothing until somebody observes it.
+
+        `label` names the observation; the node is addressable afterwards as
+        `graph[f"{this.name}:{label}"]`, so it survives a round-trip through
+        anything that keys on names.  A variable may carry several -- independent
+        witnesses are a real thing, and their likelihood ratios compose.
+        """
+        from .evidence import Evidence
+
+        graph = self.graph
+        name = f"{self.name}:{label}"
+        if any(e.label == label for e in self.evidence):
+            raise ValueError(
+                f"{self.name!r} already has an observation labelled {label!r}; "
+                "give this one a different label"
+            )
+        node = Evidence(self, label, name)
+        graph.add(node)
+        graph.add_edge(self, node)
+        graph.set_cpd(node, {(True,): p_if, (False,): p_if_not})
+        return node
+
+    @property
+    def evidence(self) -> tuple:
+        """Every observation declared on this variable, in declaration order."""
+        from .evidence import Evidence
+        return tuple(c for c in self.graph.children(self) if isinstance(c, Evidence))
+
     def set_prior(self, value) -> None:
         """P(this).  Only for an uncaused variable -- see `CausalGraph.set_prior`."""
         self.graph.set_prior(self, value)

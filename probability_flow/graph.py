@@ -68,6 +68,13 @@ class CausalGraph:
                 f"({', '.join(p.name for p in self._parents[id(effect)]) or 'none'}). "
                 "Build the structure first, then set CPDs."
             )
+        from .evidence import Evidence
+        if isinstance(cause, Evidence):
+            raise ValueError(
+                f"{cause.name!r} is an observation, so it cannot cause anything. "
+                "Observations are leaves: that is what makes an unobserved one "
+                "cost nothing and change nothing."
+            )
         if self._reaches(effect, cause):
             raise ValueError(
                 f"{cause.name!r} -> {effect.name!r} would close a cycle "

@@ -60,19 +60,45 @@ class Distribution:
         return f"P({self.variable.name}): {body}{exact}"
 
 
-def _normalise_evidence(graph, evidence) -> "dict[int, int]":
-    if not evidence:
-        return {}
-    out = {}
-    for variable, state in evidence.items():
+def _observations(graph, evidence) -> "dict[int, int]":
+    """Everything being conditioned on: the observations recorded on the graph's
+    evidence nodes, plus whatever the caller passed.
+
+    An explicit `evidence=` entry wins over an evidence node's recorded state, so
+    a caller can ask a what-if without disturbing the graph.
+    """
+    from .evidence import Evidence
+
+    out: "dict[int, int]" = {}
+    for v in graph.variables:
+        if isinstance(v, Evidence) and v.is_observed:
+            out[id(v)] = 1 if v.observed else 0
+    for variable, state in (evidence or {}).items():
         graph._require(variable)
         out[id(variable)] = variable.index(state)
     return out
 
 
-def _joint_size(graph) -> int:
+def _barren(graph, fixed):
+    """Unobserved evidence nodes, which can be dropped from the joint exactly.
+
+    They are childless by construction, so summing one out gives 1: it
+    contributes nothing to any other variable's marginal. Dropping them is what
+    makes "unobserved is off-path" structural rather than a numerical
+    coincidence, and it keeps the joint from doubling for every possibility that
+    has merely been declared.
+    """
+    from .evidence import Evidence
+
+    return tuple(
+        v for v in graph.variables
+        if isinstance(v, Evidence) and id(v) not in fixed
+    )
+
+
+def _joint_size(variables) -> int:
     size = 1
-    for v in graph.variables:
+    for v in variables:
         size *= len(v.states)
     return size
 
@@ -84,7 +110,10 @@ def _enumerate(graph, evidence):
     `marginals` costs the same as a single `posterior`.
     """
     graph.check()
-    size = _joint_size(graph)
+    fixed = _observations(graph, evidence)
+    dropped = _barren(graph, fixed)
+    skip = {id(v) for v in dropped}
+    size = _joint_size([v for v in graph.variables if id(v) not in skip])
     if size > MAX_JOINT_STATES:
         raise ValueError(
             f"this graph has {size:,} joint states, over the {MAX_JOINT_STATES:,} "
@@ -93,8 +122,7 @@ def _enumerate(graph, evidence):
             "milestone."
         )
 
-    order = graph.topological_order()
-    fixed = _normalise_evidence(graph, evidence)
+    order = tuple(v for v in graph.topological_order() if id(v) not in skip)
     ranges = [
         (fixed[id(v)],) if id(v) in fixed else range(len(v.states)) for v in order
     ]
@@ -124,7 +152,7 @@ def _enumerate(graph, evidence):
             "the evidence has probability zero under this graph, so there is "
             "nothing to condition on"
         )
-    return order, totals, evidence_total
+    return order, totals, evidence_total, dropped
 
 
 def posterior(graph, query, evidence=None) -> Distribution:
@@ -135,13 +163,35 @@ def posterior(graph, query, evidence=None) -> Distribution:
     the question, not about the causal structure.
     """
     graph._require(query)
-    _, totals, total = _enumerate(graph, evidence)
+    order, totals, total, dropped = _enumerate(graph, evidence)
+    if id(query) not in totals:            # an unobserved evidence node
+        return _dropped_marginal(graph, query, totals, total)
     return Distribution(query, tuple(t / total for t in totals[id(query)]))
+
+
+def _dropped_marginal(graph, node, totals, total) -> Distribution:
+    """P(an unobserved evidence node | everything else).
+
+    It was left out of the joint, so recover it from its parent: summing
+    P(node | parent) against the parent's posterior. Exact, because the node is
+    childless and nothing else depends on it.
+    """
+    (parent,) = graph.parents(node)
+    cpd = graph.cpd(node)
+    weights = [t / total for t in totals[id(parent)]]
+    out = [0.0] * len(node.states)
+    for i, w in enumerate(weights):
+        for j, p in enumerate(cpd.distribution((i,))):
+            out[j] += w * p
+    return Distribution(node, tuple(out))
 
 
 def marginals(graph, evidence=None) -> "dict[Variable, Distribution]":
     """P(v | evidence) for every variable `v`, in one pass."""
-    order, totals, total = _enumerate(graph, evidence)
-    return {
+    order, totals, total, dropped = _enumerate(graph, evidence)
+    out = {
         v: Distribution(v, tuple(t / total for t in totals[id(v)])) for v in order
     }
+    for v in dropped:
+        out[v] = _dropped_marginal(graph, v, totals, total)
+    return out
