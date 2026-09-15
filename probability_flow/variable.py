@@ -114,14 +114,20 @@ class Variable:
         self.graph.set_cpd(effect, {(True,): p_if, (False,): p_if_not})
         return effect
 
-    def add_evidence(self, label: str = "evidence", *, p_if: float,
-                     p_if_not: float):
+    def add_evidence(self, label: str = "evidence", *, p_if: float = None,
+                     p_if_not: float = None, outcomes=None, table=None):
         """Declare that an observation of this variable is *possible*.
 
-        Hangs a childless `Evidence` node off this one, parameterised by
-        `p_if = P(observation positive | this is true)` and `p_if_not =
-        P(observation positive | this is false)`, and returns it.  Declaring the
-        possibility changes nothing until somebody observes it.
+        Hangs a childless `Evidence` node off this one and returns it.  Declaring
+        the possibility changes nothing until somebody observes it.
+
+        **Binary** (the usual case): `p_if = P(observation positive | this is
+        true)` and `p_if_not = P(observation positive | this is false)`.
+
+        **Categorical**: pass `outcomes` and a `table` giving one distribution
+        over those outcomes per state of this variable, in `self.states` order --
+        an instrument that can come back inconclusive, say. The observation
+        machinery is the same; only the number of outcomes differs.
 
         `label` names the observation; the node is addressable afterwards as
         `graph[f"{this.name}:{label}"]`, so it survives a round-trip through
@@ -137,10 +143,35 @@ class Variable:
                 f"{self.name!r} already has an observation labelled {label!r}; "
                 "give this one a different label"
             )
-        node = Evidence(self, label, name)
+        binary = p_if is not None or p_if_not is not None
+        categorical = outcomes is not None or table is not None
+        if binary == categorical:
+            raise ValueError(
+                f"{self.name!r}.add_evidence({label!r}): give either "
+                "p_if/p_if_not (a binary observation) or outcomes/table (a "
+                "categorical one), not both and not neither"
+            )
+        if binary:
+            if p_if is None or p_if_not is None:
+                raise ValueError(
+                    f"{self.name!r}.add_evidence({label!r}): give both p_if and "
+                    "p_if_not, or neither"
+                )
+            node = Evidence(self, label, name)
+        else:
+            if outcomes is None or table is None:
+                raise ValueError(
+                    f"{self.name!r}.add_evidence({label!r}): a categorical "
+                    "observation needs both outcomes and table"
+                )
+            node = Evidence(self, label, name, states=tuple(outcomes))
         graph.add(node)
         graph.add_edge(self, node)
-        graph.set_cpd(node, {(True,): p_if, (False,): p_if_not})
+        if binary:
+            graph.set_cpd(node, {(True,): p_if, (False,): p_if_not})
+        else:
+            from .cpd import CPT
+            graph.set_cpd(node, CPT(causes=[self], table=table))
         return node
 
     @property

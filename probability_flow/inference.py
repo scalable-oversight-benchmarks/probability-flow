@@ -72,7 +72,7 @@ def _observations(graph, evidence) -> "dict[int, int]":
     out: "dict[int, int]" = {}
     for v in graph.variables:
         if isinstance(v, Evidence) and v.is_observed:
-            out[id(v)] = 1 if v.observed else 0
+            out[id(v)] = v.observed_index
     for variable, state in (evidence or {}).items():
         graph._require(variable)
         out[id(variable)] = variable.index(state)

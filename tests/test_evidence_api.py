@@ -221,3 +221,72 @@ def test_an_evidence_node_is_a_variable_but_knows_it_is_one():
     assert "unobserved" in repr(w)
     w.observe(True)
     assert "observed True" in repr(w)
+
+
+# -- the integer view, and categorical observations -----------------------
+
+
+def test_observed_returns_a_state_and_observed_index_returns_an_int():
+    g, x, w = one()
+    assert w.observed is UNOBSERVED and w.observed_index == -1
+    w.observe(True)
+    assert w.observed is True and w.observed_index == 1
+    w.observe(False)
+    assert w.observed is False and w.observed_index == 0
+
+
+def test_negative_indices_are_refused_rather_than_read_as_the_last_state():
+    """-1 is unsafe in the ergonomic path: Python reads states[-1] as the LAST
+    state, which would turn 'nobody looked' into the most extreme outcome."""
+    g, x, w = one()
+    with pytest.raises(ValueError, match="negative indices are not accepted"):
+        w.observe(-1)
+    assert w.states[-1] is True          # why: it would have silently meant this
+
+
+def test_a_categorical_observation_uses_the_same_three_state_machinery():
+    g = CausalGraph()
+    ill = g.add_variable("Ill")
+    ill.set_prior(0.05)
+    assay = ill.add_evidence(
+        "assay",
+        outcomes=("negative", "inconclusive", "positive"),
+        table=[(0.90, 0.08, 0.02),       # given Ill is False
+               (0.05, 0.15, 0.80)],      # given Ill is True
+    )
+    assert assay.states == ("negative", "inconclusive", "positive")
+
+    assay.unobserve()
+    assert assay.observed is UNOBSERVED and assay.observed_index == -1
+    assert ill.posterior().p_true == pytest.approx(0.05)
+
+    seen = {}
+    for outcome in assay.states:
+        assay.observe(outcome)
+        assert assay.observed == outcome
+        assert assay.observed_index == assay.index(outcome)
+        seen[outcome] = ill.posterior().p_true
+
+    assert seen["negative"] < 0.05 < seen["inconclusive"] < seen["positive"]
+
+
+def test_a_categorical_observation_has_no_single_likelihood_ratio():
+    g = CausalGraph()
+    x = g.add_variable("X")
+    x.set_prior(0.5)
+    e = x.add_evidence("t", outcomes=("a", "b", "c"),
+                       table=[(0.5, 0.3, 0.2), (0.1, 0.3, 0.6)])
+    with pytest.raises(ValueError, match="not a single number"):
+        e.likelihood_ratio
+
+
+def test_add_evidence_wants_one_parameterisation_or_the_other():
+    g = CausalGraph()
+    x = g.add_variable("X")
+    x.set_prior(0.5)
+    with pytest.raises(ValueError, match="not both and not neither"):
+        x.add_evidence("a")
+    with pytest.raises(ValueError, match="not both and not neither"):
+        x.add_evidence("b", p_if=0.9, p_if_not=0.1, outcomes=("x", "y"))
+    with pytest.raises(ValueError, match="both p_if and p_if_not"):
+        x.add_evidence("c", p_if=0.9)

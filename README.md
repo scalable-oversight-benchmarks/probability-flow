@@ -138,6 +138,25 @@ joint entirely. Declaring a hundred possibilities costs nothing and perturbs
 nothing — a graph with 14 real variables and 70 declared observations enumerates
 2¹⁴, not 2⁸⁴. Their marginals are still available, recovered from their parent.
 
+**It extends to categorical instruments.** `observed` returns a member of the
+node\'s own states, so nothing about the scheme is binary-specific — an assay that
+can come back inconclusive works the same way:
+
+```python
+assay = ill.add_evidence("assay",
+    outcomes=("negative", "inconclusive", "positive"),
+    table=[(0.90, 0.08, 0.02),      # given Ill is False
+           (0.05, 0.15, 0.80)])     # given Ill is True
+assay.observe("inconclusive")
+```
+
+`observed_index` is the integer view — a state index, or **-1** for unobserved —
+for serialization and arithmetic. That is deliberately not what `observed`
+returns: Python already gives `-1` a meaning on sequences, so `states[-1]`
+silently yields the *last* state instead of raising, which would turn "nobody
+looked" into the most extreme outcome. `observe(-1)` is refused for the same
+reason.
+
 **Addressing.** `add_evidence` returns the node; the variable keeps them in
 `x.evidence`; and each is named `"X:label"`, so `graph["Guilty:witness"]` finds it
 after any round-trip that keys on names. A variable may carry several —
