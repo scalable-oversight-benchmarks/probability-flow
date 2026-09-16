@@ -122,22 +122,33 @@ ill.add_evidence("assay",            # declare an instrument...
     table=[(0.90, 0.08, 0.02),       #   given Ill is False
            (0.05, 0.15, 0.80)])      #   given Ill is True
 
-ill.evidence.assay.observe("negative")   # ...and report what it said
-ill.evidence.assay.observe(None)         # or that nobody looked
+ill.evidence.observe("negative")     # ...and report what it said
+ill.evidence.observe(None)           # or that nobody looked
 ```
 
 **`observe` always observes its receiver.** `ill.observe(...)` is about `ill`;
-`ill.evidence.assay.observe(...)` is about the assay. So the object you call it on
+`ill.evidence.observe(...)` is about the instrument. So the object you call it on
 is what says *what* was observed, and nothing has to be inferred from context —
 which matters, because observing `ill` and observing an instrument that reports on
 `ill` give very different posteriors (1.0 against 0.269 for an LR-7 instrument).
 
-You do not have to keep the handle `add_evidence` returns. `ill.evidence` is a
-namespace addressed by label — `ill.evidence.assay`, or `ill.evidence["assay"]`
-when the label is not an identifier — and it is a collection, so `len()`,
-iteration and `in` all work. It stays the namespace even when only one instrument
-is declared: having `.evidence` mean "the node" sometimes and "the collection"
-other times would be exactly the context-dependence the design avoids.
+**`x.evidence` is a reserved handle**, and a variable carries at most one, so it
+means the same thing in every model. You never have to keep what `add_evidence`
+returned. Declaring a second one raises; `has_evidence` checks without raising,
+and reaching for one that was never declared says so.
+
+The reservation is a convenience, not a claim of exclusivity: **any effect of a
+variable is evidence about it** when observed. Two independent witnesses are two
+ordinary children, observed directly —
+
+```python
+second = g.add_variable("Bystander")
+ill.causes(second, p_if=0.9, p_if_not=0.3)
+second.observe(True)
+```
+
+— and their likelihood ratios compose exactly as you would expect. `.evidence` is
+just the one with the short name.
 
 **Three states, and `None` is reserved.** An observation is an outcome or `None`
 for "nobody looked". Outcomes can be anything — booleans, strings, numbers — with

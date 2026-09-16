@@ -189,19 +189,26 @@ class Variable:
         an instrument that can come back inconclusive, say. The observation
         machinery is the same; only the number of outcomes differs.
 
-        `label` names the observation; the node is addressable afterwards as
-        `graph[f"{this.name}:{label}"]`, so it survives a round-trip through
-        anything that keys on names.  A variable may carry several -- independent
-        witnesses are a real thing, and their likelihood ratios compose.
+        A variable carries **at most one**, reachable ever after as
+        `this.evidence`, which is what makes that a stable handle rather than
+        something whose meaning depends on the model.  Other effects of this
+        variable can serve as evidence too -- several independent witnesses, say;
+        those are ordinary children, observed directly.
+
+        `label` only names the node, for display and for addressing it as
+        `graph[f"{this.name}:{label}"]` after a round-trip.  It is not part of how
+        you reach it.
         """
         from .evidence import Evidence
 
         graph = self.graph
         name = f"{self.name}:{label}"
-        if any(e.label == label for e in self.evidence):
+        if self.has_evidence:
             raise ValueError(
-                f"{self.name!r} already has an observation labelled {label!r}; "
-                "give this one a different label"
+                f"{self.name!r} already has virtual evidence ({self.evidence.name!r}). "
+                "A variable carries at most one, so that `.evidence` always means the "
+                "same thing. For a second source of evidence, add an ordinary effect "
+                "with causes() and observe that."
             )
         binary = p_if is not None or p_if_not is not None
         categorical = outcomes is not None or table is not None
@@ -236,14 +243,30 @@ class Variable:
 
     @property
     def evidence(self):
-        """The instruments declared on this variable, addressed by label.
+        """**The** virtual-evidence node of this variable.
 
-            ill.evidence.assay.observe("negative")
-            ill.evidence["assay"]                 # labels that are not identifiers
-            len(ill.evidence), list(ill.evidence)
+            ill.evidence.observe("negative")
+
+        A variable has at most one, so this is a stable handle that means the
+        same thing in every model -- which is the whole point of reserving the
+        word. Many other things a variable causes could serve as evidence too;
+        those are ordinary children and you observe them directly. This one has
+        the short name.
         """
-        from .evidence import Instruments
-        return Instruments(self)
+        from .evidence import Evidence
+        for c in self.graph.children(self):
+            if isinstance(c, Evidence):
+                return c
+        raise ValueError(
+            f"{self.name!r} has no virtual evidence; declare it first with "
+            f"{self.name}.add_evidence(p_if=..., p_if_not=...)"
+        )
+
+    @property
+    def has_evidence(self) -> bool:
+        """Whether virtual evidence has been declared -- checks without raising."""
+        from .evidence import Evidence
+        return any(isinstance(c, Evidence) for c in self.graph.children(self))
 
     def set_prior(self, value) -> None:
         """P(this).  Only for an uncaused variable -- see `CausalGraph.set_prior`."""

@@ -27,7 +27,7 @@ structure.
 """
 
 from .cpd import CPD, CPT, Table
-from .evidence import Evidence, Instruments
+from .evidence import Evidence
 from .graph import CausalGraph
 from .inference import Distribution, marginals, posterior
 from .variable import BINARY, Variable
@@ -44,7 +44,6 @@ __all__ = [
     "CPT",
     "Table",
     "Evidence",
-    "Instruments",
     "posterior",
     "marginals",
     "Distribution",

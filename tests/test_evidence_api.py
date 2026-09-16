@@ -29,9 +29,8 @@ def test_declaring_the_possibility_changes_nothing():
     x.causes(y, p_if=0.8, p_if_not=0.2)
     before = {v: v.posterior().p_true for v in (x, y)}
 
-    for i in range(5):
-        x.add_evidence(f"w{i}", p_if=0.9, p_if_not=0.1)
-        y.add_evidence(f"w{i}", p_if=0.7, p_if_not=0.3)
+    x.add_evidence("w", p_if=0.9, p_if_not=0.1)
+    y.add_evidence("w", p_if=0.7, p_if_not=0.3)
 
     for v, was in before.items():
         assert v.posterior().p_true == pytest.approx(was, abs=1e-12)
@@ -103,11 +102,14 @@ def test_a_negative_observation_applies_the_complementary_ratio():
 
 
 def test_independent_witnesses_compose():
+    """Two witnesses are two ordinary effects; only one of them needs to be the
+    reserved .evidence handle."""
     g = CausalGraph()
     x = g.add_variable("X")
     x.set_prior(0.2)
     a = x.add_evidence("a", p_if=0.8, p_if_not=0.4)     # LR 2
-    b = x.add_evidence("b", p_if=0.9, p_if_not=0.3)     # LR 3
+    b = g.add_variable("B")
+    x.causes(b, p_if=0.9, p_if_not=0.3)                 # LR 3
     a.observe(True)
     b.observe(True)
     post = x.posterior().p_true
@@ -132,21 +134,19 @@ def test_an_observation_propagates_through_the_graph():
 def test_the_node_is_addressable_by_name_after_the_fact():
     g, x, w = one()
     assert g["X:witness"] is w
-    assert list(x.evidence) == [w]
+    assert x.evidence is w
     assert w.about is x
     assert w.label == "witness"
 
 
-def test_several_observations_are_kept_in_order_and_named_apart():
+def test_only_one_virtual_evidence_node_per_variable():
     g = CausalGraph()
     x = g.add_variable("X")
     x.set_prior(0.5)
     a = x.add_evidence("a", p_if=0.9, p_if_not=0.1)
-    b = x.add_evidence("b", p_if=0.8, p_if_not=0.2)
-    assert list(x.evidence) == [a, b]
-    assert g["X:a"] is a and g["X:b"] is b
-    with pytest.raises(ValueError, match="already has an observation labelled"):
-        x.add_evidence("a", p_if=0.5, p_if_not=0.5)
+    assert x.evidence is a and g["X:a"] is a
+    with pytest.raises(ValueError, match="already has virtual evidence"):
+        x.add_evidence("b", p_if=0.8, p_if_not=0.2)
 
 
 def test_an_observation_cannot_cause_anything():
@@ -203,10 +203,9 @@ def test_declared_possibilities_do_not_consume_the_enumeration_budget():
     core = [g.add_variable(f"V{i}") for i in range(14)]
     for v in core:
         v.set_prior(0.5)
-        for j in range(5):
-            v.add_evidence(f"w{j}", p_if=0.9, p_if_not=0.1)
-    assert len(g) == 84
-    core[0].posterior()          # 2**14 enumerated, not 2**84
+        v.add_evidence("w", p_if=0.9, p_if_not=0.1)
+    assert len(g) == 28
+    core[0].posterior()          # 2**14 enumerated, not 2**28
 
 
 def test_an_evidence_node_is_a_variable_but_knows_it_is_one():
