@@ -22,6 +22,13 @@ from __future__ import annotations
 #: every caller would reach for first.
 BINARY: "tuple[bool, bool]" = (False, True)
 
+#: `None` is reserved. A variable's states may be anything else -- booleans,
+#: strings, numbers, whatever reads best for the model -- and the library is
+#: agnostic about which. `None` alone is special, because it is what an
+#: unobserved observation reads as, so allowing it as a state would make "nobody
+#: looked" indistinguishable from a state someone deliberately named. Reserving
+#: it is what makes that collision impossible rather than merely unlikely.
+
 
 class Variable:
     """A discrete random variable.
@@ -31,7 +38,7 @@ class Variable:
     have something stable to key on.
     """
 
-    __slots__ = ("name", "states", "_graph")
+    __slots__ = ("name", "states", "_graph", "_observed")
 
     def __init__(self, name: str, states=BINARY):
         if not isinstance(name, str) or not name.strip():
@@ -43,9 +50,17 @@ class Variable:
             )
         if len(set(states)) != len(states):
             raise ValueError(f"{name!r}: duplicate states in {states!r}")
+        if any(st is None for st in states):
+            raise ValueError(
+                f"{name!r}: None is reserved and cannot be a state. It is what an "
+                "unobserved observation reads as, so a state named None would be "
+                "indistinguishable from nobody having looked. Every other value is "
+                "fine -- use a string, a number, or anything else that reads well."
+            )
         self.name = name
         self.states = states
         self._graph = None
+        self._observed = None
 
     # -- states ------------------------------------------------------------
 
@@ -54,26 +69,101 @@ class Variable:
         return self.states == BINARY
 
     def index(self, state) -> int:
-        """The position of `state`, accepting the state itself or its index."""
-        if isinstance(state, bool):
-            if not self.is_binary:
-                raise ValueError(
-                    f"{self.name!r} has states {self.states}; a bool is only "
-                    "meaningful for a binary variable"
-                )
-            return 1 if state else 0
-        if isinstance(state, int):
+        """The position of `state`.
+
+        The state itself is looked up first, so a variable whose states are
+        numbers behaves the way you would expect (`states=(10, 20, 30)`, and
+        `index(10)` is 0).  An integer that is not itself a state is then read as
+        a position, which is what makes `index(1)` work on a binary variable.
+        """
+        if state is None:
+            raise ValueError(
+                f"{self.name!r}: None is not a state -- it is reserved for an "
+                "unobserved observation"
+            )
+        try:
+            return self.states.index(state)
+        except ValueError:
+            pass
+        if isinstance(state, int) and not isinstance(state, bool):
             if not 0 <= state < len(self.states):
                 raise IndexError(
                     f"{self.name!r}: state index {state} out of range for {self.states}"
                 )
             return state
-        try:
-            return self.states.index(state)
-        except ValueError:
-            raise KeyError(
-                f"{self.name!r} has no state {state!r}; states are {self.states}"
-            ) from None
+        if isinstance(state, bool):
+            raise ValueError(
+                f"{self.name!r} has states {self.states}; a bool is only meaningful "
+                "for a binary variable"
+            )
+        raise KeyError(
+            f"{self.name!r} has no state {state!r}; states are {self.states}"
+        )
+
+    # -- observation -------------------------------------------------------
+
+    @property
+    def observed(self):
+        """What this variable was observed to be, or `None` if it was not.
+
+        A *direct* observation: the variable itself is known.  For an uncertain
+        one, declare an instrument with `add_evidence` and observe that instead.
+        """
+        return None if self._observed is None else self.states[self._observed]
+
+    @property
+    def is_observed(self) -> bool:
+        """Whether this was observed -- the safe spelling of the truthiness test.
+
+        `None` and `False` are both falsy, so `if v.observed:` cannot tell "not
+        observed" from "observed to be False".
+        """
+        return self._observed is not None
+
+    def observe(self, state=..., **channels) -> "Variable":
+        """Record an observation.  Returns self.
+
+        **Direct** -- the variable itself is known, so the posterior is certain::
+
+            ill.observe(True)
+            ill.observe(None)          # forget it again
+
+        **Through an instrument** -- name the channel, and what it reported::
+
+            ill.observe(assay="negative")
+            guilty.observe(witness=True, cctv=False)
+
+        The two are kept apart on purpose.  `ill.observe(True)` always means
+        *ill is true*, never *the one channel fired*: those give different
+        posteriors, and guessing between them from context is exactly the kind of
+        silent difference that is impossible to notice afterwards.  Both can be
+        given at once if both happened.
+        """
+        if state is not ... :
+            self._observed = None if state is None else self.index(state)
+        for label, value in channels.items():
+            self.channel(label).observe(value)
+        if state is ... and not channels:
+            raise TypeError(
+                f"{self.name!r}.observe() needs something to record: a state for a "
+                "direct observation, or channel=value for an instrument"
+            )
+        return self
+
+    def channel(self, label: str):
+        """The instrument on this variable with that label.
+
+        Lets an observation be addressed without having kept the handle
+        `add_evidence` returned: `ill.channel("assay").observe("negative")`.
+        """
+        for e in self.evidence:
+            if e.label == label:
+                return e
+        known = ", ".join(repr(e.label) for e in self.evidence) or "none"
+        raise KeyError(
+            f"{self.name!r} has no instrument labelled {label!r}; it has {known}. "
+            "Declare one with add_evidence()."
+        )
 
     # -- graph-bound conveniences -----------------------------------------
 

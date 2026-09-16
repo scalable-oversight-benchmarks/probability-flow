@@ -7,7 +7,7 @@ about keeping those two apart.
 
 import pytest
 
-from probability_flow import UNOBSERVED, CausalGraph, Evidence
+from probability_flow import CausalGraph, Evidence
 
 
 def one():
@@ -39,7 +39,7 @@ def test_declaring_the_possibility_changes_nothing():
 
 def test_the_three_states_are_three():
     g, x, w = one()
-    assert w.observed is UNOBSERVED and not w.is_observed
+    assert w.observed is None and not w.is_observed
     unobserved = x.posterior().p_true
 
     w.observe(True)
@@ -57,7 +57,7 @@ def test_the_three_states_are_three():
 def test_unobserved_is_not_observed_false():
     """The distinction the third state exists for."""
     g, x, w = one()
-    w.unobserve()
+    w.observe(None)
     nobody_looked = x.posterior().p_true
     w.observe(False)
     witness_said_no = x.posterior().p_true
@@ -69,25 +69,19 @@ def test_unobserve_restores_exactly():
     g, x, w = one()
     before = x.posterior().p_true
     w.observe(True)
-    w.unobserve()
+    w.observe(None)
     assert x.posterior().p_true == pytest.approx(before, abs=1e-15)
 
-
-def test_unobserved_has_no_truth_value():
-    g, x, w = one()
-    with pytest.raises(TypeError, match="no truth value on purpose"):
-        bool(w.observed)
-    assert w.is_observed is False        # the safe spelling works
 
 
 def test_observe_none_means_unobserve():
     g, x, w = one()
     w.observe(True)
     w.observe(None)
-    assert w.observed is UNOBSERVED
+    assert w.observed is None
     w.observe(True)
-    w.observe(UNOBSERVED)
-    assert w.observed is UNOBSERVED
+    w.observe(None)
+    assert w.observed is None
 
 
 # -- the numbers ----------------------------------------------------------
@@ -226,22 +220,6 @@ def test_an_evidence_node_is_a_variable_but_knows_it_is_one():
 # -- the integer view, and categorical observations -----------------------
 
 
-def test_observed_returns_a_state_and_observed_index_returns_an_int():
-    g, x, w = one()
-    assert w.observed is UNOBSERVED and w.observed_index == -1
-    w.observe(True)
-    assert w.observed is True and w.observed_index == 1
-    w.observe(False)
-    assert w.observed is False and w.observed_index == 0
-
-
-def test_negative_indices_are_refused_rather_than_read_as_the_last_state():
-    """-1 is unsafe in the ergonomic path: Python reads states[-1] as the LAST
-    state, which would turn 'nobody looked' into the most extreme outcome."""
-    g, x, w = one()
-    with pytest.raises(ValueError, match="negative indices are not accepted"):
-        w.observe(-1)
-    assert w.states[-1] is True          # why: it would have silently meant this
 
 
 def test_a_categorical_observation_uses_the_same_three_state_machinery():
@@ -256,15 +234,14 @@ def test_a_categorical_observation_uses_the_same_three_state_machinery():
     )
     assert assay.states == ("negative", "inconclusive", "positive")
 
-    assay.unobserve()
-    assert assay.observed is UNOBSERVED and assay.observed_index == -1
+    assay.observe(None)
+    assert assay.observed is None and not assay.is_observed
     assert ill.posterior().p_true == pytest.approx(0.05)
 
     seen = {}
     for outcome in assay.states:
         assay.observe(outcome)
         assert assay.observed == outcome
-        assert assay.observed_index == assay.index(outcome)
         seen[outcome] = ill.posterior().p_true
 
     assert seen["negative"] < 0.05 < seen["inconclusive"] < seen["positive"]
@@ -290,3 +267,34 @@ def test_add_evidence_wants_one_parameterisation_or_the_other():
         x.add_evidence("b", p_if=0.9, p_if_not=0.1, outcomes=("x", "y"))
     with pytest.raises(ValueError, match="both p_if and p_if_not"):
         x.add_evidence("c", p_if=0.9)
+
+
+
+
+def test_none_is_reserved_so_it_can_never_collide_with_an_outcome():
+    """The library is agnostic about what outcomes are -- booleans, strings,
+    numbers -- with exactly one exception, and it is enforced rather than
+    assumed."""
+    from probability_flow import Variable
+
+    with pytest.raises(ValueError, match="None is reserved"):
+        Variable("X", states=("yes", None))
+
+    g = CausalGraph()
+    x = g.add_variable("X")
+    x.set_prior(0.5)
+    with pytest.raises(ValueError, match="None is reserved"):
+        x.add_evidence("t", outcomes=("a", None), table=[(0.5, 0.5), (0.5, 0.5)])
+
+
+def test_outcomes_can_be_anything_else_including_numbers():
+    g = CausalGraph()
+    x = g.add_variable("X")
+    x.set_prior(0.5)
+    dial = x.add_evidence("dial", outcomes=(10, 20, 30),
+                          table=[(0.7, 0.2, 0.1), (0.1, 0.2, 0.7)])
+    dial.observe(10)
+    assert dial.observed == 10           # the value, not a position
+    assert x.posterior().p_true < 0.5
+    dial.observe(30)
+    assert x.posterior().p_true > 0.5

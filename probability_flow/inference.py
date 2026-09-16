@@ -67,12 +67,11 @@ def _observations(graph, evidence) -> "dict[int, int]":
     An explicit `evidence=` entry wins over an evidence node's recorded state, so
     a caller can ask a what-if without disturbing the graph.
     """
-    from .evidence import Evidence
 
     out: "dict[int, int]" = {}
     for v in graph.variables:
-        if isinstance(v, Evidence) and v.is_observed:
-            out[id(v)] = v.observed_index
+        if v.is_observed:
+            out[id(v)] = v.index(v.observed)
     for variable, state in (evidence or {}).items():
         graph._require(variable)
         out[id(variable)] = variable.index(state)

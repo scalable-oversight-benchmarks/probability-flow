@@ -109,67 +109,56 @@ Every result carries `is_exact`. An approximate answer must never be mistaken fo
 ground truth downstream, so exactness travels with the number rather than being a
 property of the library.
 
-## Virtual evidence: possibility, then observation
+## Observation
 
-Declaring that an observation is *possible* and recording *what it said* are two
-separate steps, and the observation has three states.
-
-```python
-witness = guilty.add_evidence("witness", p_if=0.9, p_if_not=0.2)
-witness.observe(True)           # looked, positive
-witness.observe(False)          # looked, negative
-witness.unobserve()             # nobody looked
-```
-
-`add_evidence` hangs a childless node off the variable, parameterised by
-`P(observation positive | X)` and `P(observation positive | not X)`. Declaring it
-asserts nothing and changes nothing.
-
-**UNOBSERVED is not a synonym for observed-False.** "We have no witness" and "the
-witness says no" are different states of the world and they move the posterior in
-different directions — the second is evidence, the first is not. Making the third
-state first-class settles that by construction rather than by convention.
-`bool(UNOBSERVED)` raises on purpose, because `if node.observed:` is exactly the
-confusion it exists to prevent; test with `is UNOBSERVED` or `node.is_observed`.
-
-**Unobserved is off-path structurally, not incidentally.** An unobserved
-observation is childless, so it marginalises to 1 and inference drops it from the
-joint entirely. Declaring a hundred possibilities costs nothing and perturbs
-nothing — a graph with 14 real variables and 70 declared observations enumerates
-2¹⁴, not 2⁸⁴. Their marginals are still available, recovered from their parent.
-
-**It extends to categorical instruments.** `observed` returns a member of the
-node\'s own states, so nothing about the scheme is binary-specific — an assay that
-can come back inconclusive works the same way:
+A variable can be observed directly, or through an instrument you declare on it.
 
 ```python
-assay = ill.add_evidence("assay",
+ill.observe(True)                    # direct: the variable itself is known
+ill.observe(None)                    # forget it again
+
+ill.add_evidence("assay",            # declare an instrument...
     outcomes=("negative", "inconclusive", "positive"),
-    table=[(0.90, 0.08, 0.02),      # given Ill is False
-           (0.05, 0.15, 0.80)])     # given Ill is True
-assay.observe("inconclusive")
+    table=[(0.90, 0.08, 0.02),       #   given Ill is False
+           (0.05, 0.15, 0.80)])      #   given Ill is True
+
+ill.observe(assay="negative")        # ...and report what it said
+ill.observe(assay=None)              # or that nobody looked
 ```
 
-`observed_index` is the integer view — a state index, or **-1** for unobserved —
-for serialization and arithmetic. That is deliberately not what `observed`
-returns: Python already gives `-1` a meaning on sequences, so `states[-1]`
-silently yields the *last* state instead of raising, which would turn "nobody
-looked" into the most extreme outcome. `observe(-1)` is refused for the same
-reason.
+**The two are kept apart on purpose.** `ill.observe(True)` always means *ill is
+true*, never *the one channel fired* — those give different posteriors (1.0
+against 0.269 for an LR-7 instrument) and guessing between them from context
+would be a difference nobody could notice afterwards. Anything uncertain names
+its channel. Both can appear in one call if both happened.
 
-**Addressing.** `add_evidence` returns the node; the variable keeps them in
-`x.evidence`; and each is named `"X:label"`, so `graph["Guilty:witness"]` finds it
-after any round-trip that keys on names. A variable may carry several —
-independent witnesses are real, and their likelihood ratios compose
-multiplicatively.
+You do not have to keep the handle `add_evidence` returns: channels are addressed
+by label, as a keyword or via `ill.channel("assay")` when the label is not an
+identifier.
 
-The ratio here really is a likelihood ratio, not an odds ratio, because a
-dangling node has exactly one parent — its two numbers are the two conditional
-probabilities outright. The ambiguity that makes "LR" a loaded word elsewhere
-needs a second parent to appear.
+**Three states, and `None` is reserved.** An observation is an outcome or `None`
+for "nobody looked". Outcomes can be anything — booleans, strings, numbers — with
+exactly one exception: **no state may be `None`**, and `Variable` refuses it. That
+is what makes "nobody looked" impossible to confuse with an outcome somebody
+named, rather than merely unlikely to be. One sharp edge remains and
+`is_observed` exists for it: `None` and `False` are both falsy, so
+`if v.observed:` cannot tell "nobody looked" from "observed to be False".
 
-An explicit `evidence=` argument overrides a recorded observation for that one
-query without disturbing it, so what-ifs are cheap.
+**Declaring an instrument changes nothing until it is observed**, and that is
+structural rather than incidental. An instrument is childless, so an unobserved
+one marginalises to 1 and inference drops it from the joint entirely. Declaring a
+hundred possibilities costs nothing and perturbs nothing — 14 real variables with
+70 declared instruments enumerate 2¹⁴, not 2⁸⁴ — and their marginals are still
+available, recovered from the parent.
+
+An instrument is Pearl\'s virtual evidence, and its two numbers give a genuine
+likelihood ratio rather than an odds ratio: it has exactly one parent, so they
+*are* the two conditionals. The ambiguity that makes "LR" a loaded word elsewhere
+needs a second parent to appear. Accordingly `likelihood_ratio` raises on a
+multi-outcome instrument, which has no single one.
+
+An explicit `evidence=` argument to `posterior` overrides a recorded observation
+for that one query without disturbing it, so what-ifs stay cheap.
 
 ## Not here yet
 
