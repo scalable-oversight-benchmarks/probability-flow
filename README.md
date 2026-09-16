@@ -122,19 +122,22 @@ ill.add_evidence("assay",            # declare an instrument...
     table=[(0.90, 0.08, 0.02),       #   given Ill is False
            (0.05, 0.15, 0.80)])      #   given Ill is True
 
-ill.observe(assay="negative")        # ...and report what it said
-ill.observe(assay=None)              # or that nobody looked
+ill.evidence.assay.observe("negative")   # ...and report what it said
+ill.evidence.assay.observe(None)         # or that nobody looked
 ```
 
-**The two are kept apart on purpose.** `ill.observe(True)` always means *ill is
-true*, never *the one channel fired* — those give different posteriors (1.0
-against 0.269 for an LR-7 instrument) and guessing between them from context
-would be a difference nobody could notice afterwards. Anything uncertain names
-its channel. Both can appear in one call if both happened.
+**`observe` always observes its receiver.** `ill.observe(...)` is about `ill`;
+`ill.evidence.assay.observe(...)` is about the assay. So the object you call it on
+is what says *what* was observed, and nothing has to be inferred from context —
+which matters, because observing `ill` and observing an instrument that reports on
+`ill` give very different posteriors (1.0 against 0.269 for an LR-7 instrument).
 
-You do not have to keep the handle `add_evidence` returns: channels are addressed
-by label, as a keyword or via `ill.channel("assay")` when the label is not an
-identifier.
+You do not have to keep the handle `add_evidence` returns. `ill.evidence` is a
+namespace addressed by label — `ill.evidence.assay`, or `ill.evidence["assay"]`
+when the label is not an identifier — and it is a collection, so `len()`,
+iteration and `in` all work. It stays the namespace even when only one instrument
+is declared: having `.evidence` mean "the node" sometimes and "the collection"
+other times would be exactly the context-dependence the design avoids.
 
 **Three states, and `None` is reserved.** An observation is an outcome or `None`
 for "nobody looked". Outcomes can be anything — booleans, strings, numbers — with

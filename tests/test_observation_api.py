@@ -21,36 +21,40 @@ def clinic():
     return g, ill
 
 
-def test_a_channel_can_be_observed_without_keeping_its_handle():
+def test_an_instrument_can_be_observed_without_keeping_its_handle():
     g, ill = clinic()
-    ill.observe(assay="negative")
+    ill.evidence.assay.observe("negative")
     assert ill.posterior().p_true == pytest.approx(0.002915, abs=1e-6)
-    assert ill.channel("assay").observed == "negative"
+    assert ill.evidence.assay.observed == "negative"
 
 
 def test_several_channels_at_once():
     g, ill = clinic()
-    ill.observe(assay="positive", xray=True)
+    ill.evidence.assay.observe("positive")
+    ill.evidence.xray.observe(True)
     both = ill.posterior().p_true
-    ill.observe(assay=None, xray=None)
-    ill.observe(assay="positive")
+    ill.evidence.assay.observe(None)
+    ill.evidence.xray.observe(None)
+    ill.evidence.assay.observe("positive")
     assert both > ill.posterior().p_true > 0.05
 
 
 def test_clearing_a_channel_restores_the_prior_exactly():
     g, ill = clinic()
     before = ill.posterior().p_true
-    ill.observe(assay="positive", xray=True)
-    ill.observe(assay=None, xray=None)
+    ill.evidence.assay.observe("positive")
+    ill.evidence.xray.observe(True)
+    ill.evidence.assay.observe(None)
+    ill.evidence.xray.observe(None)
     assert ill.posterior().p_true == pytest.approx(before, abs=1e-15)
 
 
 def test_direct_and_instrument_observation_are_different_acts():
     """The reason bare observe() must never be read as 'the channel fired'."""
     g, ill = clinic()
-    ill.observe(xray=True)
+    ill.evidence.xray.observe(True)
     through_instrument = ill.posterior().p_true
-    ill.observe(xray=None)
+    ill.evidence.xray.observe(None)
     ill.observe(True)
     directly = ill.posterior().p_true
 
@@ -74,31 +78,35 @@ def test_direct_observation_works_on_an_ordinary_variable():
     assert rain.posterior().p_true == pytest.approx(0.3)
 
 
-def test_both_kinds_in_one_call():
+def test_both_kinds_are_independent():
     g, ill = clinic()
-    other = ill.graph.add_variable("Other")
-    other.set_prior(0.5)
-    ill.observe(True, assay="positive")
-    assert ill.is_observed and ill.channel("assay").observed == "positive"
+    ill.observe(True)
+    ill.evidence.assay.observe("positive")
+    assert ill.is_observed and ill.evidence.assay.observed == "positive"
 
 
-def test_channel_lookup_names_what_is_there():
+
+
+
+def test_observe_needs_a_state():
     g, ill = clinic()
-    assert ill.channel("xray").label == "xray"
-    with pytest.raises(KeyError, match="no instrument labelled 'mri'"):
-        ill.channel("mri")
-
-
-def test_observe_with_nothing_is_an_error_not_a_no_op():
-    g, ill = clinic()
-    with pytest.raises(TypeError, match="needs something to record"):
+    with pytest.raises(TypeError):
         ill.observe()
 
 
-def test_an_unknown_channel_name_is_caught():
+def test_an_unknown_label_is_caught_either_way():
     g, ill = clinic()
     with pytest.raises(KeyError, match="no instrument labelled 'mri'"):
-        ill.observe(mri=True)
+        ill.evidence["mri"]
+    with pytest.raises(AttributeError, match="no instrument labelled 'mri'"):
+        ill.evidence.mri
+
+
+def test_the_namespace_is_a_collection():
+    g, ill = clinic()
+    assert len(ill.evidence) == 2
+    assert {e.label for e in ill.evidence} == {"assay", "xray"}
+    assert "assay" in ill.evidence and "mri" not in ill.evidence
 
 
 def test_is_observed_is_the_safe_test():

@@ -120,50 +120,20 @@ class Variable:
         """
         return self._observed is not None
 
-    def observe(self, state=..., **channels) -> "Variable":
-        """Record an observation.  Returns self.
+    def observe(self, state) -> "Variable":
+        """Record that **this** variable was observed to be `state`.  Returns self.
 
-        **Direct** -- the variable itself is known, so the posterior is certain::
+            ill.observe(True)                    # ill itself is known
+            ill.observe(None)                    # forget it again
+            ill.evidence.assay.observe("negative")   # the assay read negative
 
-            ill.observe(True)
-            ill.observe(None)          # forget it again
-
-        **Through an instrument** -- name the channel, and what it reported::
-
-            ill.observe(assay="negative")
-            guilty.observe(witness=True, cctv=False)
-
-        The two are kept apart on purpose.  `ill.observe(True)` always means
-        *ill is true*, never *the one channel fired*: those give different
-        posteriors, and guessing between them from context is exactly the kind of
-        silent difference that is impossible to notice afterwards.  Both can be
-        given at once if both happened.
+        `observe` always observes its receiver, so which object you call it on is
+        what says *what* was observed.  That is deliberate: observing `ill` and
+        observing an instrument that reports on `ill` give different posteriors,
+        and nothing here has to infer which was meant.
         """
-        if state is not ... :
-            self._observed = None if state is None else self.index(state)
-        for label, value in channels.items():
-            self.channel(label).observe(value)
-        if state is ... and not channels:
-            raise TypeError(
-                f"{self.name!r}.observe() needs something to record: a state for a "
-                "direct observation, or channel=value for an instrument"
-            )
+        self._observed = None if state is None else self.index(state)
         return self
-
-    def channel(self, label: str):
-        """The instrument on this variable with that label.
-
-        Lets an observation be addressed without having kept the handle
-        `add_evidence` returned: `ill.channel("assay").observe("negative")`.
-        """
-        for e in self.evidence:
-            if e.label == label:
-                return e
-        known = ", ".join(repr(e.label) for e in self.evidence) or "none"
-        raise KeyError(
-            f"{self.name!r} has no instrument labelled {label!r}; it has {known}. "
-            "Declare one with add_evidence()."
-        )
 
     # -- graph-bound conveniences -----------------------------------------
 
@@ -265,10 +235,15 @@ class Variable:
         return node
 
     @property
-    def evidence(self) -> tuple:
-        """Every observation declared on this variable, in declaration order."""
-        from .evidence import Evidence
-        return tuple(c for c in self.graph.children(self) if isinstance(c, Evidence))
+    def evidence(self):
+        """The instruments declared on this variable, addressed by label.
+
+            ill.evidence.assay.observe("negative")
+            ill.evidence["assay"]                 # labels that are not identifiers
+            len(ill.evidence), list(ill.evidence)
+        """
+        from .evidence import Instruments
+        return Instruments(self)
 
     def set_prior(self, value) -> None:
         """P(this).  Only for an uncaused variable -- see `CausalGraph.set_prior`."""
