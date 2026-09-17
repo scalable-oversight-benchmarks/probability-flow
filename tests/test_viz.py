@@ -59,3 +59,45 @@ def test_render_draws_every_variable_and_edge():
         import matplotlib.pyplot as plt
         plt.close("all")
     assert ax is not None
+
+
+def test_a_multi_state_variable_never_shows_a_bare_number():
+    """One number on a node with three states would read as "the" probability
+    of something that has several."""
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    from probability_flow import CPT, render
+
+    g = CausalGraph()
+    ocean = g.add_variable("Ocean", states=("cold", "warm", "hot"))
+    ocean.set_prior((0.5, 0.3, 0.2))
+    hurr = g.add_variable("Hurricane")
+    ocean.causes(hurr)
+    hurr.set_cpd(CPT(causes=[ocean], table=[0.1, 0.25, 0.35]))
+
+    try:
+        ax = render(g)
+        labels = [t.get_text() for t in ax.texts]
+    finally:
+        import matplotlib.pyplot as plt
+        plt.close("all")
+
+    ocean_label = next(t for t in labels if t.startswith("Ocean"))
+    for state in ocean.states:
+        assert state in ocean_label
+    hurr_label = next(t for t in labels if t.startswith("Hurricane"))
+    assert hurr_label.splitlines()[1].strip() == "0.195"   # binary: one number
+
+
+def test_to_text_shows_every_state_of_a_multi_state_variable():
+    from probability_flow import CPT
+
+    g = CausalGraph()
+    ocean = g.add_variable("Ocean", states=("cold", "warm", "hot"))
+    ocean.set_prior((0.5, 0.3, 0.2))
+    hurr = g.add_variable("Hurricane")
+    ocean.causes(hurr)
+    hurr.set_cpd(CPT(causes=[ocean], table=[0.1, 0.25, 0.35]))
+    out = to_text(g)
+    assert "cold=0.5000, warm=0.3000, hot=0.2000" in out
+    assert "P(Hurricane | Ocean=warm)" in out

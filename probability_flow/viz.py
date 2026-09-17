@@ -131,8 +131,18 @@ def render(graph, evidence=None, ax=None, title=None):
         if is_ev and is_obs:
             label = f"{v.label} = {v.observed}"
         if belief is not None:
-            p = belief[v].probabilities[-1]
-            label += f"\n{p:.3f}"
+            probs = belief[v].probabilities
+            if v.is_binary:
+                # one number is unambiguous only because the states are the
+                # Python literals: this is P(True).
+                label += f"\n{probs[1]:.3f}"
+            else:
+                # never show a bare number for a multi-state variable -- it
+                # would read as "the" probability of a node that has several.
+                width = max(len(str(st)) for st in v.states)
+                label += "\n" + "\n".join(
+                    f"{str(st):<{width}} {pr:.2f}" for st, pr in zip(v.states, probs)
+                )
         ax.text(
             x, y, label, ha="center", va="center", fontsize=9, zorder=3,
             bbox=dict(
