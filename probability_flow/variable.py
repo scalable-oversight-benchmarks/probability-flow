@@ -155,7 +155,8 @@ class Variable:
         combination rule until you give one -- so it raises otherwise rather
         than inventing one.
         """
-        self.graph.add_edge(self, effect)
+        from .edges import Causal
+        self.graph.add_edge(self, effect, Causal)
         if p_if is None and p_if_not is None:
             return effect
         if p_if is None or p_if_not is None:
@@ -268,6 +269,17 @@ class Variable:
         from .evidence import Evidence
         return any(isinstance(c, Evidence) for c in self.graph.children(self))
 
+    def constitutes(self, node: "Variable") -> "Variable":
+        """Declare that this variable is part of what `node` *means*.
+
+        Returns `node`.  The target must be a `Definitional` variable, and all of
+        its incoming edges must be constitutive -- so a node is either defined by
+        its inputs or caused by them, never both.
+        """
+        from .edges import Constitutive
+        self.graph.add_edge(self, node, Constitutive)
+        return node
+
     def set_prior(self, value) -> None:
         """P(this).  Only for an uncaused variable -- see `CausalGraph.set_prior`."""
         self.graph.set_prior(self, value)
@@ -297,3 +309,17 @@ class Variable:
         if self.is_binary:
             return f"Variable({self.name!r})"
         return f"Variable({self.name!r}, states={self.states!r})"
+
+
+class Definitional(Variable):
+    """A variable that *is* its constituents rather than being caused by them.
+
+    "Someone took the key" is definitional over "A took it", "B took it", "C took
+    it": it does not happen *because of* them, it is another way of saying them.
+    Its incoming edges must all be constitutive, and a constitutive edge may
+    point nowhere else.
+
+    It carries no prior, because a thing defined by nothing is not defined.
+    """
+
+    __slots__ = ()

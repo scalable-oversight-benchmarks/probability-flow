@@ -27,10 +27,11 @@ structure.
 """
 
 from .cpd import CPD, CPT, Table
+from .edges import Causal, Constitutive, Edge
 from .evidence import Evidence
 from .graph import CausalGraph
 from .inference import Distribution, marginals, posterior
-from .variable import BINARY, Variable
+from .variable import BINARY, Definitional, Variable
 from .viz import render, to_text
 
 __version__ = "1.0.0.dev0"
@@ -39,6 +40,10 @@ __all__ = [
     "__version__",
     "CausalGraph",
     "Variable",
+    "Definitional",
+    "Edge",
+    "Causal",
+    "Constitutive",
     "BINARY",
     "CPD",
     "CPT",

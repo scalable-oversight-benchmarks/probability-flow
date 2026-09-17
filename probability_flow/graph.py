@@ -20,7 +20,8 @@ parents.  Getting told immediately beats discovering it at query time.
 from __future__ import annotations
 
 from .cpd import CPD, CPT, Table
-from .variable import BINARY, Variable
+from .edges import Causal, Constitutive, Edge
+from .variable import BINARY, Definitional, Variable
 
 
 class CausalGraph:
@@ -31,6 +32,7 @@ class CausalGraph:
         self._parents: "dict[int, list[Variable]]" = {}
         self._children: "dict[int, list[Variable]]" = {}
         self._cpds: "dict[int, CPD]" = {}
+        self._edges: "dict[tuple[int, int], Edge]" = {}
 
     # -- structure ---------------------------------------------------------
 
@@ -53,8 +55,15 @@ class CausalGraph:
         self._children[id(variable)] = []
         return variable
 
-    def add_edge(self, cause: Variable, effect: Variable) -> None:
-        """Add a causal edge `cause -> effect`."""
+    def add_definitional(self, name, states=BINARY) -> Definitional:
+        """Create a `Definitional` variable and add it.  See `variable.Definitional`."""
+        return self.add(Definitional(name, states))
+
+    def add_edge(self, cause: Variable, effect: Variable, kind=Causal) -> Edge:
+        """Add an edge `cause -> effect`, of `kind` (a subclass of `Edge`).
+
+        Returns the edge.  Defaults to `Causal`, which is what `causes()` uses.
+        """
         self._require(cause)
         self._require(effect)
         if cause is effect:
@@ -81,8 +90,39 @@ class CausalGraph:
                 f"({effect.name!r} already causes {cause.name!r}); a causal graph "
                 "must be acyclic"
             )
+        edge = kind(cause, effect)
+        self._check_kind(edge, effect)
         self._parents[id(effect)].append(cause)
         self._children[id(cause)].append(effect)
+        self._edges[(id(cause), id(effect))] = edge
+        return edge
+
+    @staticmethod
+    def _check_kind(edge: Edge, effect: Variable) -> None:
+        """The constitutive invariant, enforced as each edge arrives.
+
+        Two rules that amount to one: a constitutive edge must point into a
+        definitional node, and a definitional node's incoming edges must all be
+        constitutive.  So a node's incoming edges are either all constitutive or
+        none are.
+        """
+        target_is_definitional = isinstance(effect, Definitional)
+        edge_is_constitutive = isinstance(edge, Constitutive)
+        if edge_is_constitutive and not target_is_definitional:
+            raise ValueError(
+                f"constitutive edge {edge.source.name!r} -> {effect.name!r}: "
+                f"{effect.name!r} is not definitional. A constitutive edge says the "
+                "source is part of what the target MEANS, which only makes sense for "
+                "a definitional node. Create it with add_definitional(), or use "
+                "causes() if this is an ordinary cause."
+            )
+        if target_is_definitional and not edge_is_constitutive:
+            raise ValueError(
+                f"{edge.kind} edge {edge.source.name!r} -> {effect.name!r}: "
+                f"{effect.name!r} is definitional, so everything pointing into it "
+                "must be constitutive. A definitional node is what its constituents "
+                "mean, so it cannot also be caused. Use constitutes()."
+            )
 
     def _reaches(self, start: Variable, goal: Variable) -> bool:
         """Is `goal` downstream of `start`?"""
@@ -106,6 +146,11 @@ class CausalGraph:
         causes, so a bare prior for it would be meaningless.  Use `set_cpd`.
         """
         self._require(variable)
+        if isinstance(variable, Definitional):
+            raise ValueError(
+                f"{variable.name!r} is definitional, so it has no prior of its own: "
+                "it is whatever its constituents are. Give it a CPD over them."
+            )
         parents = self._parents[id(variable)]
         if parents:
             raise ValueError(
@@ -202,10 +247,18 @@ class CausalGraph:
         """The uncaused variables -- exactly the ones that carry a prior."""
         return tuple(v for v in self._variables if not self._parents[id(v)])
 
-    def edges(self) -> "tuple[tuple[Variable, Variable], ...]":
-        return tuple(
-            (p, v) for v in self._variables for p in self._parents[id(v)]
-        )
+    def edges(self) -> "tuple[Edge, ...]":
+        """Every edge, as `Edge` objects, in the order they were added."""
+        return tuple(self._edges.values())
+
+    def edge(self, cause: Variable, effect: Variable) -> Edge:
+        """The edge from `cause` to `effect`."""
+        try:
+            return self._edges[(id(cause), id(effect))]
+        except KeyError:
+            raise KeyError(
+                f"no edge {cause.name!r} -> {effect.name!r}"
+            ) from None
 
     def topological_order(self) -> "tuple[Variable, ...]":
         """Causes before effects.  Ties broken by insertion order, so it is stable."""
@@ -235,6 +288,12 @@ class CausalGraph:
         """Raise unless the graph is ready to be queried."""
         if not self._variables:
             raise ValueError("this graph has no variables")
+        for v in self._variables:
+            if isinstance(v, Definitional) and not self._parents[id(v)]:
+                raise ValueError(
+                    f"{v.name!r} is definitional but nothing constitutes it. A thing "
+                    "defined by nothing is not defined."
+                )
         missing = self.missing_cpds()
         if missing:
             names = ", ".join(repr(v.name) for v in missing)

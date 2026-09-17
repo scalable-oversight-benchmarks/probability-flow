@@ -114,9 +114,9 @@ def render(graph, evidence=None, ax=None, title=None):
         _, ax = plt.subplots(figsize=(max(6, 2.4 * max(len(r) for r in rows.values())),
                                       height))
 
-    for cause, effect in graph.edges():
-        x0, y0 = pos[id(cause)]
-        x1, y1 = pos[id(effect)]
+    for edge in graph.edges():
+        x0, y0 = pos[id(edge.source)]
+        x1, y1 = pos[id(edge.target)]
         ax.add_patch(FancyArrowPatch(
             (x0, y0 - 0.12), (x1, y1 + 0.12),
             arrowstyle="-|>", mutation_scale=14,
