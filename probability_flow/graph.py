@@ -70,13 +70,6 @@ class CausalGraph:
             raise ValueError(f"{cause.name!r} cannot cause itself")
         if cause in self._parents[id(effect)]:
             raise ValueError(f"{cause.name!r} -> {effect.name!r} is already here")
-        if id(effect) in self._cpds:
-            raise ValueError(
-                f"cannot add the parent {cause.name!r} to {effect.name!r}: it already "
-                f"has a CPD, which was written for the parents "
-                f"({', '.join(p.name for p in self._parents[id(effect)]) or 'none'}). "
-                "Build the structure first, then set CPDs."
-            )
         from .evidence import Evidence
         if isinstance(cause, Evidence):
             raise ValueError(
@@ -89,6 +82,13 @@ class CausalGraph:
                 f"{cause.name!r} -> {effect.name!r} would close a cycle "
                 f"({effect.name!r} already causes {cause.name!r}); a causal graph "
                 "must be acyclic"
+            )
+        if id(effect) in self._cpds:
+            raise ValueError(
+                f"cannot add the parent {cause.name!r} to {effect.name!r}: it already "
+                f"has a CPD, which was written for the parents "
+                f"({', '.join(p.name for p in self._parents[id(effect)]) or 'none'}). "
+                "Build the structure first, then set CPDs."
             )
         edge = kind(cause, effect)
         self._check_kind(edge, effect)

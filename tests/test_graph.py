@@ -115,3 +115,16 @@ def test_the_graph_stores_no_hypothesis():
     state = repr(g) + repr(g.variables) + repr(g.edges())
     for word in ("hypothesis", "target", "root="):
         assert word not in state.lower()
+
+
+def test_a_cycle_is_reported_as_a_cycle_even_when_the_node_has_a_cpd():
+    """A cycle is structurally impossible; a stale CPD is only a workflow
+    complaint. The impossible one has to win, or a genuine cycle gets reported
+    as 'build the structure first'."""
+    g = CausalGraph()
+    x, y, z = (g.add_variable(n) for n in "XYZ")
+    x.set_prior(0.5)            # a prior is x's CPD
+    x.causes(y)
+    y.causes(z)
+    with pytest.raises(ValueError, match="would close a cycle"):
+        z.causes(x)
