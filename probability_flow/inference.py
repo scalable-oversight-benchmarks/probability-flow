@@ -49,6 +49,22 @@ class Distribution:
             )
         return self.probabilities[1]
 
+    def __float__(self) -> float:
+        """P(variable is True), for a binary variable.
+
+        Only defined when the states are the Python literals, where one number
+        can only mean one thing.  A multi-state variable has several
+        probabilities and no privileged one, so this raises rather than picking
+        the last silently.
+        """
+        if not self.variable.is_binary:
+            raise TypeError(
+                f"{self.variable.name!r} has states {self.variable.states}, so there "
+                "is no single probability to take. Use .p(state) for one of them, or "
+                ".probabilities for all."
+            )
+        return self.probabilities[1]
+
     def as_dict(self) -> "dict[str, float]":
         return dict(zip(self.variable.states, self.probabilities))
 

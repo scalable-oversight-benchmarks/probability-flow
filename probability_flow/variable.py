@@ -156,22 +156,28 @@ class Variable:
         than inventing one.
         """
         from .edges import Causal
-        self.graph.add_edge(self, effect, Causal)
-        if p_if is None and p_if_not is None:
+
+        if p_if is not None or p_if_not is not None:
+            if p_if is None or p_if_not is None:
+                raise ValueError(
+                    f"{self.name!r}.causes({effect.name!r}, ...): give both p_if and "
+                    "p_if_not, or neither"
+                )
+            # checked BEFORE the edge is added, so this is the error you actually
+            # meet rather than a later guard firing on the same mistake
+            existing = [p for p in self.graph.parents(effect) if p is not self]
+            if existing:
+                others = ", ".join(p.name for p in existing)
+                raise ValueError(
+                    f"cannot set {effect.name!r} from the {self.name!r} edge alone: "
+                    f"it is also caused by {others}. Two causes need a rule for how "
+                    f"they combine, which two numbers cannot express -- set "
+                    f"{effect.name!r}'s CPD over all its causes instead."
+                )
+            self.graph.add_edge(self, effect, Causal)
+        else:
+            self.graph.add_edge(self, effect, Causal)
             return effect
-        if p_if is None or p_if_not is None:
-            raise ValueError(
-                f"{self.name!r}.causes({effect.name!r}, ...): give both p_if and "
-                "p_if_not, or neither"
-            )
-        parents = self.graph.parents(effect)
-        if parents != (self,):
-            others = ", ".join(p.name for p in parents if p is not self)
-            raise ValueError(
-                f"cannot set {effect.name!r} from this edge alone: it is also caused "
-                f"by {others}. Two causes need a rule for how they combine -- set "
-                f"{effect.name!r}'s CPD explicitly."
-            )
         self.graph.set_cpd(effect, {(True,): p_if, (False,): p_if_not})
         return effect
 

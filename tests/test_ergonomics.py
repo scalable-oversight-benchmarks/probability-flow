@@ -243,3 +243,15 @@ def test_table_and_when_are_not_mixed():
         CPT(table=[0.1, 0.2])
     with pytest.raises(ValueError, match="same cause twice"):
         CPT(causes=[b, b], table=[[0.1, 0.2], [0.3, 0.4]])
+
+
+def test_the_two_causes_error_is_the_one_you_actually_meet():
+    """The informative message used to be unreachable: adding the second
+    shorthand edge hit the structure-before-parameters guard first."""
+    g = CausalGraph()
+    rain, spr, wet = (g.add_variable(n) for n in ("rain", "sprinkler", "wet"))
+    rain.set_prior(0.2)
+    spr.set_prior(0.4)
+    rain.causes(wet, p_if=0.8, p_if_not=0.05)
+    with pytest.raises(ValueError, match="Two causes need a rule for how they combine"):
+        spr.causes(wet, p_if=0.9, p_if_not=0.05)

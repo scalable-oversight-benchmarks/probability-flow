@@ -152,3 +152,23 @@ def test_distribution_accessors():
     d = posterior(g, b, {a: True})
     assert d.p(True) == d.p_true == d.p(1)
     assert math.isclose(sum(d.as_dict().values()), 1.0)
+
+
+def test_float_of_a_binary_distribution_is_p_true():
+    g, b, q, a = alarm()
+    d = posterior(g, b, {a: True})
+    assert float(d) == d.p_true
+
+
+def test_float_of_a_multi_state_distribution_raises():
+    g = CausalGraph()
+    sev = g.add_variable("Severity", states=("none", "mild", "severe"))
+    sev.set_prior((0.5, 0.3, 0.2))
+    with pytest.raises(TypeError, match="no single probability"):
+        float(sev.posterior())
+
+
+def test_graph_level_posterior_and_marginals():
+    g, b, q, a = alarm()
+    assert g.posterior(b, {a: True}).p_true == posterior(g, b, {a: True}).p_true
+    assert set(g.marginals()) == set(g.variables)

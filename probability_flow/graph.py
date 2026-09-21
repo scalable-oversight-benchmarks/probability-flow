@@ -211,6 +211,18 @@ class CausalGraph:
         except KeyError:
             raise KeyError(f"{variable.name!r} has no CPD yet") from None
 
+    # -- asking -----------------------------------------------------------
+
+    def posterior(self, query: Variable, evidence=None):
+        """P(query | evidence).  The same call as `inference.posterior`."""
+        from .inference import posterior
+        return posterior(self, query, evidence)
+
+    def marginals(self, evidence=None):
+        """P(v | evidence) for every variable, in one pass."""
+        from .inference import marginals
+        return marginals(self, evidence)
+
     # -- queries about shape ----------------------------------------------
 
     @property
