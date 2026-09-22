@@ -237,3 +237,39 @@ def test_any_falsy_outcome_breaks_the_truthiness_test_not_just_False():
     assert e.is_observed and not e.observed      # a real observation, falsy
     e.observe(None)
     assert not e.is_observed and not e.observed  # and nobody looked, also falsy
+
+
+# -- second review, HIGH: the mutation leak that was NOT closed ----------
+
+
+def test_add_evidence_on_an_evidence_node_leaves_the_graph_untouched():
+    """The guard that refuses this lived in add_edge, which runs AFTER the node
+    is inserted -- so the failure left an orphan behind, permanently, with no
+    removal API. Reported as closed by me; it was not. Checked here by full
+    state comparison rather than by the error alone."""
+    g = CausalGraph()
+    z = g.add_variable("z")
+    z.set_prior(0.5)
+    w = z.add_evidence("witness", p_if=0.9, p_if_not=0.1)
+
+    before = ([n.name for n in g.variables], len(g.edges()))
+    with pytest.raises(ValueError, match="cannot carry one of its own"):
+        w.add_evidence("meta", p_if=0.8, p_if_not=0.2)
+
+    assert ([n.name for n in g.variables], len(g.edges())) == before
+    g.check()
+    assert float(z.posterior()) == pytest.approx(0.5)
+
+    w.observe(True)
+    assert float(z.posterior()) == pytest.approx(0.9)
+
+
+def test_the_leaf_rule_is_stated_where_the_caller_can_act_on_it():
+    """The message has to say what to do instead, because the reach is
+    plausible: uncertainty about an instrument is a real thing to model."""
+    g = CausalGraph()
+    z = g.add_variable("z")
+    z.set_prior(0.5)
+    w = z.add_evidence("witness", p_if=0.9, p_if_not=0.1)
+    with pytest.raises(ValueError, match="new explicit variable"):
+        w.add_evidence("meta", p_if=0.8, p_if_not=0.2)

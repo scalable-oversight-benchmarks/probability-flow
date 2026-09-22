@@ -237,6 +237,22 @@ class Variable:
         """
         from .evidence import Evidence
 
+        # FIRST, before anything else: an instrument cannot itself carry one.
+        # This check used to live in add_edge, which runs AFTER the node has been
+        # inserted, so a failure here left an orphan in the graph forever -- and
+        # there is no removal API. Everything that can fail must precede
+        # everything that mutates, and "before" means before the first mutation,
+        # not before the first mutation in this function.
+        if isinstance(self, Evidence):
+            raise ValueError(
+                f"{self.name!r} is an observation, so it cannot carry one of its "
+                f"own. What an instrument reads is directly observable -- "
+                f"{self.name}.observe(...) records it. If you want to model "
+                f"uncertainty ABOUT the instrument, that is a new explicit "
+                f"variable (its calibration, say) with {self.name!r} among its "
+                "effects."
+            )
+
         graph = self.graph
         name = f"{self.name}:{label}"
         if self.has_evidence:
