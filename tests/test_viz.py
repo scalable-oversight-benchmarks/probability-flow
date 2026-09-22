@@ -38,7 +38,7 @@ def test_to_text_shows_structure_parameters_and_beliefs():
 
 def test_to_text_marks_observations():
     g, b, q, a = alarm()
-    assert "[observed]" in to_text(g, {a: True})
+    assert "[observed True]" in to_text(g, {a: True})
 
 
 def test_to_text_works_on_an_incomplete_graph():

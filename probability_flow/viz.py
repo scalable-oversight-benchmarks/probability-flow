@@ -23,6 +23,28 @@ def depths(graph) -> "dict[int, int]":
     return depth
 
 
+def _observed_states(graph, observations) -> dict:
+    """What is actually being conditioned on, as `{id(variable): state}`.
+
+    Derived from `inference._observations`, deliberately, so the display cannot
+    drift from the semantics. It used to be computed here three separate ways --
+    the keys of the dict regardless of value, the recorded state of Evidence
+    nodes only, and again inside the per-node note -- and all three disagreed
+    with inference in different cases: a `{v: None}` entry printed as observed
+    while inference correctly treated it as unobserved, a plainly observed
+    variable got no marker at all despite the beliefs being conditioned on it,
+    and the note reported the recorded state rather than the one in force for
+    this query.
+    """
+    from .inference import _observations
+
+    by_id = {id(v): v for v in graph.variables}
+    return {
+        i: by_id[i].states[idx]
+        for i, idx in _observations(graph, observations).items()
+    }
+
+
 def _beliefs(graph, observations):
     if not graph.is_complete:
         return None
@@ -30,7 +52,7 @@ def _beliefs(graph, observations):
     return marginals(graph, observations)
 
 
-def _evidence_note(v) -> str:
+def _evidence_note(v, effective: dict) -> str:
     """A one-line note for an instrument.
 
     Deliberately total. `to_text` is the view you reach for when something is
@@ -43,7 +65,10 @@ def _evidence_note(v) -> str:
 
     if not isinstance(v, Evidence):
         return ""
-    state = "unobserved" if not v.is_observed else f"observed {v.observed!r}"
+    if id(v) in effective:
+        state = f"observed {effective[id(v)]!r}"
+    else:
+        state = "unobserved"
     try:
         lr = f", LR {v.likelihood_ratio:.4g}"
     except Exception:
@@ -58,7 +83,7 @@ def to_text(graph, observations=None) -> str:
     lines.append(f"{title}: {len(graph)} variables, {len(graph.edges())} edges")
 
     belief = _beliefs(graph, observations)
-    observed = {id(v) for v in (observations or {})}
+    effective = _observed_states(graph, observations)
     if not graph.is_complete:
         missing = ", ".join(repr(v.name) for v in graph.missing_cpds())
         lines.append(f"  incomplete -- no CPD for: {missing}")
@@ -70,7 +95,9 @@ def to_text(graph, observations=None) -> str:
             "root (uncaused)" if not parents
             else "caused by " + ", ".join(p.name for p in parents)
         )
-        mark = "  [observed]" if id(v) in observed else _evidence_note(v)
+        mark = _evidence_note(v, effective)
+        if not mark and id(v) in effective:
+            mark = f"  [observed {effective[id(v)]!r}]"
         lines.append(f"\n  {v.name}  (layer {layer[id(v)]}, {origin}){mark}")
         if belief is not None:
             d = belief[v]
@@ -118,9 +145,8 @@ def render(graph, observations=None, ax=None, title=None):
     from .evidence import Evidence
 
     belief = _beliefs(graph, observations)
-    observed = {id(v) for v in (observations or {})}
-    observed |= {id(v) for v in graph.variables
-                 if isinstance(v, Evidence) and v.is_observed}
+    effective = _observed_states(graph, observations)
+    observed = set(effective)
 
     if ax is None:
         height = 1.6 * (max(rows) + 1) + 1
@@ -142,7 +168,7 @@ def render(graph, observations=None, ax=None, title=None):
         is_ev = isinstance(v, Evidence)
         label = f"{v.label}?" if is_ev else v.name
         if is_ev and is_obs:
-            label = f"{v.label} = {v.observed}"
+            label = f"{v.label} = {effective[id(v)]}"
         if belief is not None:
             probs = belief[v].probabilities
             if v.is_binary:

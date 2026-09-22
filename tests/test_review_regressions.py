@@ -273,3 +273,123 @@ def test_the_leaf_rule_is_stated_where_the_caller_can_act_on_it():
     w = z.add_evidence("witness", p_if=0.9, p_if_not=0.1)
     with pytest.raises(ValueError, match="new explicit variable"):
         w.add_evidence("meta", p_if=0.8, p_if_not=0.2)
+
+
+# -- second review, MEDIUM: the display must not contradict the semantics --
+
+
+def _line(text, name):
+    return next(ln.strip() for ln in text.splitlines() if ln.strip().startswith(name))
+
+
+def clinic_with_detector():
+    g = CausalGraph()
+    x = g.add_variable("X")
+    x.set_prior(0.5)
+    f = g.add_variable("F")
+    x.causes(f, p_if=0.8, p_if_not=0.2)
+    e = x.add_evidence("det", p_if=0.9, p_if_not=0.1)
+    e.observe(True)
+    return g, x, f, e
+
+
+def test_a_none_override_displays_as_unobserved():
+    """to_text printed [observed] for a {v: None} entry while inference treated
+    it as unobserved -- the display contradicting the exact semantics the
+    feature was added to provide."""
+    g, x, f, e = clinic_with_detector()
+    text = to_text(g, observations={e: None})
+    assert "unobserved" in _line(text, "X:det")
+    assert float(g.posterior(x, observations={e: None})) == pytest.approx(0.5)
+
+
+def test_a_plainly_observed_variable_is_marked():
+    """It got no marker at all, despite the printed beliefs being conditioned
+    on it."""
+    g, x, f, e = clinic_with_detector()
+    f.observe(True)
+    assert "[observed True]" in _line(to_text(g), "F")
+    assert float(x.posterior()) == pytest.approx(0.973, abs=1e-3)
+
+
+def test_the_note_reports_the_state_in_force_not_the_recorded_one():
+    """A third, separate divergence: _evidence_note read v.observed directly,
+    so a per-query override never reached it."""
+    g, x, f, e = clinic_with_detector()
+    assert "observed False" in _line(to_text(g, observations={e: False}), "X:det")
+    assert e.observed is True          # the graph is untouched
+
+
+def test_display_and_inference_share_one_derivation():
+    """The guarantee, rather than three agreeing implementations: viz derives
+    its marked set from inference._observations."""
+    from probability_flow.inference import _observations
+    from probability_flow.viz import _observed_states
+
+    g, x, f, e = clinic_with_detector()
+    f.observe(True)
+    for obs in ({}, {e: None}, {e: False}, {f: None}, {e: False, f: None}):
+        assert set(_observed_states(g, obs)) == set(_observations(g, obs))
+
+
+# -- second review, LOW and judgement items ------------------------------
+
+
+def test_the_evidence_guard_cannot_be_bypassed_positionally():
+    """It was a private keyword argument on a public signature, so add(ev, True)
+    defeated it -- and left an orphan, which is the same mutation-leak class the
+    guard exists to prevent. There is now no flag to pass."""
+    import inspect
+
+    from probability_flow.evidence import Evidence
+
+    assert "_from_add_evidence" not in str(inspect.signature(CausalGraph.add))
+
+    g = CausalGraph()
+    y = g.add_variable("Y")
+    y.set_prior(0.5)
+    y.add_evidence("a", p_if=0.9, p_if_not=0.1)
+    before = [n.name for n in g.variables]
+    with pytest.raises(TypeError):
+        g.add(Evidence(y, "c", "Y:c"), True)
+    assert [n.name for n in g.variables] == before
+
+
+def test_otherwise_on_a_table_form_is_refused_not_ignored():
+    """when() raised; otherwise() was accepted and silently dropped."""
+    from probability_flow import CPT
+
+    g = CausalGraph()
+    a, b = g.add_variable("A"), g.add_variable("B")
+    a.causes(b)
+    with pytest.raises(ValueError, match="nothing for otherwise"):
+        b.set_cpd(CPT(causes=[a], table=[0.1, 0.9]).otherwise(0.5))
+
+
+def test_a_repeated_causes_says_what_to_do_instead():
+    g = CausalGraph()
+    a, b = g.add_variable("A"), g.add_variable("B")
+    a.set_prior(0.3)
+    a.causes(b)
+    with pytest.raises(ValueError, match="only creates the edge and its CPD together"):
+        a.causes(b, p_if=0.8, p_if_not=0.2)
+
+
+def test_duplicate_states_explains_the_bool_collision():
+    """(True, 1) is a duplicate by ==, which is surprising given that lookups
+    treat bools and numbers as distinct."""
+    with pytest.raises(ValueError, match="True == 1"):
+        Variable("X", states=(True, 1))
+
+
+def test_a_cpd_object_must_match_parent_order_and_the_error_says_why():
+    from probability_flow import Table
+
+    g = CausalGraph()
+    x, y, z = (g.add_variable(n) for n in "XYZ")
+    x.causes(z)
+    y.causes(z)
+    rows = {(True, True): 0.9, (True, False): 0.5,
+            (False, True): 0.5, (False, False): 0.1}
+    with pytest.raises(ValueError, match="names its own order and gets permuted"):
+        g.set_cpd(z, Table(z, [y, x], rows))

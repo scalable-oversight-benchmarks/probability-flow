@@ -68,6 +68,10 @@ class CPD(ABC):
                     f"CPD for {self.child.name!r}: row {where} has a probability "
                     f"outside [0, 1]: {tuple(dist)}"
                 )
+            # Rows within 1e-6 of 1 are accepted AS GIVEN -- the stored numbers
+            # are the ones you wrote, not a renormalised version of them, so a
+            # row summing to 0.9999995 stays that way and the residue shows up
+            # in the answers rather than being silently absorbed.
             total = sum(dist)
             if abs(total - 1.0) > 1e-6:
                 raise ValueError(
@@ -157,6 +161,12 @@ class CPT:
 
     def otherwise(self, value) -> "CPT":
         """Every row not named by a `when` takes this value."""
+        if self._table is not None:
+            raise ValueError(
+                "this CPT was built from a table, which already gives every row, "
+                "so there is nothing for otherwise() to fill. when() and a table "
+                "are two ways of saying the same thing -- use one or the other."
+            )
         if self._has_default:
             raise ValueError("otherwise() was already given")
         self._default = value

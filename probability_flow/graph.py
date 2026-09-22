@@ -40,9 +40,13 @@ class CausalGraph:
         """Create a variable and add it.  Returns it, so it can be named inline."""
         return self.add(Variable(name, states))
 
-    def add(self, variable: Variable, _from_add_evidence: bool = False) -> Variable:
+    def add(self, variable: Variable) -> Variable:
+        """Add a variable to this graph.  Returns it.
+
+        An `Evidence` node cannot be added here -- see `Variable.add_evidence`.
+        """
         from .evidence import Evidence
-        if isinstance(variable, Evidence) and not _from_add_evidence:
+        if isinstance(variable, Evidence):
             raise ValueError(
                 f"{variable.name!r} is an Evidence node: add it with "
                 f"{variable.about.name}.add_evidence(...) rather than by hand. "
@@ -52,6 +56,16 @@ class CausalGraph:
                 "additional facts about it. A second source of evidence is a "
                 "second thing to model: an explicit variable with its own channel."
             )
+        return self._insert(variable)
+
+    def _insert(self, variable: Variable) -> Variable:
+        """Insert without the Evidence guard.
+
+        Module-internal, and deliberately not a flag on `add`: a private keyword
+        argument in a public signature is positional-or-keyword, so `add(ev, True)`
+        defeated the guard -- and left an orphan behind, which is the same
+        mutation-leak class the guard exists to prevent.
+        """
         if variable.name in self._by_name:
             raise ValueError(f"a variable named {variable.name!r} is already here")
         if variable._graph is not None:
@@ -80,7 +94,12 @@ class CausalGraph:
         if cause is effect:
             raise ValueError(f"{cause.name!r} cannot cause itself")
         if cause in self._parents[id(effect)]:
-            raise ValueError(f"{cause.name!r} -> {effect.name!r} is already here")
+            raise ValueError(
+                f"{cause.name!r} -> {effect.name!r} is already here. If you meant to "
+                f"give it strengths, set {effect.name!r}'s CPD -- causes(p_if=...) "
+                "only creates the edge and its CPD together, so it cannot add "
+                "numbers to an edge that already exists."
+            )
         from .evidence import Evidence
         if isinstance(cause, Evidence):
             raise ValueError(
@@ -185,7 +204,8 @@ class CausalGraph:
         Accepts any of:
 
         - a `CPT` builder -- rows named by condition, order-independent;
-        - a mapping of positional keys, in the order the causes were added;
+        - a mapping keyed by tuples of parent STATES, in the order the causes
+          were added (states by value -- a position is never an input);
         - a list of `(conditions, value)` pairs, the same thing `CPT.when` takes;
         - a ready-made `CPD` (a compact parameterised form, say).
         """
@@ -216,7 +236,10 @@ class CausalGraph:
                     f"CPD for {variable.name!r} conditions on "
                     f"({', '.join(p.name for p in cpd.parents) or 'nothing'}) but its "
                     f"causes are ({', '.join(p.name for p in parents) or 'none'}); a "
-                    "CPD must condition on exactly the variable's parents"
+                    "CPD object must condition on exactly the variable's parents, in "
+                    "that order. (A ready-made CPD is taken as given -- it is "
+                    "CPT(causes=[...], table=...) that names its own order and gets "
+                    "permuted for you.)"
                 )
             cpd.validate()
         else:

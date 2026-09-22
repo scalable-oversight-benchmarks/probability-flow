@@ -54,7 +54,17 @@ class Variable:
                 f"{name!r}: a variable needs at least two states, got {states!r}"
             )
         if len(set(states)) != len(states):
-            raise ValueError(f"{name!r}: duplicate states in {states!r}")
+            dupes = [st for i, st in enumerate(states) if st in states[:i]]
+            note = ""
+            if any(isinstance(d, bool) for d in dupes) or any(
+                isinstance(st, bool) for st in states
+            ):
+                note = (
+                    " Note that True == 1 and False == 0 in Python, so they collide "
+                    "as states even though lookups treat bools and numbers as "
+                    "distinct."
+                )
+            raise ValueError(f"{name!r}: duplicate states in {states!r}.{note}")
         if any(st is None for st in states):
             raise ValueError(
                 f"{name!r}: None is reserved and cannot be a state. It is what an "
@@ -302,7 +312,7 @@ class Variable:
         else:
             cpd = CPT(causes=[self], table=table).build(node, (self,))
 
-        graph.add(node, _from_add_evidence=True)
+        graph._insert(node)
         graph.add_edge(self, node)
         graph._cpds[id(node)] = cpd
         return node

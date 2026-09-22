@@ -36,7 +36,12 @@ class Distribution:
     is_exact: bool = True
 
     def p(self, state) -> float:
-        """P(variable = state).  Takes a label, an index, or a bool."""
+        """P(variable = state), where `state` is one of the variable's states.
+
+        By value, never by position: on `states=(10, 20, 30)`, `p(20)` is the
+        probability of 20 and `p(1)` raises. To loop by position, use
+        `probabilities`.
+        """
         return self.probabilities[self.variable.index(state)]
 
     @property
@@ -80,7 +85,7 @@ def _observations(graph, observations) -> "dict[int, int]":
     """Everything being conditioned on: the observations recorded on the graph's
     evidence nodes, plus whatever the caller passed.
 
-    An explicit `evidence=` entry wins over an evidence node's recorded state, so
+    An explicit `observations=` entry wins over a node's recorded state, so
     a caller can ask a what-if without disturbing the graph.
     """
 
@@ -93,7 +98,7 @@ def _observations(graph, observations) -> "dict[int, int]":
         if state is None:
             # the consistent completion of the three-state scheme: a what-if can
             # say "and nobody looked at this one" without mutating the graph and
-            # restoring it, which is what the evidence= override exists to avoid
+            # restoring it, which is what the observations= override exists to avoid
             out.pop(id(variable), None)
             continue
         out[id(variable)] = variable.index(state)
@@ -215,7 +220,15 @@ def _dropped_marginal(graph, node, totals, total) -> Distribution:
     P(node | parent) against the parent's posterior. Exact, because the node is
     childless and nothing else depends on it.
     """
-    (parent,) = graph.parents(node)
+    parents = graph.parents(node)
+    if len(parents) != 1:                      # unreachable via add_evidence
+        raise AssertionError(
+            f"{node.name!r} is an Evidence node with {len(parents)} parents; the "
+            "dropped-marginal recovery assumes exactly one. add_evidence creates "
+            "exactly one edge and graph.add refuses hand-built Evidence nodes, so "
+            "reaching this means one of those guards was bypassed."
+        )
+    (parent,) = parents
     cpd = graph.cpd(node)
     weights = [t / total for t in totals[id(parent)]]
     out = [0.0] * len(node.states)
