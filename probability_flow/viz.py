@@ -31,11 +31,24 @@ def _beliefs(graph, evidence):
 
 
 def _evidence_note(v) -> str:
+    """A one-line note for an instrument.
+
+    Deliberately total. `to_text` is the view you reach for when something is
+    wrong, so it must not raise on a graph that is wrong. It used to call
+    `likelihood_ratio` unconditionally, which crashed on every categorical
+    instrument and on exactly the half-built graph a failed `add_evidence` used
+    to leave behind.
+    """
     from .evidence import Evidence
+
     if not isinstance(v, Evidence):
         return ""
-    state = "unobserved" if not v.is_observed else f"observed {v.observed}"
-    return f"  [observation of {v.about.name}, LR {v.likelihood_ratio:.4g}, {state}]"
+    state = "unobserved" if not v.is_observed else f"observed {v.observed!r}"
+    try:
+        lr = f", LR {v.likelihood_ratio:.4g}"
+    except Exception:
+        lr = ""
+    return f"  [observation of {v.about.name}{lr}, {state}]"
 
 
 def to_text(graph, evidence=None) -> str:

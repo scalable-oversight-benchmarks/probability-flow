@@ -43,6 +43,11 @@ class Variable:
     def __init__(self, name: str, states=BINARY):
         if not isinstance(name, str) or not name.strip():
             raise ValueError("a variable needs a non-empty name")
+        if isinstance(states, (str, bytes)):
+            raise TypeError(
+                f"{name!r}: states must be a sequence of values, not a string. "
+                f"{states!r} would become {tuple(states)!r}, one state per character."
+            )
         states = tuple(states)
         if len(states) < 2:
             raise ValueError(
@@ -66,7 +71,15 @@ class Variable:
 
     @property
     def is_binary(self) -> bool:
-        return self.states == BINARY
+        """Whether the states are Python's own `False` and `True`.
+
+        Compared by IDENTITY, not equality: `True == 1` and `False == 0`, so
+        `states=(0, 1)` would otherwise report as binary and inherit every
+        boolean convenience while holding numbers.
+        """
+        return len(self.states) == 2 and all(
+            s is b for s, b in zip(self.states, BINARY)
+        )
 
     def index(self, state) -> int:
         """The position of `state`.
@@ -81,21 +94,25 @@ class Variable:
                 f"{self.name!r}: None is not a state -- it is reserved for an "
                 "unobserved observation"
             )
+        if isinstance(state, bool):
+            if not self.is_binary:
+                raise ValueError(
+                    f"{self.name!r} has states {self.states}; a bool is only "
+                    "meaningful for a variable whose states are True and False. "
+                    "(True == 1 in Python, so this would otherwise have silently "
+                    "matched a numeric state.)"
+                )
+            return 1 if state else 0
         try:
             return self.states.index(state)
         except ValueError:
             pass
-        if isinstance(state, int) and not isinstance(state, bool):
+        if isinstance(state, int):
             if not 0 <= state < len(self.states):
                 raise IndexError(
                     f"{self.name!r}: state index {state} out of range for {self.states}"
                 )
             return state
-        if isinstance(state, bool):
-            raise ValueError(
-                f"{self.name!r} has states {self.states}; a bool is only meaningful "
-                "for a binary variable"
-            )
         raise KeyError(
             f"{self.name!r} has no state {state!r}; states are {self.states}"
         )
@@ -174,11 +191,15 @@ class Variable:
                     f"they combine, which two numbers cannot express -- set "
                     f"{effect.name!r}'s CPD over all its causes instead."
                 )
+            # build and validate before mutating, so a bad pair does not leave a
+            # dangling edge behind
+            from .cpd import Table
+            cpd = Table(effect, (self,), {(True,): p_if, (False,): p_if_not})
             self.graph.add_edge(self, effect, Causal)
         else:
             self.graph.add_edge(self, effect, Causal)
             return effect
-        self.graph.set_cpd(effect, {(True,): p_if, (False,): p_if_not})
+        self.graph._cpds[id(effect)] = cpd
         return effect
 
     def add_evidence(self, label: str = "evidence", *, p_if: float = None,
@@ -196,11 +217,19 @@ class Variable:
         an instrument that can come back inconclusive, say. The observation
         machinery is the same; only the number of outcomes differs.
 
-        A variable carries **at most one**, reachable ever after as
-        `this.evidence`, which is what makes that a stable handle rather than
-        something whose meaning depends on the model.  Other effects of this
-        variable can serve as evidence too -- several independent witnesses, say;
-        those are ordinary children, observed directly.
+        A variable carries **at most one**, and that is a modelling constraint
+        rather than a convenience. **Virtual evidence models the uncertainty of
+        *observing* a variable, not additional facts about it.** Two eyewitnesses
+        are not two of these on one claim: they are two explicitly modelled
+        eyewitness variables, each with its own single channel, because what you
+        know is not that someone *is* an eyewitness but that they **said** they
+        witnessed it -- a separate proposition with its own causes and its own
+        uncertainty.
+
+        So wanting a second one is the signal that a second thing needs modelling
+        explicitly. (Nothing structurally prevents `graph.add(Evidence(...))`
+        plus `add_edge` from building one by hand; the constraint is enforced
+        here, where the modelling decision is made.)
 
         `label` only names the node, for display and for addressing it as
         `graph[f"{this.name}:{label}"]` after a round-trip.  It is not part of how
@@ -231,6 +260,13 @@ class Variable:
                     f"{self.name!r}.add_evidence({label!r}): give both p_if and "
                     "p_if_not, or neither"
                 )
+            if not self.is_binary:
+                raise ValueError(
+                    f"{self.name!r}.add_evidence({label!r}): p_if/p_if_not describe "
+                    f"an observation of a TRUE/FALSE variable, but {self.name!r} has "
+                    f"states {self.states}. Give outcomes and a table with one "
+                    f"distribution per state of {self.name!r}."
+                )
             node = Evidence(self, label, name)
         else:
             if outcomes is None or table is None:
@@ -239,13 +275,20 @@ class Variable:
                     "observation needs both outcomes and table"
                 )
             node = Evidence(self, label, name, states=tuple(outcomes))
+
+        # Build and validate the CPD BEFORE touching the graph. Everything above
+        # is checks; everything below is mutation. A failure between the two used
+        # to leave the node and edge behind, with has_evidence already True, and
+        # no removal API to undo it.
+        from .cpd import CPT, Table
+        if binary:
+            cpd = Table(node, (self,), {(True,): p_if, (False,): p_if_not})
+        else:
+            cpd = CPT(causes=[self], table=table).build(node, (self,))
+
         graph.add(node)
         graph.add_edge(self, node)
-        if binary:
-            graph.set_cpd(node, {(True,): p_if, (False,): p_if_not})
-        else:
-            from .cpd import CPT
-            graph.set_cpd(node, CPT(causes=[self], table=table))
+        graph._cpds[id(node)] = cpd
         return node
 
     @property
@@ -254,11 +297,11 @@ class Variable:
 
             ill.evidence.observe("negative")
 
-        A variable has at most one, so this is a stable handle that means the
-        same thing in every model -- which is the whole point of reserving the
-        word. Many other things a variable causes could serve as evidence too;
-        those are ordinary children and you observe them directly. This one has
-        the short name.
+        A variable has at most one. That is a modelling constraint, not a
+        namespacing convenience: virtual evidence models the uncertainty of
+        *observing* this variable, not additional facts about it. A second
+        source of evidence is a second thing to model -- an explicit variable
+        with its own channel. See `add_evidence`.
         """
         from .evidence import Evidence
         for c in self.graph.children(self):

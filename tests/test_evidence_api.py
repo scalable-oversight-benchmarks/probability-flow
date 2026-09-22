@@ -101,9 +101,15 @@ def test_a_negative_observation_applies_the_complementary_ratio():
     assert (post / (1 - post)) / (0.3 / 0.7) == pytest.approx(0.1 / 0.8)
 
 
-def test_independent_witnesses_compose():
-    """Two witnesses are two ordinary effects; only one of them needs to be the
-    reserved .evidence handle."""
+def test_independent_effects_of_one_variable_compose():
+    """Independent effects of a variable compose multiplicatively in odds.
+
+    Note this is NOT how two witnesses should be modelled. Virtual evidence
+    models the uncertainty of OBSERVING a variable, not additional facts, so two
+    eyewitnesses are two explicitly modelled eyewitness variables each with its
+    own channel -- what you know is that they SAID they saw it. This test is
+    about the arithmetic of independent effects, nothing more.
+    """
     g = CausalGraph()
     x = g.add_variable("X")
     x.set_prior(0.2)

@@ -36,6 +36,8 @@ Use `node.observed is None`, or `node.is_observed`.
 
 from __future__ import annotations
 
+import math
+
 from .variable import Variable
 
 
@@ -50,17 +52,30 @@ class Evidence(Variable):
     __slots__ = ("about", "label")
 
     def __init__(self, about: Variable, label: str, name: str, states=None):
-        super().__init__(name, **({"states": states} if states else {}))
+        super().__init__(name, **({"states": states} if states is not None else {}))
         self.about = about
         self.label = label
 
     # -- what it is worth --------------------------------------------------
 
     def _require_binary(self, what: str) -> None:
+        """Both ends have to be binary for these to mean anything.
+
+        The instrument must have two outcomes, or there is no single "positive".
+        And **the variable it is about** must be binary, or there is no single
+        "given it holds" -- with a three-state parent these would quietly return
+        the middle row and a ratio between two arbitrary states.
+        """
         if not self.is_binary:
             raise ValueError(
                 f"{self.name!r} has outcomes {self.states}, so {what} is not a "
                 "single number; read the CPD directly"
+            )
+        if not self.about.is_binary:
+            raise ValueError(
+                f"{self.about.name!r} has states {self.about.states}, so {what} is "
+                f"not defined: there is no single 'given {self.about.name} holds'. "
+                "Read the CPD directly -- it has one row per state."
             )
 
     @property
@@ -84,7 +99,13 @@ class Evidence(Variable):
         elsewhere needs a second parent before it can arise.
         """
         self._require_binary("a single likelihood ratio")
-        return self.p_if / self.p_if_not
+        p1, p0 = self.p_if, self.p_if_not
+        if p0 == 0.0:
+            # a deterministic instrument: it never reports positive unless the
+            # variable holds, so a positive report settles it. Infinite is the
+            # right answer, not a crash.
+            return math.inf if p1 > 0.0 else float("nan")
+        return p1 / p0
 
     def __repr__(self) -> str:
         state = "unobserved" if not self.is_observed else f"observed {self.observed!r}"

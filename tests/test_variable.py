@@ -19,7 +19,7 @@ def test_multi_state():
     v = Variable("Severity", states=("none", "mild", "severe"))
     assert not v.is_binary
     assert v.index("severe") == 2
-    with pytest.raises(ValueError, match="binary"):
+    with pytest.raises(ValueError, match="only\\n *meaningful|meaningful for a variable"):
         v.index(True)
 
 

@@ -90,6 +90,12 @@ def _observations(graph, evidence) -> "dict[int, int]":
             out[id(v)] = v.index(v.observed)
     for variable, state in (evidence or {}).items():
         graph._require(variable)
+        if state is None:
+            # the consistent completion of the three-state scheme: a what-if can
+            # say "and nobody looked at this one" without mutating the graph and
+            # restoring it, which is what the evidence= override exists to avoid
+            out.pop(id(variable), None)
+            continue
         out[id(variable)] = variable.index(state)
     return out
 
@@ -172,6 +178,9 @@ def _enumerate(graph, evidence):
 
 def posterior(graph, query, evidence=None) -> Distribution:
     """P(query | evidence).
+
+    An `evidence` entry of `None` means "treat this one as unobserved for this
+    query", overriding anything recorded on the graph without disturbing it.
 
     `query` is just the variable you are asking about.  It is not marked in the
     graph and carries no special status -- being the hypothesis is a fact about
