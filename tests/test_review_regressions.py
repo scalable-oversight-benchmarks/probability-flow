@@ -171,3 +171,69 @@ def test_as_table_survives_without_the_positional_fallback():
     table = cpd.as_table()
     for assignment, dist in cpd.rows():
         assert table.distribution(assignment) == pytest.approx(dist)
+
+
+# -- the work order: naming, and the remaining reviewer items -------------
+
+
+def test_the_query_keyword_is_observations_with_no_alias():
+    """`observe` is the verb throughout and `evidence` is the noun for the Pearl
+    channel, so the keyword that takes observed states is `observations`. No
+    alias, deliberately -- one would put both words back in the API."""
+    g = CausalGraph()
+    x = g.add_variable("X")
+    x.set_prior(0.5)
+    e = x.add_evidence("a", p_if=0.9, p_if_not=0.1)
+
+    assert float(g.posterior(x, observations={e: True})) == pytest.approx(0.9)
+    assert float(x.posterior(observations={e: False})) == pytest.approx(0.1)
+    assert set(g.marginals(observations={e: True})) == set(g.variables)
+    assert "observed" in to_text(g, observations={e: True})
+
+    with pytest.raises(TypeError, match="unexpected keyword argument 'evidence'"):
+        x.posterior(evidence={e: True})
+
+
+def test_the_handle_and_its_spellings_are_unchanged():
+    """Only the keyword moved. The channel keeps the Pearl noun."""
+    g = CausalGraph()
+    x = g.add_variable("X")
+    x.set_prior(0.5)
+    e = x.add_evidence("a", p_if=0.9, p_if_not=0.1)
+    assert x.evidence is e and x.has_evidence and e.name == "X:a"
+
+
+def test_a_prior_on_a_categorical_variable_explains_itself():
+    """It used to fail in CPD jargon: 'row () is a single number'."""
+    g = CausalGraph()
+    s = g.add_variable("Sev", states=("low", "med", "high"))
+    with pytest.raises(ValueError, match="one probability per state"):
+        s.set_prior(0.3)
+    s.set_prior((0.5, 0.3, 0.2))          # and the right thing works
+
+
+def test_an_evidence_node_cannot_be_added_by_hand():
+    """The one-per-variable rule is a modelling constraint, so it is enforced
+    structurally rather than left to whoever reads the docstring."""
+    from probability_flow.evidence import Evidence
+
+    g = CausalGraph()
+    y = g.add_variable("Y")
+    y.set_prior(0.5)
+    y.add_evidence("a", p_if=0.9, p_if_not=0.1)
+    with pytest.raises(ValueError, match="add it with Y.add_evidence"):
+        g.add(Evidence(y, "b", "Y:b"))
+    assert y.evidence.label == "a"
+
+
+def test_any_falsy_outcome_breaks_the_truthiness_test_not_just_False():
+    """Which is why is_observed exists and why the docs no longer single out
+    False."""
+    g = CausalGraph()
+    x = g.add_variable("X")
+    x.set_prior(0.5)
+    e = x.add_evidence("t", outcomes=(0, 1), table=[(0.9, 0.1), (0.2, 0.8)])
+    e.observe(0)
+    assert e.is_observed and not e.observed      # a real observation, falsy
+    e.observe(None)
+    assert not e.is_observed and not e.observed  # and nobody looked, also falsy

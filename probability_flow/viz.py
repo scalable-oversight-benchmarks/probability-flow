@@ -23,11 +23,11 @@ def depths(graph) -> "dict[int, int]":
     return depth
 
 
-def _beliefs(graph, evidence):
+def _beliefs(graph, observations):
     if not graph.is_complete:
         return None
     from .inference import marginals
-    return marginals(graph, evidence)
+    return marginals(graph, observations)
 
 
 def _evidence_note(v) -> str:
@@ -51,14 +51,14 @@ def _evidence_note(v) -> str:
     return f"  [observation of {v.about.name}{lr}, {state}]"
 
 
-def to_text(graph, evidence=None) -> str:
+def to_text(graph, observations=None) -> str:
     """A plain-text view of the structure *and* the numbers."""
     lines = []
     title = graph.name or "causal graph"
     lines.append(f"{title}: {len(graph)} variables, {len(graph.edges())} edges")
 
-    belief = _beliefs(graph, evidence)
-    observed = {id(v) for v in (evidence or {})}
+    belief = _beliefs(graph, observations)
+    observed = {id(v) for v in (observations or {})}
     if not graph.is_complete:
         missing = ", ".join(repr(v.name) for v in graph.missing_cpds())
         lines.append(f"  incomplete -- no CPD for: {missing}")
@@ -90,7 +90,7 @@ def to_text(graph, evidence=None) -> str:
     return "\n".join(lines)
 
 
-def render(graph, evidence=None, ax=None, title=None):
+def render(graph, observations=None, ax=None, title=None):
     """Draw the DAG, causes above effects.  Returns the matplotlib axes.
 
     Observed variables get a heavy border; when the graph is complete each node
@@ -117,8 +117,8 @@ def render(graph, evidence=None, ax=None, title=None):
 
     from .evidence import Evidence
 
-    belief = _beliefs(graph, evidence)
-    observed = {id(v) for v in (evidence or {})}
+    belief = _beliefs(graph, observations)
+    observed = {id(v) for v in (observations or {})}
     observed |= {id(v) for v in graph.variables
                  if isinstance(v, Evidence) and v.is_observed}
 

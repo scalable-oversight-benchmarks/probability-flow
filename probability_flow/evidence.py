@@ -10,6 +10,17 @@ incidental -- inference does not enumerate it at all (a childless unobserved nod
 marginalises to 1, so dropping it is exact, and it keeps the joint from doubling
 for every possibility you declare).
 
+**A variable carries at most one, and that is a modelling constraint rather than
+a convenience.** Virtual evidence models the uncertainty of *observing* a
+variable, not additional facts about it. Two eyewitnesses are not two of these on
+one claim: they are two explicitly modelled eyewitness variables, each with its
+own single channel -- because what you know is not that someone *is* an
+eyewitness but that they **said** they witnessed it, which is a separate
+proposition with its own causes and its own uncertainty. So wanting a second one
+is the signal that a second thing needs modelling explicitly, and `graph.add`
+refuses an `Evidence` node built by hand rather than leaving the rule to
+convention.
+
 **Observation second, and it is three-state.** `witness.observe(True)`,
 `witness.observe(False)`, `witness.observe(None)`.
 
@@ -29,9 +40,10 @@ no" are different states of the world and they move the posterior in opposite
 directions -- the second is evidence, the first is not.  Making the third state
 first-class settles that by construction rather than by convention.
 
-One sharp edge to know about: `None` and `False` are both falsy, so
-`if node.observed:` cannot tell "nobody looked" from "the witness said no".
-Use `node.observed is None`, or `node.is_observed`.
+One sharp edge to know about: `if node.observed:` is never a safe test, and not
+only because of `False`. **Any falsy outcome breaks it** -- outcomes `(0, 1)` or
+`("", "x")` make a genuine observation of `0` or `""` indistinguishable from
+nobody having looked. Use `node.observed is None`, or `node.is_observed`.
 """
 
 from __future__ import annotations

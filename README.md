@@ -171,8 +171,16 @@ likelihood ratio rather than an odds ratio: it has exactly one parent, so they
 needs a second parent to appear. Accordingly `likelihood_ratio` raises on a
 multi-outcome instrument, which has no single one.
 
-An explicit `evidence=` argument to `posterior` overrides a recorded observation
-for that one query without disturbing it, so what-ifs stay cheap.
+An explicit `observations=` argument to `posterior` overrides what is recorded on
+the graph for that one query without disturbing it, so what-ifs stay cheap —
+including `{v: None}`, meaning "and nobody looked at this one".
+
+The keyword is `observations` rather than the conventional `evidence` because
+that is what the library calls the concept everywhere else: `observe(state)`,
+`observed`, `is_observed`. **Observe is the verb; evidence is the noun for the
+Pearl channel.** So `x.observe(True)` records one, `posterior(observations={x:
+True})` supplies them for a query, and `x.evidence.observe(True)` observes the
+virtual-evidence child. There is deliberately no `evidence=` alias.
 
 ## Not here yet
 

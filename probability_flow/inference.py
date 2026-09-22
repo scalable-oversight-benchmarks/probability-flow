@@ -76,7 +76,7 @@ class Distribution:
         return f"P({self.variable.name}): {body}{exact}"
 
 
-def _observations(graph, evidence) -> "dict[int, int]":
+def _observations(graph, observations) -> "dict[int, int]":
     """Everything being conditioned on: the observations recorded on the graph's
     evidence nodes, plus whatever the caller passed.
 
@@ -88,7 +88,7 @@ def _observations(graph, evidence) -> "dict[int, int]":
     for v in graph.variables:
         if v.is_observed:
             out[id(v)] = v.index(v.observed)
-    for variable, state in (evidence or {}).items():
+    for variable, state in (observations or {}).items():
         graph._require(variable)
         if state is None:
             # the consistent completion of the three-state scheme: a what-if can
@@ -124,14 +124,14 @@ def _joint_size(variables) -> int:
     return size
 
 
-def _enumerate(graph, evidence):
+def _enumerate(graph, observations):
     """Accumulate P(variable = state, evidence) for every variable and state.
 
     One pass over the joint answers every marginal at once, which is why
     `marginals` costs the same as a single `posterior`.
     """
     graph.check()
-    fixed = _observations(graph, evidence)
+    fixed = _observations(graph, observations)
     dropped = _barren(graph, fixed)
     skip = {id(v) for v in dropped}
     size = _joint_size([v for v in graph.variables if id(v) not in skip])
@@ -176,18 +176,33 @@ def _enumerate(graph, evidence):
     return order, totals, evidence_total, dropped
 
 
-def posterior(graph, query, evidence=None) -> Distribution:
+def posterior(graph, query, observations=None) -> Distribution:
     """P(query | evidence).
 
-    An `evidence` entry of `None` means "treat this one as unobserved for this
-    query", overriding anything recorded on the graph without disturbing it.
+    `observations` is a dict of `{variable: state}` -- what was seen. An entry of
+    `None` means "treat this one as unobserved for this query", overriding
+    anything recorded on the graph without disturbing it.
+
+    The keyword is `observations` and not `evidence` because that is what the
+    library calls the concept everywhere else: `observe(state)`, `observed`,
+    `is_observed`. **Observe is the verb throughout; evidence is the noun for the
+    Pearl channel.** So `x.observe(True)` records one, `posterior(observations=
+    {x: True})` supplies them for a query, and `x.evidence.observe(True)`
+    observes the virtual-evidence child -- three different things with three
+    non-colliding names. `evidence=` was the odd one out, and it made
+    `x.posterior(evidence={x.evidence: True})` a legal line carrying two senses
+    of the word.
+
+    Accepted cost: `evidence=` is the conventional spelling in the BN literature
+    and in pgmpy, so people will reach for it. There is deliberately **no alias**
+    -- an alias would put both words back in the API and defeat the point.
 
     `query` is just the variable you are asking about.  It is not marked in the
     graph and carries no special status -- being the hypothesis is a fact about
     the question, not about the causal structure.
     """
     graph._require(query)
-    order, totals, total, dropped = _enumerate(graph, evidence)
+    order, totals, total, dropped = _enumerate(graph, observations)
     if id(query) not in totals:            # an unobserved evidence node
         return _dropped_marginal(graph, query, totals, total)
     return Distribution(query, tuple(t / total for t in totals[id(query)]))
@@ -210,9 +225,9 @@ def _dropped_marginal(graph, node, totals, total) -> Distribution:
     return Distribution(node, tuple(out))
 
 
-def marginals(graph, evidence=None) -> "dict[Variable, Distribution]":
+def marginals(graph, observations=None) -> "dict[Variable, Distribution]":
     """P(v | evidence) for every variable `v`, in one pass."""
-    order, totals, total, dropped = _enumerate(graph, evidence)
+    order, totals, total, dropped = _enumerate(graph, observations)
     out = {
         v: Distribution(v, tuple(t / total for t in totals[id(v)])) for v in order
     }

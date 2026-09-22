@@ -286,7 +286,7 @@ class Variable:
         else:
             cpd = CPT(causes=[self], table=table).build(node, (self,))
 
-        graph.add(node)
+        graph.add(node, _from_add_evidence=True)
         graph.add_edge(self, node)
         graph._cpds[id(node)] = cpd
         return node
@@ -349,10 +349,10 @@ class Variable:
     def cpd(self):
         return self.graph.cpd(self)
 
-    def posterior(self, evidence=None):
+    def posterior(self, observations=None):
         """P(this | evidence) -- the graph-level `posterior(graph, this, ...)`."""
         from .inference import posterior
-        return posterior(self.graph, self, evidence)
+        return posterior(self.graph, self, observations)
 
     def __repr__(self) -> str:
         if self.is_binary:

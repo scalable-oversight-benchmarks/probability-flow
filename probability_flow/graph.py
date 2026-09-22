@@ -40,7 +40,18 @@ class CausalGraph:
         """Create a variable and add it.  Returns it, so it can be named inline."""
         return self.add(Variable(name, states))
 
-    def add(self, variable: Variable) -> Variable:
+    def add(self, variable: Variable, _from_add_evidence: bool = False) -> Variable:
+        from .evidence import Evidence
+        if isinstance(variable, Evidence) and not _from_add_evidence:
+            raise ValueError(
+                f"{variable.name!r} is an Evidence node: add it with "
+                f"{variable.about.name}.add_evidence(...) rather than by hand. "
+                "A variable carries at most one, and that is a modelling "
+                "constraint rather than a namespacing convenience -- virtual "
+                "evidence models the uncertainty of OBSERVING a variable, not "
+                "additional facts about it. A second source of evidence is a "
+                "second thing to model: an explicit variable with its own channel."
+            )
         if variable.name in self._by_name:
             raise ValueError(f"a variable named {variable.name!r} is already here")
         if variable._graph is not None:
@@ -158,6 +169,14 @@ class CausalGraph:
                 f"{', '.join(p.name for p in parents)}, so it has no prior of its "
                 "own -- give it a CPD conditioned on its causes via set_cpd()"
             )
+        if not variable.is_binary and isinstance(value, (int, float)) \
+                and not isinstance(value, bool):
+            raise ValueError(
+                f"{variable.name!r} has states {variable.states}, so its prior is "
+                f"one probability per state, not a single number. Pass a sequence "
+                f"of {len(variable.states)} probabilities summing to 1, in the "
+                f"order the states are declared."
+            )
         self._cpds[id(variable)] = Table.prior(variable, value)
 
     def set_cpd(self, variable: Variable, cpd_or_rows) -> None:
@@ -213,15 +232,15 @@ class CausalGraph:
 
     # -- asking -----------------------------------------------------------
 
-    def posterior(self, query: Variable, evidence=None):
+    def posterior(self, query: Variable, observations=None):
         """P(query | evidence).  The same call as `inference.posterior`."""
         from .inference import posterior
-        return posterior(self, query, evidence)
+        return posterior(self, query, observations)
 
-    def marginals(self, evidence=None):
+    def marginals(self, observations=None):
         """P(v | evidence) for every variable, in one pass."""
         from .inference import marginals
-        return marginals(self, evidence)
+        return marginals(self, observations)
 
     # -- queries about shape ----------------------------------------------
 
