@@ -82,39 +82,39 @@ class Variable:
         )
 
     def index(self, state) -> int:
-        """The position of `state`.
+        """The position of `state` among this variable's states.
 
-        The state itself is looked up first, so a variable whose states are
-        numbers behaves the way you would expect (`states=(10, 20, 30)`, and
-        `index(10)` is 0).  An integer that is not itself a state is then read as
-        a position, which is what makes `index(1)` work on a binary variable.
+        **States are looked up by VALUE. A position is not an accepted input.**
+        `states=(10, 20, 30)` means `index(10)` is 0 and `index(1)` is an error
+        naming the states -- it used to silently mean "the state at position 1",
+        i.e. 20. Forbidding it removes that ambiguity for every state type at
+        once. To iterate by position, use `Distribution.probabilities`.
+
+        Booleans and non-booleans never match each other, even though Python says
+        `True == 1`. Without that, `states=(0, 1, 2)` would let `index(False)`
+        return 0, and a binary variable would accept `1` for `True`.
         """
         if state is None:
             raise ValueError(
                 f"{self.name!r}: None is not a state -- it is reserved for an "
                 "unobserved observation"
             )
-        if isinstance(state, bool):
-            if not self.is_binary:
-                raise ValueError(
-                    f"{self.name!r} has states {self.states}; a bool is only "
-                    "meaningful for a variable whose states are True and False. "
-                    "(True == 1 in Python, so this would otherwise have silently "
-                    "matched a numeric state.)"
-                )
-            return 1 if state else 0
-        try:
-            return self.states.index(state)
-        except ValueError:
-            pass
-        if isinstance(state, int):
-            if not 0 <= state < len(self.states):
-                raise IndexError(
-                    f"{self.name!r}: state index {state} out of range for {self.states}"
-                )
-            return state
+        wanted_bool = isinstance(state, bool)
+        for i, s in enumerate(self.states):
+            if isinstance(s, bool) != wanted_bool:
+                continue
+            if s == state:
+                return i
+        if wanted_bool:
+            raise ValueError(
+                f"{self.name!r} has states {self.states}; a bool is only meaningful "
+                "for a variable whose states are True and False. (True == 1 in "
+                "Python, so this would otherwise have silently matched a numeric "
+                "state.)"
+            )
         raise KeyError(
-            f"{self.name!r} has no state {state!r}; states are {self.states}"
+            f"{self.name!r} has no state {state!r}; states are {self.states}. "
+            "States are given by value, never by position."
         )
 
     # -- observation -------------------------------------------------------

@@ -127,3 +127,47 @@ def test_a_bool_does_not_silently_match_a_numeric_state():
     with pytest.raises(ValueError, match="a bool is only meaningful"):
         v.index(False)
     assert v.index(0) == 0               # the value itself still works
+
+
+# -- the ruling: positions are not an input ------------------------------
+
+
+def test_a_position_is_never_an_accepted_input():
+    """`when({dose: 1})` and `posterior({dose: 1})` used to mean "the state at
+    position 1", i.e. dose=20, silently. Now they name the states and raise."""
+    from probability_flow import CPT
+
+    g = CausalGraph()
+    dose = g.add_variable("Dose", states=(10, 20, 30))
+    dose.set_prior((0.5, 0.3, 0.2))
+    eff = g.add_variable("Eff")
+    dose.causes(eff)
+    eff.set_cpd(CPT(causes=[dose], table=[0.1, 0.4, 0.8]))
+
+    assert float(g.posterior(eff, {dose: 20})) == pytest.approx(0.4)
+    with pytest.raises(KeyError, match="never by position"):
+        g.posterior(eff, {dose: 1})
+    with pytest.raises(KeyError, match="never by position"):
+        eff.set_cpd(CPT().when({dose: 1}, 0.5).otherwise(0.2))
+
+
+def test_integer_states_are_still_legal():
+    """The ban that was considered and rejected: dose levels, counts and grades
+    stay expressible. Forbidding the POSITION removed the ambiguity instead."""
+    dose = Variable("Dose", states=(10, 20, 30))
+    assert dose.index(10) == 0 and dose.index(30) == 2
+
+    grade = Variable("Grade", states=(1, 2, 3, 4, 5))
+    assert grade.index(3) == 2           # the value 3, not the 4th position
+
+
+def test_as_table_survives_without_the_positional_fallback():
+    """CPD.rows() yields INDEX tuples while Table() reads keys as VALUES, so
+    as_table() on a non-Table CPD only worked while a position was accepted."""
+    from tests.test_cpd_identity import Doubling
+
+    child, a, b = Variable("C"), Variable("A"), Variable("B")
+    cpd = Doubling(child, (a, b), 0.8)
+    table = cpd.as_table()
+    for assignment, dist in cpd.rows():
+        assert table.distribution(assignment) == pytest.approx(dist)

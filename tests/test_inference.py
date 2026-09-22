@@ -150,7 +150,7 @@ def test_results_report_exactness():
 def test_distribution_accessors():
     g, b, q, a = alarm()
     d = posterior(g, b, {a: True})
-    assert d.p(True) == d.p_true == d.p(1)
+    assert d.p(True) == d.p_true
     assert math.isclose(sum(d.as_dict().values()), 1.0)
 
 

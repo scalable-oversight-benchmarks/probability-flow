@@ -9,10 +9,18 @@ def test_binary_by_default():
     assert v.is_binary
 
 
-def test_index_accepts_label_index_and_bool():
+def test_states_are_looked_up_by_value_never_by_position():
     v = Variable("X")
-    assert v.index(True) == v.index(1) == v.index(True) == 1
-    assert v.index(False) == v.index(0) == v.index(False) == 0
+    assert v.index(True) == 1 and v.index(False) == 0
+    # a position is not an accepted input, even where it would coincide
+    for positional in (0, 1):
+        with pytest.raises((KeyError, ValueError), match="never by position"):
+            v.index(positional)
+
+    dose = Variable("Dose", states=(10, 20, 30))
+    assert dose.index(10) == 0 and dose.index(30) == 2
+    with pytest.raises(KeyError, match="never by position"):
+        dose.index(1)                      # used to silently mean "dose = 20"
 
 
 def test_multi_state():
@@ -36,5 +44,5 @@ def test_unknown_state_names_the_options():
     v = Variable("X")
     with pytest.raises(KeyError, match="no state"):
         v.index("maybe")
-    with pytest.raises(IndexError):
+    with pytest.raises(KeyError, match="never by position"):
         v.index(7)

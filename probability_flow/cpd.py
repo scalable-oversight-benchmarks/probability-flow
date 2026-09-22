@@ -89,7 +89,10 @@ class CPD(ABC):
         keeps the semantics inspectable, and gives each compact form an obvious
         test -- it must equal the table it abbreviates.
         """
-        return Table(self.child, self.parents, dict(self.rows()))
+        # rows() yields INDEX tuples, not state values. Passing them through the
+        # value-lookup path only worked while a position was an accepted input.
+        return Table(self.child, self.parents, dict(self.rows()),
+                     _keys_are_indices=True)
 
 
 def _assignments(parents):

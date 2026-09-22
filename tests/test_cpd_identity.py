@@ -45,7 +45,7 @@ class Doubling(CPD):
 def naive_round_trip(cpd):
     """What a serialiser reaches for. Correct-looking, and wrong."""
     t = cpd.as_table()
-    return Table(t.child, t.parents, dict(t.rows()))
+    return Table(t.child, t.parents, dict(t.rows()), _keys_are_indices=True)
 
 
 def faithful_round_trip(cpd):
@@ -53,7 +53,7 @@ def faithful_round_trip(cpd):
     if isinstance(cpd, Doubling):
         return Doubling(cpd.child, cpd.parents, cpd.strength)
     t = cpd.as_table()
-    return Table(t.child, t.parents, dict(t.rows()))
+    return Table(t.child, t.parents, dict(t.rows()), _keys_are_indices=True)
 
 
 # -- the invariant --------------------------------------------------------
