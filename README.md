@@ -69,11 +69,11 @@ inventing one. `.otherwise()` fills every row you did not name, which is the
 common shape: a few interesting rows and a default.
 
 Everything has a graph-level spelling too (`g.add_edge`, `g.set_cpd`,
-`posterior(g, v, evidence)`); the variable-level ones are the same calls with the
+`posterior(g, v, observations)`); the variable-level ones are the same calls with the
 graph filled in.
 
 `to_text(g)` prints the structure, every CPD row and the current beliefs, with no
-dependencies. `render(g, evidence)` draws it with matplotlib, causes above
+dependencies. `render(g)` draws it with matplotlib, causes above
 effects and observed variables highlighted.
 
 ## Three decisions worth knowing
@@ -182,6 +182,73 @@ Pearl channel.** So `x.observe(True)` records one, `posterior(observations={x:
 True})` supplies them for a query, and `x.evidence.observe(True)` observes the
 virtual-evidence child. There is deliberately no `evidence=` alias.
 
+## Definitional nodes
+
+Some nodes are not *caused* by their parents — they **are** them. "Someone took
+the key" does not happen because of "A took it", "B took it", "C took it"; it is
+another way of saying them.
+
+```python
+theft = g.add_definitional("someone_took_it")
+for s in (alice, bob, carol):
+    s.constitutes(theft)
+
+theft.set_cpd(Definition(exactly(1), over=[alice, bob, carol]))
+```
+
+A definitional node's incoming edges are all `constitutive`, it carries no prior,
+and a constitutive edge may point nowhere else. It carries no prior for the same
+reason anything with parents does not: **a prior is the zero-parent CPD**, and a
+definitional node has constituents by construction.
+
+**Every operator is a predicate on the count of satisfied constituents** —
+`all_of`, `any_of`, `at_least(k)`, `exactly(k)`, `at_most(k)`. That is one
+observation rather than five: it is what makes the set extensible, the cost
+polynomial rather than `2^D`, and the check for a vacuous `k` a single line.
+
+**There is no `xor`; `exactly(1)` is what you want.** `xor` is `exactly(1)` only
+at `n = 2` — generalised past that it is *parity*, so over three suspects it
+would call "all three did it" true. It is a special case of an operator that is
+here, not one that is missing.
+
+A constituent is a variable plus the states that *satisfy* it, which covers
+negation and multi-state membership with one mechanism:
+
+```python
+Definition(all_of, over=[alice, (bob, False), (temp, {"hot", "very_hot"})])
+```
+
+`True` is the default on a binary variable and required on anything else. Order
+is not an input — every constituent names its variable, so it is permuted into
+the graph's parent order for you.
+
+### Why a class rather than a table
+
+Because a table lets you write `1e-6` into a cell the definition makes
+impossible, and that near-zero is a different object from a zero. With
+`C = A AND B` at prior `p`, softening the impossible cells to `L` gives
+
+```
+P(A | C) = (p² + p(1-p)L) / (p² + (1-p²)L)
+```
+
+which depends on `L / p²` and nothing else — so `1e-6` is `0.98` at `p = 0.5`
+and `0.50` at `p = 0.001`. It is not a safe number or a dangerous one. Here you
+do not author cells at all, so the zeros are exact by construction rather than by
+validation.
+
+`leak` is the declared version: `P(node | the definition is NOT satisfied)`, the
+noisy-OR sense. It defaults to `0.0` and stays exactly representable, which
+matters because the strength of a completed deduction caps at `log2(prior/leak)`
+bits. A declared leak is fine because whoever wrote it can check it against that
+ratio; an inherited `1e-12` cannot be checked by anyone.
+
+**Exceptions — the definition holding but the conclusion failing — are
+deliberately not a parameter.** Interpose a node: `D' = D AND NOT X`. The reason
+is about what this is *for* rather than about parsimony — an anonymous exception
+probability is a claim nobody can contest, where an exception node is a claim a
+debater can attack.
+
 ## Interchange
 
 `graph.to_json()` and `CausalGraph.from_json(text)`. The format is documented in
@@ -190,8 +257,8 @@ virtual-evidence child. There is deliberately no `evidence=` alias.
 reservations written down.
 
 Two properties worth knowing here. The CPD field is a **tagged union** —
-`table` and `independent_evidence` today — and an unknown tag is rejected rather
-than guessed at. And **`"type": "table"` means authored as a table, never
+`table`, `definition` and `independent_evidence`, one per concrete CPD class —
+and an unknown tag is rejected rather than guessed at. And **`"type": "table"` means authored as a table, never
 compiled to one**: the writer never calls `as_table()`, and a CPD class with no
 tag is refused outright rather than flattened, because flattening preserves every
 probability exactly while destroying the structure.
@@ -226,9 +293,11 @@ other. That is the idiom, not a workaround.
 
 ## Not here yet
 
-Conjunctive CPD forms (noisy-AND and friends) and a scalable exact engine. Compact forms will
-materialise to the same explicit rows, so each one can be tested against the
-table it claims to abbreviate.
+A scalable exact engine, and any CPD form that is neither additive nor symmetric
+— an asymmetric multi-parent causal node still writes a full table. Conjunctive
+forms **are** here: see *Definitional nodes* above. Every compact form
+materialises to the same explicit rows, so each one is tested against the table
+it claims to abbreviate.
 
 One constraint on whatever fast engine lands next: **evidence has to be an axis
 of it from the start.** A batched engine whose only per-row lever is "is this
@@ -239,6 +308,15 @@ that onto a presence mask is the expensive version.
 ## Development
 
 ```bash
+uv sync                  # installs the dev group: pytest, ruff, matplotlib
 uv run pytest
-uv run ruff check probability_flow tests
+uv run ruff check
 ```
+
+No flags, and CI runs the same three commands. `dev` is a **dependency group**
+rather than an extra precisely so that a bare `uv sync` picks it up — when it was
+also an extra, a plain sync gave you pytest without ruff or matplotlib, so
+`ruff check` failed and the two viz tests silently skipped.
+
+Installing the library itself pulls in **nothing**: `dependencies = []`. The one
+user-facing extra is `viz`, for `render()`; `to_text()` needs no dependencies.

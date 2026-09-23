@@ -1,7 +1,9 @@
 """The worked interchange example: did Dara take the spare key?
 
 A coherent story, because decorating these is the consumer's job. Exercises
-every feature of the format in one document.
+every feature of the format in one document EXCEPT the `definition` CPD, which
+postdates this example -- the definitional node here is an explicit table, which
+stays legal. See "Specified but NOT EMITTED" in docs/causal-graph-format.md.
 """
 
 import itertools

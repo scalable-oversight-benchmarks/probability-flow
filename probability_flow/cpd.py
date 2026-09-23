@@ -19,8 +19,10 @@ Three ways to write one down, all ending in the same `Table`:
         .when({burglary: False, quake: True },  0.290)
         .otherwise(0.001))
 
-    # a CPD object, for compact parameterised forms once they land
-    alarm.set_cpd(NoisyOr(...))
+    # a CPD object, for the compact parameterised forms
+    theft.set_cpd(Definition(exactly(1), over=[alice, bob, carol]))
+    alarm.set_cpd(IndependentEvidence(alarm, [burglary, quake], baseline=0.001,
+                                      weights={burglary: 940.0, quake: 290.0}))
 
 Compact forms subclass `CPD` and *materialise* to the same rows via `as_table()`,
 so each one can be tested against the table it claims to abbreviate.

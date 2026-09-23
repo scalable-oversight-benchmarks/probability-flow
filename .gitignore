@@ -9,3 +9,11 @@ _previews/
 
 # Local secrets
 .env
+
+# Personal working artifacts, not library code.
+# exam.py / exam2.ipynb are a Q-and-A dialogue with Alex's own half-filled
+# answers in it; figures/ are unapproved renders made for one meeting. Both are
+# kept ON DISK and out of the repo -- removal from disk is Alex's call.
+exam.py
+exam2.ipynb
+figures/

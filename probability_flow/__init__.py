@@ -1,6 +1,6 @@
 """probability-flow -- discrete causal graphs and exact inference.
 
-    from probability_flow import CausalGraph
+    from probability_flow import CausalGraph, CPT
 
     g = CausalGraph("alarm")
     burglary = g.add_variable("Burglary")

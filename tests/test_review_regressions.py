@@ -99,7 +99,7 @@ def test_empty_outcomes_does_not_fall_back_to_binary():
 
 
 def test_a_what_if_can_un_observe_without_touching_the_graph():
-    """The consistent completion of the three-state scheme: evidence={v: None}
+    """The consistent completion of the three-state scheme: observations={v: None}
     means 'and nobody looked at this one'."""
     g = CausalGraph()
     w = g.add_variable("W")

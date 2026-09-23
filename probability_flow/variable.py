@@ -160,7 +160,7 @@ class Variable:
 
             ill.observe(True)                    # ill itself is known
             ill.observe(None)                    # forget it again
-            ill.evidence.assay.observe("negative")   # the assay read negative
+            ill.evidence.observe(False)          # the instrument reported negative
 
         `observe` always observes its receiver, so which object you call it on is
         what says *what* was observed.  That is deliberate: observing `ill` and

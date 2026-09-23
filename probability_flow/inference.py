@@ -85,8 +85,12 @@ class Distribution:
 
 
 def _observations(graph, observations) -> "dict[int, int]":
-    """Everything being conditioned on: the observations recorded on the graph's
-    evidence nodes, plus whatever the caller passed.
+    """Everything being conditioned on: every observation recorded on ANY
+    variable in the graph, plus whatever the caller passed.
+
+    Not only evidence nodes -- `observe` works on any variable, and observing a
+    proposition directly is a different claim from observing an instrument that
+    reports on it, so both are collected here.
 
     An explicit `observations=` entry wins over a node's recorded state, so
     a caller can ask a what-if without disturbing the graph.

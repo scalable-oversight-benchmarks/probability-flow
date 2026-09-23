@@ -10,11 +10,11 @@ one. A writer that reaches for `as_table()` looks correct on a corpus containing
 only tables -- because `Table.as_table()` returns `self` -- and silently flattens
 every structured CPD the day one exists.
 
-**The CPD field is a tagged union.** Today it has one member, because `Table` is
-the only concrete CPD class. That is complete rather than provisional: a
-placeholder is a field whose *meaning* might change, and this is a field whose
-*set of values* might grow. Adding `{"type": "noisy_or"}` later invalidates
-nothing already written.
+**The CPD field is a tagged union.** It has three members today -- `table`,
+`definition` and `independent_evidence` -- one per concrete CPD class. That is
+complete rather than provisional: a placeholder is a field whose *meaning* might
+change, and this is a field whose *set of values* might grow. Adding a fourth
+later invalidates nothing already written.
 
 **Nothing is half-built on a bad document.** `from_json` constructs a fresh
 graph and returns it only on success, so a malformed document yields an
@@ -47,11 +47,11 @@ VERSION = "1.0"
 # (that parent -> this child). So no edge identity scheme is needed, and one
 # should not be invented until something needs it.
 #
-# Known cost of name-identity: renaming a variable breaks every reference to
-# it. `_resolve` asserts that every reference resolves, so a broken one is an
-# error at load. See the Reservations section of docs/causal-graph-format.md -- this is
-# the weakest part of the format, and the first consumer renames nodes for a
-# living.
+# HISTORY, kept because the reasoning is why `id` exists: an earlier draft
+# referenced nodes BY NAME, so renaming one broke every reference to it -- and
+# the first consumer renames nodes for a living. That is no longer true of
+# anything above; renaming is safe and tests/test_serialize.py pins it. Read
+# this as the problem the id scheme solved, not as a live cost.
 
 
 def node_ref(variable) -> str:
@@ -216,18 +216,23 @@ def to_json(graph, *, indent: int = 2) -> str:
 # -- reading -------------------------------------------------------------
 
 
-def _resolve(by_name: dict, ref, where: str):
+def _resolve(by_id: dict, ref, where: str):
     try:
-        return by_name[ref]
+        return by_id[ref]
     except KeyError:
         raise ValueError(
             f"{where}: no variable with id {ref!r}. References are by stable id, "
-            f"and this document declares {sorted(by_name)}."
+            f"and this document declares {sorted(by_id)}."
         ) from None
 
 
-def _rows_from_json(rows, parents, states_len):
-    """Inverse of `_rows_json`, keyed by index tuples."""
+def _rows_from_json(rows, parents):
+    """Inverse of `_rows_json`, keyed by index tuples.
+
+    Leaf WIDTH is not checked here -- `CPD.validate` checks every row against
+    the child's states and says so better. Depth and breadth are checked here
+    because only this function knows which parent indexes which level.
+    """
     out = {}
 
     def walk(node, prefix):
@@ -273,7 +278,7 @@ def from_json(text: str):
         )
 
     g = CausalGraph(doc.get("name"))
-    by_name: dict = {}
+    by_id: dict = {}
     kinds = {"causal": Causal, "constitutive": Constitutive}
 
     # variables. Definitional-ness is derived from the edges, so the edge list
@@ -291,12 +296,12 @@ def from_json(text: str):
             continue
         cls = Definitional if vid in definitional else Variable
         v = cls(name, states, id=vid, description=spec.get("description"))
-        by_name[vid] = g.add(v)
+        by_id[vid] = g.add(v)
 
     # evidence nodes go through add_evidence so the one-per-variable rule and
     # the leaf rule are enforced on load exactly as they are on authoring
     for vid, spec in evidence_specs.items():
-        parent = _resolve(by_name, spec["evidence_for"], f"variable {vid!r}")
+        parent = _resolve(by_id, spec["evidence_for"], f"variable {vid!r}")
         cpd_spec = next(
             (c for c in doc.get("cpds", []) if c["variable"] == vid), None
         )
@@ -313,11 +318,11 @@ def from_json(text: str):
                 f"evidence node name {spec['name']!r} does not match "
                 f"{parent.name}:{spec.get('label', 'evidence')}"
             )
-        by_name[vid] = node
+        by_id[vid] = node
 
     for e in edge_specs:
-        src = _resolve(by_name, e["source"], "edge source")
-        tgt = _resolve(by_name, e["target"], "edge target")
+        src = _resolve(by_id, e["source"], "edge source")
+        tgt = _resolve(by_id, e["target"], "edge target")
         if isinstance(tgt, Evidence):
             continue                      # already made by add_evidence
         kind = e.get("kind", "causal")
@@ -330,7 +335,7 @@ def from_json(text: str):
         g.add_edge(src, tgt, kinds[kind])
 
     for spec in doc.get("cpds", []):
-        v = _resolve(by_name, spec["variable"], "cpd")
+        v = _resolve(by_id, spec["variable"], "cpd")
         if isinstance(v, Evidence):
             continue                      # set by add_evidence
         cpd = spec["cpd"]
@@ -346,24 +351,24 @@ def from_json(text: str):
                 )
             over = []
             for c in cpd["constituents"]:
-                node = _resolve(by_name, c["node"], "definition constituents")
+                node = _resolve(by_id, c["node"], "definition constituents")
                 over.append((node, tuple(c["when"])) if "when" in c else node)
             g.set_cpd(v, Definition(OPERATORS[name](cpd.get("k")), over,
                                     float(cpd.get("leak", 0.0))))
             continue
         if cpd.get("type") == "independent_evidence":
             from .independent import Gate, IndependentEvidence
-            parents = [_resolve(by_name, p, "cpd parents") for p in cpd["parents"]]
+            parents = [_resolve(by_id, p, "cpd parents") for p in cpd["parents"]]
             weights = {
-                _resolve(by_name, n, "cpd weights"): float(w)
+                _resolve(by_id, n, "cpd weights"): float(w)
                 for n, w in cpd.get("weights", {}).items()
             }
             gate = None
             if "gate" in cpd:
                 gs = cpd["gate"]
                 gate = Gate(
-                    _resolve(by_name, gs["source"], "gate source"),
-                    _resolve(by_name, gs["modulates"], "gate modulates"),
+                    _resolve(by_id, gs["source"], "gate source"),
+                    _resolve(by_id, gs["modulates"], "gate modulates"),
                     float(gs.get("weight", 1.0)),
                 )
             g.set_cpd(v, IndependentEvidence(v, tuple(parents), cpd["baseline"],
@@ -376,7 +381,7 @@ def from_json(text: str):
                 "field is a "
                 "tagged union and an unknown tag is rejected rather than guessed at."
             )
-        parents = [_resolve(by_name, p, "cpd parents") for p in cpd["parents"]]
+        parents = [_resolve(by_id, p, "cpd parents") for p in cpd["parents"]]
         declared = tuple(parents)
         actual = g.parents(v)
         if set(map(id, declared)) != set(map(id, actual)):
@@ -385,13 +390,13 @@ def from_json(text: str):
                 f"{[p.name for p in declared]} but its edges give "
                 f"{[p.name for p in actual]}"
             )
-        rows = _rows_from_json(cpd["rows"], declared, len(v.states))
+        rows = _rows_from_json(cpd["rows"], declared)
         from .cpd import Table
         g.set_cpd(v, Table(v, declared, rows, _keys_are_indices=True))
 
     # observations last: they are state, not structure
     for spec in doc.get("variables", []):
         if "observed" in spec:
-            _resolve(by_name, spec["id"], "observed").observe(spec["observed"])
+            _resolve(by_id, spec["id"], "observed").observe(spec["observed"])
 
     return g

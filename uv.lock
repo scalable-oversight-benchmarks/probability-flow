@@ -525,31 +525,27 @@ version = "1.0.0.dev0"
 source = { editable = "." }
 
 [package.optional-dependencies]
-dev = [
-    { name = "matplotlib" },
-    { name = "pytest" },
-    { name = "ruff" },
-]
 viz = [
     { name = "matplotlib" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "matplotlib" },
     { name = "pytest" },
+    { name = "ruff" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "matplotlib", marker = "extra == 'dev'" },
-    { name = "matplotlib", marker = "extra == 'viz'" },
-    { name = "pytest", marker = "extra == 'dev'" },
-    { name = "ruff", marker = "extra == 'dev'" },
-]
-provides-extras = ["viz", "dev"]
+requires-dist = [{ name = "matplotlib", marker = "extra == 'viz'" }]
+provides-extras = ["viz"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=9.0.3" }]
+dev = [
+    { name = "matplotlib" },
+    { name = "pytest", specifier = ">=9.0.3" },
+    { name = "ruff" },
+]
 
 [[package]]
 name = "pygments"

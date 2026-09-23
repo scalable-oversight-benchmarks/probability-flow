@@ -37,9 +37,9 @@ classifiers = [
 ]
 dependencies = []            # the core is pure Python
 
+# The only user-facing extra. The core installs with NO dependencies at all.
 [project.optional-dependencies]
 viz = ["matplotlib"]                     # optional: render(); to_text() needs nothing
-dev = ["pytest", "ruff", "matplotlib"]
 
 [project.urls]
 Homepage = "https://github.com/scalable-oversight-benchmarks/probability-flow"
@@ -67,7 +67,18 @@ select = ["E", "F", "I"]
 [tool.ruff.lint.isort]
 known-first-party = ["probability_flow"]
 
+# ONE definition of dev, and it lives here rather than in optional-dependencies
+# so that a bare `uv sync` installs it -- uv picks up dependency-groups
+# automatically, extras only on request. Local and CI then run the same command
+# with no flags, which is the property that keeps them from drifting apart.
+#
+# It was defined in BOTH places, with the optional-dependencies copy carrying
+# ruff and matplotlib and this one carrying only pytest. A plain `uv sync`
+# installed this one, so `uv run ruff check` failed and the two matplotlib viz
+# tests silently SKIPPED -- exactly what a collaborator got from the README.
 [dependency-groups]
 dev = [
     "pytest>=9.0.3",
+    "ruff",
+    "matplotlib",
 ]

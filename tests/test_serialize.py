@@ -242,3 +242,31 @@ def test_the_document_carries_two_union_members():
     doc = json.loads(g.to_json())
     tags = {c["cpd"]["type"] for c in doc["cpds"]}
     assert tags == {"table", "independent_evidence"}
+
+
+def test_by_id_is_the_consumer_entry_point_for_the_id_scheme():
+    """`id` is the identity in the document, so a consumer needs a way in by it.
+
+    This existed with no caller anywhere -- a public API with zero coverage,
+    which is how a documented entry point quietly stops working.
+    """
+    from probability_flow import CausalGraph
+
+    g = CausalGraph("lookup")
+    rain = g.add_variable("Rain")
+    rain.set_prior(0.2)
+    doc = json.loads(g.to_json())
+
+    ident = next(v["id"] for v in doc["variables"] if v["name"] == "Rain")
+    assert g.by_id(ident) is rain
+
+    # and it survives the round trip, which is the whole point of a stable id
+    back = CausalGraph.from_json(g.to_json())
+    assert back.by_id(ident).name == "Rain"
+
+    # a rename does not move it -- the cost that name-identity would have had
+    back.by_id(ident).name = "Precipitation"
+    assert back.by_id(ident).name == "Precipitation"
+
+    with pytest.raises(KeyError, match="no variable with id 'nope'"):
+        g.by_id("nope")

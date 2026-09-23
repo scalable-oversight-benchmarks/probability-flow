@@ -10,7 +10,10 @@ Implemented. `graph.to_json()` and `CausalGraph.from_json(text)`.
 Two worked documents:
 
 - [`examples/spare-key-example.json`](../examples/spare-key-example.json) —
-  *Did someone take the spare key?* Exercises every feature of the format.
+  *Did someone take the spare key?* Exercises every feature of the format
+  **except the `definition` CPD**, which postdates it — see *Specified but NOT
+  EMITTED*. Its definitional node is written as an explicit table, which stays
+  legal.
 - [`examples/speeding-camera.json`](../examples/speeding-camera.json) — the
   speeding-camera graph from Gabriel's validated figures. **Externally
   validated**: the same model exists independently of this library, and
@@ -416,7 +419,8 @@ every posterior:
 - a definitional node with an **outgoing causal edge**, and that effect observed
 - an **`independent_evidence`** CPD **with a hard gate**, checked both for
   structure and for the gate still gating after the round-trip
-- **both union members** in one document
+- **two of the three union members** in one document (`table` and
+  `independent_evidence`; `definition` is in neither example)
 - a **partial** graph, separately
 
 These failure modes are pinned too: a near-zero in a definitional node is refused
