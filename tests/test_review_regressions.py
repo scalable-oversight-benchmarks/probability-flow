@@ -393,3 +393,76 @@ def test_a_cpd_object_must_match_parent_order_and_the_error_says_why():
             (False, True): 0.5, (False, False): 0.1}
     with pytest.raises(ValueError, match="names its own order and gets permuted"):
         g.set_cpd(z, Table(z, [y, x], rows))
+
+
+# -- second review of the storage question: a live underflow bug ---------
+
+
+def _independent_observations(n, prior=1e-30):
+    """n variables each ~100 bits surprising, and a query independent of them."""
+    g = CausalGraph()
+    watched = []
+    for i in range(n):
+        v = g.add_variable(f"V{i}")
+        v.set_prior(prior)
+        watched.append(v)
+    q = g.add_variable("Q")
+    q.set_prior(0.4)
+    return g, q, {v: True for v in watched}
+
+
+@pytest.mark.parametrize("n", [10, 11, 12, 15, 20])
+def test_many_surprising_observations_do_not_underflow(n):
+    """Eleven simultaneous ~100-bit-surprising observations took the joint
+    product below 2**-1074, so it became exactly 0.0 and the engine reported
+    "the evidence has probability zero" -- which was false. Ten were fine and
+    eleven raised.
+
+    ASSERTS THE POSTERIOR, NOT THE ABSENCE OF THE ERROR. A clamp would stop the
+    exception and still give a wrong number; only checking the value catches
+    that. Q is independent of every observation, so the answer is its prior.
+    """
+    g, q, obs = _independent_observations(n)
+    assert float(g.posterior(q, observations=obs)) == pytest.approx(0.4)
+
+
+def test_surprising_observations_that_bear_on_the_query_are_still_right():
+    """The same depth, but where the evidence actually moves the answer -- so
+    the test cannot pass by ignoring the observations."""
+    g = CausalGraph()
+    c = g.add_variable("C")
+    c.set_prior(0.5)
+    kids = []
+    for i in range(11):
+        k = g.add_variable(f"K{i}")
+        c.causes(k, p_if=1e-28, p_if_not=1e-32)
+        kids.append(k)
+
+    odds = 1.0 * (1e-28 / 1e-32) ** 11          # hand Bayes
+    expected = odds / (1 + odds)
+    got = float(g.posterior(c, observations={k: True for k in kids}))
+    assert got == pytest.approx(expected)
+
+
+def test_a_genuine_zero_evidence_case_still_raises():
+    """The fix must not turn a real impossibility into a number."""
+    g = CausalGraph()
+    a, b = g.add_variable("A"), g.add_variable("B")
+    a.set_prior(0.5)
+    a.causes(b)
+    b.set_cpd({(True,): 0.0, (False,): 0.0})
+    with pytest.raises(ValueError, match="probability zero"):
+        g.posterior(a, observations={b: True})
+
+
+def test_the_textbook_value_is_unchanged_by_the_log_domain():
+    from probability_flow import CPT
+
+    g = CausalGraph()
+    b, q, a = (g.add_variable(n) for n in ("B", "Q", "A"))
+    b.set_prior(0.001)
+    q.set_prior(0.002)
+    b.causes(a)
+    q.causes(a)
+    a.set_cpd(CPT(causes=[b, q], table=[[0.001, 0.29], [0.94, 0.95]]))
+    assert float(g.posterior(b, observations={a: True})) == 0.373551228281836

@@ -13,6 +13,7 @@ ancestor -- the arithmetic never asks which direction an edge points.
 from __future__ import annotations
 
 import itertools
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -21,6 +22,8 @@ if TYPE_CHECKING:                    # import cycle at runtime, fine for annotat
 
 # 2**22 joint states ~ 4M rows: about a second, and a clear line to refuse past.
 MAX_JOINT_STATES = 1 << 22
+
+_NEG_INF = float("-inf")
 
 
 @dataclass(frozen=True)
@@ -159,16 +162,42 @@ def _enumerate(graph, observations):
 
     totals = {id(v): [0.0] * len(v.states) for v in order}
     evidence_total = 0.0
+    scale = None          # accumulators are in units of exp(scale)
 
+    # Accumulated in the LOG DOMAIN, with a running rescale. Multiplying
+    # probabilities directly underflows: eleven simultaneous observations each
+    # around 100 bits surprising take the joint below 2**-1074, the product
+    # becomes exactly 0.0, and the engine then reports "the evidence has
+    # probability zero" -- which is false, and is an ordinary debate workload
+    # rather than a pathological one. Measured: ten such observations were fine
+    # and eleven raised.
+    #
+    # Everything is normalised at the end, so a single shared scale cancels.
+    # All we have to do is keep the largest term at 1.0.
     for assignment in itertools.product(*ranges):
-        weight = 1.0
+        log_weight = 0.0
         for i, cpd in enumerate(cpds):
             key = tuple(assignment[s] for s in parent_slots[i])
-            weight *= cpd.distribution(key)[assignment[i]]
-            if weight == 0.0:
+            p = cpd.distribution(key)[assignment[i]]
+            if p <= 0.0:
+                log_weight = _NEG_INF
                 break
-        if weight == 0.0:
+            log_weight += math.log(p)
+        if log_weight == _NEG_INF:
             continue
+
+        if scale is None:
+            scale = log_weight
+        elif log_weight > scale:
+            # a bigger term arrived: shrink what we have rather than grow it
+            shrink = math.exp(scale - log_weight)
+            evidence_total *= shrink
+            for row in totals.values():
+                for j, t in enumerate(row):
+                    row[j] = t * shrink
+            scale = log_weight
+
+        weight = math.exp(log_weight - scale)
         evidence_total += weight
         for i, v in enumerate(order):
             totals[id(v)][assignment[i]] += weight
