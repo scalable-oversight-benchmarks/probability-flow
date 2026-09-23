@@ -42,20 +42,53 @@ def test_every_json_snippet_uses_real_names(shipped):
         assert not stale, f"snippet {i} names variables that do not exist: {stale}"
 
 
+def _section(title):
+    """The body of one `## ` section of the doc."""
+    m = re.search(rf"^## {re.escape(title)}\n(.*?)(?=^## |\Z)",
+                  DOC.read_text(), re.S | re.M)
+    assert m, f"the doc no longer has a {title!r} section"
+    return m.group(1)
+
+
 def test_every_cpd_tag_the_doc_names_is_one_the_emitter_produces(shipped):
+    """A tag in the doc is emitted by an example, or the doc says it is not.
+
+    The exemption is granted by the DOCUMENT -- its own "Specified but NOT
+    EMITTED" section -- rather than by a list kept here. A duplicate list in the
+    test is the same failure mode the module exists to catch: two places holding
+    the same fact, one of them going stale. Delete the disclaimer without adding
+    an example and this fires.
+    """
     emitted = {c["cpd"]["type"] for d in shipped for c in d["cpds"]}
-    named = set(re.findall(r'`(\w*_?evidence|table)`', DOC.read_text()))
-    named |= set(re.findall(r'"type": "(\w+)"', DOC.read_text()))
-    # anything the doc presents as a tag must be emitted, or be explicitly
-    # marked as a future member
-    future = {"noisy_or", "noisy_and", "multi_gated_evidence", "correlated_evidence"}
-    for tag in named - future:
-        if tag in {"evidence"}:          # the English word, not a tag
-            continue
-        assert tag in emitted, (
-            f"the doc names CPD tag {tag!r}, which the emitter never produces; "
-            f"it emits {sorted(emitted)}"
+    # What the doc SPECIFIES: a `### \`tag\`` heading, or a tag written into an
+    # example snippet. Deliberately not every backticked word in prose -- the
+    # union paragraph names a hypothetical future tag to make a point about
+    # versioning, and that is not a claim the tag exists.
+    named = set(re.findall(r'^### `(\w+)`', DOC.read_text(), re.M))
+    named |= {t for block in _snippets()
+              for t in re.findall(r'"type": "(\w+)"', block)}
+    disclaimed = set(re.findall(r'`(\w+)`', _section("Specified but NOT EMITTED")))
+    disclaimed |= set(re.findall(
+        r'`"?(\w+)"?`', _section("Proposed — not decided by the code")))
+    for tag in named - {"evidence"}:     # the English word, not a tag
+        assert tag in emitted or tag in disclaimed, (
+            f"the doc names CPD tag {tag!r}, which no example contains and the "
+            f'"Specified but NOT EMITTED" section does not mention. Examples '
+            f"emit {sorted(emitted)}."
         )
+
+
+def test_a_disclaimed_tag_is_still_one_the_emitter_can_produce():
+    """"Not in the examples" must not quietly become "not implemented"."""
+    from probability_flow import CausalGraph, Definition, all_of, to_json
+
+    g = CausalGraph("t")
+    a, b = g.add_variable("a"), g.add_variable("b")
+    a.set_prior(0.5), b.set_prior(0.5)
+    d = g.add_definitional("d")
+    a.constitutes(d), b.constitutes(d)
+    d.set_cpd(Definition(all_of, over=[a, b]))
+    assert '"type": "definition"' in to_json(g)
 
 
 def test_every_edge_kind_the_doc_names_is_one_the_emitter_produces(shipped):

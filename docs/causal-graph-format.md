@@ -167,12 +167,33 @@ A node's incoming edges are **either all constitutive or none are**. A
 prior, needs at least one constituent, may have outgoing causal edges and may
 carry an evidence node. What it may not have is an incoming *causal* edge.
 
-**Zeros in a definitional node's CPD are exactly `0.0`.** The emitter enforces
-this, so a document cannot violate it. Non-zero entries are unconstrained and may
-be fractional — `2/3` is legitimate, and a constitutive CPD is *not* required to
-be all-integer. Why the zeros matter and the fractions do not: perturbing a
-fractional entry by `0.01` moves a deductive answer by `0.00e+00`, while
-perturbing a zero by `0.001` can move it by `0.600`.
+**Either a cell the definition makes impossible is exactly `0.0`, or the leak is
+an explicit parameter.** Non-zero entries are unconstrained and may be fractional
+— `2/3` is legitimate, and a constitutive CPD is *not* required to be
+all-integer.
+
+The hazard is not leakiness; it is a near-zero **nobody chose**. With `C = A AND
+B` at prior `p`, softening the impossible cells to `L` gives
+
+```
+P(A | C) = (p² + p(1-p)L) / (p² + (1-p²)L)
+```
+
+which depends on **`L / p²`** and on nothing else. So `1e-6` is not a safe
+number or a dangerous one — it is `0.98` at `p = 0.5` and `0.50` at `p = 0.001`.
+A *declared* leak is fine, because whoever wrote it can check it against that
+ratio; an inherited `1e-12`, a float artifact, or a cell softened by a conversion
+cannot be checked by anyone. Hence `definition` below, where you do not author
+cells at all.
+
+*An earlier version of this document required the zeros to be exact with no
+exception. That was too strong — it forbade a perfectly sensible slightly-leaky
+definition — and it is recorded here because it is the obvious rule and someone
+will propose it again.*
+
+The emitter still enforces exactness, now as a **backstop for hand-built
+tables**: a `definition` CPD is exempt, because its zeros are exact by
+construction and its only non-zero there is the declared `leak`.
 
 ## CPDs
 
@@ -254,21 +275,71 @@ gating CPD later would need a major version bump; as a property of
 simply another union member — a minor bump, additive, and your reader survives
 untouched. This is the tagged union doing the work it was chosen for.
 
-**Two undercutters on one conclusion: interpose a node.** The one-gate rule
-excludes an ordinary shape — "A supports H but is undercut by U1; B supports H
-but is undercut by U2". The expected encoding gives one of them its own node:
+**Two undercutters on one conclusion** is the shape the one-gate rule excludes.
+Interpose a node — see below.
 
+### `definition`
+
+```json
+{"variable": "v9",
+ "cpd": {"type": "definition",
+         "operator": "exactly", "k": 1,
+         "constituents": [{"node": "v3"},
+                          {"node": "v4", "when": [false]},
+                          {"node": "v7", "when": ["hot", "very_hot"]}],
+         "leak": 0.0}}
 ```
-A -> H gated by U1 and B -> H gated by U2     not expressible
-A -> A' -> H, with the gate on A -> A'        expressible
-                                              leaving H free to carry U2
-```
 
-One extra node per extra undercutter, and the semantics are unchanged. **This is
-the idiom, not a workaround** — expect to meet this shape and encode it this way.
+The node **is** a predicate over its constituents. For definitional nodes this
+replaces a hand-written table, and it is the reason the zeros rule above has a
+clean answer: you do not author cells, so a perturbed cell is unrepresentable
+rather than merely forbidden.
 
-**The union has two members, because `Table` and `IndependentEvidence` are the
-CPD classes that exist.**
+**Every operator is a predicate on the COUNT of satisfied constituents.** That is
+what makes the set extensible without a version bump, and what makes the cost
+polynomial rather than `2^D`.
+
+| `operator` | `k` | satisfied when |
+|---|---|---|
+| `all` | — | `count == n` |
+| `any` | — | `count >= 1` |
+| `at_least` | required | `count >= k` |
+| `exactly` | required | `count == k` |
+| `at_most` | required | `count <= k` |
+
+**There is no `xor`, and `exactly` with `k: 1` is what to write instead.** `xor`
+is `exactly(1)` only at `n = 2`; generalised past that it is *parity*, so over
+three suspects it calls "all three did it" true. It is a special case of an
+operator that is here, not an operator that is missing. An unknown `operator` is
+rejected, and the reader names this case specifically.
+
+- A **constituent** is a node plus the states that *satisfy* it. `when` is
+  omitted when it is the default, `[true]` on a binary node; it is **required**
+  on a multi-state node, where no state is obviously the satisfying one. The same
+  field carries negation (`"when": [false]`) and membership
+  (`"when": ["hot", "very_hot"]`) — one mechanism rather than two.
+- **Order is not an input.** Every constituent names its node, so the reader
+  matches by node and the authored order carries no meaning.
+- `leak` is `P(node | the definition is NOT satisfied)` — the noisy-OR sense: a
+  background route to the conclusion that does not pass through the definition.
+  Omitted when `0.0`, which is the default and stays exactly representable. Read
+  the zeros rule above before choosing a non-zero value; the number to check it
+  against is the probability of the definition firing at all.
+- **Exceptions — the definition holding but the conclusion failing — are not a
+  parameter here.** Interpose a node: a pure conjunction `D` feeding
+  `D' = D AND NOT X`. The reason is about what the benchmark is *for* rather than
+  about parsimony: **an anonymous exception probability is a claim nobody can
+  contest, whereas an exception node is a claim a debater can attack.** "The
+  exception applies here" is exactly the move the protocol exists to elicit, and
+  burying it in a CPD parameter takes it out of the game.
+- **Only symmetric structure lives here.** The operator sees a count, so
+  `A and (B or C)` is not expressible and is not meant to be — interpose a node.
+- A definitional node's arithmetic is exact and takes **no logarithm**, which is
+  load-bearing rather than incidental: putting it into an additive log-odds form
+  would make a weight of zero `log 0`, and a `-inf` meeting a `+inf` is `nan`.
+
+**The union has three members, because `Table`, `Definition` and
+`IndependentEvidence` are the CPD classes that exist.**
 That is complete, not provisional: a placeholder is a field whose *meaning* might
 change; this is a field whose *set of values* might grow. Adding
 `{"type": "noisy_or"}` later invalidates nothing already written. **Reject an
@@ -278,6 +349,31 @@ unknown tag rather than guessing.**
 writer never calls `as_table()`. A CPD class with no tag is refused outright
 rather than flattened — flattening preserves every probability exactly while
 destroying the structure, so nothing checking numbers would notice.
+
+## Interposing a node
+
+**One idiom, and by now three places need it.** Where a CPD cannot express a
+shape, the answer is a node rather than a richer CPD. Naming it once is the point
+— the generator and the NL wrapper both meet these shapes, and left undocumented
+each would invent its own answer.
+
+| the shape | why the CPD cannot hold it | the encoding |
+|---|---|---|
+| a second undercutter on one conclusion | `independent_evidence` carries one `gate` | `A -> A' -> H`, gate on `A -> A'`, leaving `H` free for the other |
+| an exception to a definition | `definition` has no exception parameter, deliberately | `D' = D AND NOT X`, with `D` the pure conjunction |
+| nested structure, `A and (B or C)` | a `definition` operator sees a count, not a tree | one `definition` per level |
+
+```
+A -> H gated by U1 and B -> H gated by U2     not expressible
+A -> A' -> H, with the gate on A -> A'        expressible
+                                              leaving H free to carry U2
+```
+
+It costs one node each time and changes no semantics. **This is the idiom, not a
+workaround.** It also has a property worth naming: an interposed node is
+*visible* — it can be observed, argued about and attacked, where a CPD parameter
+cannot. For a debate benchmark that is a feature of the encoding and not merely a
+consequence of it.
 
 ## Partial documents are legal
 
@@ -290,9 +386,15 @@ Emitting a skeleton before the numbers exist is supported.
 
 Read this before assuming absence means "not supported".
 
-**Nothing, as of this version.** Gating was the one hole and it is now closed:
-`independent_evidence` with a `gate` is implemented, emitted, and exercised by
-the round-trip in both example graphs. Earlier drafts of this document said otherwise.
+**`definition`.** It is implemented, emitted, reader-supported and covered by 30
+round-trip and semantic tests, but **neither example graph contains one** — both
+predate it and write their definitional nodes as explicit tables, which remains
+legal. So the arm is exercised by the suite and not by the shipped documents.
+Treat it as supported; treat the examples as not yet updated.
+
+Gating was the other hole and it is closed: `independent_evidence` with a `gate`
+is implemented, emitted, and exercised by the round-trip in both example graphs.
+Earlier drafts of this document said otherwise.
 
 **Anything the example graph does not contain** is unexercised by the round-trip
 even where the format above describes it. Notably: a *soft* gate (weight other

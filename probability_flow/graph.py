@@ -20,6 +20,8 @@ parents.  Getting told immediately beats discovering it at query time.
 from __future__ import annotations
 
 from .cpd import CPD, CPT, Table
+from .definition import Definition
+from .definition import _bind as _bind_definition
 from .edges import Causal, Constitutive, Edge
 from .variable import BINARY, Definitional, Variable
 
@@ -239,6 +241,9 @@ class CausalGraph:
                     ) from None
                 builder.when(conditions, value)
             cpd = builder.build(variable, parents)
+        elif isinstance(cpd_or_rows, Definition):
+            cpd = _bind_definition(cpd_or_rows, variable, parents)
+            cpd.validate()
         elif isinstance(cpd_or_rows, CPD):
             cpd = cpd_or_rows
             if cpd.child is not variable:

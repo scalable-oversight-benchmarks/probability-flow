@@ -27,6 +27,15 @@ structure.
 """
 
 from .cpd import CPD, CPT, Table
+from .definition import (
+    Definition,
+    Operator,
+    all_of,
+    any_of,
+    at_least,
+    at_most,
+    exactly,
+)
 from .edges import Causal, Constitutive, Edge
 from .evidence import Evidence
 from .graph import CausalGraph
@@ -50,6 +59,13 @@ __all__ = [
     "CPD",
     "CPT",
     "Table",
+    "Definition",
+    "Operator",
+    "all_of",
+    "any_of",
+    "at_least",
+    "at_most",
+    "exactly",
     "IndependentEvidence",
     "Gate",
     "Evidence",

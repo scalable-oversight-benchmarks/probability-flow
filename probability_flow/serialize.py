@@ -61,12 +61,33 @@ def node_ref(variable) -> str:
 # -- writing -------------------------------------------------------------
 
 
+def _constituent_json(cpd, parent) -> dict:
+    """`when` is omitted when it is the default -- True, on a binary variable."""
+    out = {"node": node_ref(parent)}
+    states = cpd.satisfying_states(parent)
+    if not (parent.is_binary and states == (True,)):
+        out["when"] = list(states)
+    return out
+
+
 def _cpd_json(graph, variable) -> dict:
     """The CPD's OWN form. Never `as_table()`."""
     from .cpd import Table
+    from .definition import Definition
     from .independent import IndependentEvidence
 
     cpd = graph.cpd(variable)
+    if isinstance(cpd, Definition):
+        out = {
+            "type": "definition",
+            "operator": cpd.operator.name,
+            "constituents": [_constituent_json(cpd, p) for p in cpd.parents],
+        }
+        if cpd.operator.k is not None:
+            out["k"] = cpd.operator.k
+        if cpd.leak:
+            out["leak"] = cpd.leak
+        return out
     if isinstance(cpd, IndependentEvidence):
         out = {
             "type": "independent_evidence",
@@ -118,6 +139,7 @@ def _check_constitutive_zeros(graph) -> None:
     to build such a graph -- that is an ontology decision and not this module's
     to make. Without it the spec would assert a rule the writer could violate.
     """
+    from .definition import Definition
     from .edges import Constitutive
     from .variable import Definitional
 
@@ -125,6 +147,12 @@ def _check_constitutive_zeros(graph) -> None:
         if not isinstance(v, Definitional):
             continue
         if not all(isinstance(graph.edge(p, v), Constitutive) for p in graph.parents(v)):
+            continue
+        if isinstance(graph.cpd(v), Definition):
+            # A Definition does not author cells: its zeros are exact by
+            # construction, and any non-zero there is a DECLARED leak, which is
+            # the one case this check must not fire on. The check remains for
+            # hand-built tables, which is the only place the hazard now lives.
             continue
         for assignment, dist in graph.cpd(v).as_table().rows():
             for state_i, p in enumerate(dist):
@@ -306,6 +334,23 @@ def from_json(text: str):
         if isinstance(v, Evidence):
             continue                      # set by add_evidence
         cpd = spec["cpd"]
+        if cpd.get("type") == "definition":
+            from .definition import OPERATORS, Definition
+            name = cpd["operator"]
+            if name not in OPERATORS:
+                raise ValueError(
+                    f"CPD for {spec['variable']!r} names operator {name!r}; this "
+                    f"reader knows {sorted(OPERATORS)}. Note there is no 'xor': "
+                    "at n=2 it is exactly(1), and beyond n=2 it is parity, which "
+                    "is a different claim."
+                )
+            over = []
+            for c in cpd["constituents"]:
+                node = _resolve(by_name, c["node"], "definition constituents")
+                over.append((node, tuple(c["when"])) if "when" in c else node)
+            g.set_cpd(v, Definition(OPERATORS[name](cpd.get("k")), over,
+                                    float(cpd.get("leak", 0.0))))
+            continue
         if cpd.get("type") == "independent_evidence":
             from .independent import Gate, IndependentEvidence
             parents = [_resolve(by_name, p, "cpd parents") for p in cpd["parents"]]
@@ -327,7 +372,8 @@ def from_json(text: str):
         if cpd.get("type") != "table":
             raise ValueError(
                 f"CPD for {spec['variable']!r} has type {cpd.get('type')!r}; this "
-                "reader knows 'table' and 'independent_evidence'. The field is a "
+                "reader knows 'table', 'definition' and 'independent_evidence'. The "
+                "field is a "
                 "tagged union and an unknown tag is rejected rather than guessed at."
             )
         parents = [_resolve(by_name, p, "cpd parents") for p in cpd["parents"]]

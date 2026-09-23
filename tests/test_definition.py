@@ -1,0 +1,310 @@
+"""The definitional CPD: operators, constituents, leak, and round-trip."""
+
+import math
+
+import pytest
+
+from probability_flow import (
+    CPT,
+    CausalGraph,
+    Definition,
+    all_of,
+    any_of,
+    at_least,
+    at_most,
+    exactly,
+    from_json,
+    posterior,
+    to_json,
+)
+
+
+def suspects(op, leak=0.0, n=3, priors=(0.2, 0.3, 0.1)):
+    g = CausalGraph('theft')
+    who = [g.add_variable(f's{i}') for i in range(n)]
+    for v, p in zip(who, priors):
+        v.set_prior(p)
+    took = g.add_definitional('someone_took_it')
+    for v in who:
+        v.constitutes(took)
+    took.set_cpd(Definition(op, over=who, leak=leak))
+    return g, who, took
+
+
+# -- it must equal the table it abbreviates ----------------------------------
+
+@pytest.mark.parametrize("op, want", [
+    (all_of,      lambda c, n: c == n),
+    (any_of,      lambda c, n: c >= 1),
+    (at_least(2), lambda c, n: c >= 2),
+    (exactly(1),  lambda c, n: c == 1),
+    (at_most(1),  lambda c, n: c <= 1),
+])
+def test_materialises_to_the_table_it_claims(op, want):
+    g, who, took = suspects(op)
+    for assignment, dist in took.graph.cpd(took).as_table().rows():
+        count = sum(assignment)
+        expected = 1.0 if want(count, 3) else 0.0
+        assert dist == (1.0 - expected, expected), assignment
+
+
+def test_exactly_one_is_not_or():
+    _, _, took = suspects(exactly(1))
+    cpd = took.graph.cpd(took)
+    assert cpd.distribution((1, 0, 0)) == (0.0, 1.0)
+    assert cpd.distribution((1, 1, 1)) == (1.0, 0.0)   # OR would say true
+
+
+def test_parity_is_not_available_under_any_name():
+    """There is no xor: at n=2 it is exactly(1), beyond that it is parity."""
+    import probability_flow
+    assert not hasattr(probability_flow, "xor")
+    assert not hasattr(probability_flow, "parity")
+
+
+def test_xor_is_exactly_one_at_n_equals_two():
+    _, _, took = suspects(exactly(1), n=2, priors=(0.2, 0.3))
+    cpd = took.graph.cpd(took)
+    assert [cpd.distribution(a)[1] for a in ((0, 0), (0, 1), (1, 0), (1, 1))] \
+        == [0.0, 1.0, 1.0, 0.0]
+
+
+# -- the zeros are exact, structurally ---------------------------------------
+
+def test_unsatisfied_cells_are_exactly_zero():
+    _, _, took = suspects(all_of)
+    for _, dist in took.graph.cpd(took).as_table().rows():
+        assert dist[1] in (0.0, 1.0)
+        if dist[1] == 0.0:
+            assert math.copysign(1.0, dist[1]) > 0    # 0.0, not -0.0
+
+
+def test_leak_is_the_only_way_to_a_near_zero():
+    _, _, took = suspects(all_of, leak=1e-9)
+    cpd = took.graph.cpd(took)
+    assert cpd.distribution((1, 1, 1)) == (0.0, 1.0)
+    assert cpd.distribution((1, 1, 0)) == (1.0 - 1e-9, 1e-9)
+
+
+# -- what leak does, and what it does not ------------------------------------
+
+def test_collapse_tracks_leak_over_p_squared_not_leak():
+    """The regime is set by the RATIO, which is why 'no near-zeros' was too strong."""
+    def measure(p, leak):
+        g = CausalGraph('and')
+        a, b = g.add_variable('a'), g.add_variable('b')
+        a.set_prior(p), b.set_prior(p)
+        c = g.add_definitional('c')
+        a.constitutes(c), b.constitutes(c)
+        c.set_cpd(Definition(all_of, over=[a, b], leak=leak))
+        c.observe(True)
+        return posterior(g, a).p_true
+
+    # the closed form, exactly: P(a|c) = (p^2 + p(1-p)L) / (p^2 + (1-p^2)L)
+    for p in (0.5, 0.1, 0.01, 0.001):
+        for r in (1e-3, 1e-1, 1.0):
+            leak = r * p * p
+            want = ((p * p + p * (1 - p) * leak)
+                    / (p * p + (1 - p * p) * leak))
+            assert measure(p, leak) == pytest.approx(want, rel=1e-12)
+
+    # and therefore the regime is set by r, not by leak: two priors three orders
+    # of magnitude apart agree to 1% at equal r, while at equal LEAK they do not.
+    for r in (1e-3, 1e-1, 1.0):
+        lo, hi = measure(0.01, r * 1e-4), measure(0.001, r * 1e-6)
+        assert lo == pytest.approx(hi, abs=1e-2)
+        assert hi == pytest.approx(1.0 / (1.0 + r), abs=1e-3)
+    # the same LEAK, two priors: harmless at one, fatal at the other. This is
+    # the pair that makes "no near-zeros" the wrong rule -- 1e-6 is not a
+    # property of the number, it is a property of the number against p^2.
+    assert measure(0.01,  1e-6) == pytest.approx(0.990, abs=1e-3)   # r = 1e-2
+    assert measure(0.001, 1e-6) == pytest.approx(0.500, abs=1e-2)   # r = 1
+
+
+def test_leak_zero_completes_the_deduction_exactly():
+    g, who, took = suspects(all_of, priors=(0.001, 0.001, 0.001))
+    took.observe(True)
+    assert posterior(g, who[0]).p_true == 1.0
+
+
+def test_leak_caps_the_deduction_in_bits():
+    """Strength of a completed definition caps at log2(prior / leak)."""
+    p = 0.001
+    for leak in (1e-9, 1e-6):
+        g = CausalGraph('and')
+        a, b = g.add_variable('a'), g.add_variable('b')
+        a.set_prior(p), b.set_prior(p)
+        c = g.add_definitional('c')
+        a.constitutes(c), b.constitutes(c)
+        c.set_cpd(Definition(all_of, over=[a, b], leak=leak))
+        c.observe(True)
+        post = posterior(g, a).p_true
+        bits = math.log2((post / (1 - post)) / (p / (1 - p)))
+        assert bits == pytest.approx(math.log2(p / leak), rel=0.01)
+
+
+# -- constituents ------------------------------------------------------------
+
+def test_a_negated_constituent():
+    g = CausalGraph('n')
+    a, b = g.add_variable('a'), g.add_variable('b')
+    a.set_prior(0.5), b.set_prior(0.5)
+    d = g.add_definitional('a_and_not_b')
+    a.constitutes(d), b.constitutes(d)
+    d.set_cpd(Definition(all_of, over=[a, (b, False)]))
+    cpd = g.cpd(d)
+    assert cpd.distribution((1, 0)) == (0.0, 1.0)
+    assert cpd.distribution((1, 1)) == (1.0, 0.0)
+
+
+def test_a_multi_state_constituent():
+    g = CausalGraph('m')
+    temp = g.add_variable('temp', states=('cold', 'warm', 'hot'))
+    temp.set_prior((0.5, 0.3, 0.2))
+    d = g.add_definitional('is_warm_enough')
+    temp.constitutes(d)
+    d.set_cpd(Definition(any_of, over=[(temp, {'warm', 'hot'})]))
+    assert [g.cpd(d).distribution((i,))[1] for i in range(3)] == [0.0, 1.0, 1.0]
+    assert posterior(g, d).p_true == pytest.approx(0.5)
+
+
+def test_a_multi_state_constituent_needs_an_explicit_when():
+    g = CausalGraph('m')
+    temp = g.add_variable('temp', states=('cold', 'warm', 'hot'))
+    with pytest.raises(ValueError, match="say which states count"):
+        Definition(any_of, over=[temp])
+
+
+def test_a_single_string_state_is_not_iterated():
+    g = CausalGraph('m')
+    temp = g.add_variable('temp', states=('cold', 'warm', 'hot'))
+    d = Definition(any_of, over=[(temp, 'hot')])
+    assert d.satisfying_states(temp) == ('hot',)
+
+
+def test_constituents_may_be_given_in_any_order():
+    """A Definition names its own order, so the edge order is not an input."""
+    g = CausalGraph('o')
+    a, b = g.add_variable('a'), g.add_variable('b')
+    a.set_prior(0.3), b.set_prior(0.7)
+    d = g.add_definitional('d')
+    a.constitutes(d), b.constitutes(d)
+    d.set_cpd(Definition(all_of, over=[(b, False), a]))     # reversed
+    assert g.cpd(d).distribution((1, 0)) == (0.0, 1.0)      # (a=T, b=F)
+
+
+# -- what it refuses ---------------------------------------------------------
+
+def test_refuses_a_vacuous_operator():
+    g = CausalGraph('v')
+    a, b = g.add_variable('a'), g.add_variable('b')
+    for op in (at_least(0), at_most(2), at_least(5), exactly(9)):
+        with pytest.raises(ValueError, match="constant, not a definition"):
+            Definition(op, over=[a, b])
+
+
+def test_refuses_a_leak_of_one():
+    g = CausalGraph('v')
+    a = g.add_variable('a')
+    with pytest.raises(ValueError, match=r"leak must be in \[0, 1\)"):
+        Definition(any_of, over=[a], leak=1.0)
+
+
+def test_refuses_an_empty_definition():
+    with pytest.raises(ValueError, match="at least one constituent"):
+        Definition(any_of, over=[])
+
+
+def test_refuses_a_repeated_constituent():
+    g = CausalGraph('v')
+    a = g.add_variable('a')
+    with pytest.raises(ValueError, match="appears twice"):
+        Definition(all_of, over=[a, a])
+
+
+def test_refuses_an_always_satisfied_constituent():
+    g = CausalGraph('v')
+    a, b = g.add_variable('a'), g.add_variable('b')
+    with pytest.raises(ValueError, match="cannot see it"):
+        Definition(all_of, over=[a, (b, {True, False})])
+
+
+def test_refuses_a_multi_state_child():
+    g = CausalGraph('v')
+    a = g.add_variable('a')
+    d = g.add_definitional('d', states=('lo', 'mid', 'hi'))
+    a.constitutes(d)
+    with pytest.raises(ValueError, match="is a predicate"):
+        d.set_cpd(Definition(any_of, over=[a]))
+
+
+def test_refuses_a_definition_over_the_wrong_constituents():
+    g = CausalGraph('v')
+    a, b = g.add_variable('a'), g.add_variable('b')
+    d = g.add_definitional('d')
+    a.constitutes(d)
+    with pytest.raises(ValueError, match="Every constituent edge must appear"):
+        d.set_cpd(Definition(all_of, over=[a, b]))
+
+
+def test_non_integer_k_is_refused():
+    with pytest.raises(TypeError, match="integer k"):
+        at_least(1.5)
+    with pytest.raises(TypeError, match="integer k"):
+        exactly(True)
+
+
+# -- serialisation -----------------------------------------------------------
+
+def test_round_trips_as_a_definition_not_a_table():
+    g, who, took = suspects(exactly(1), leak=1e-4)
+    doc = to_json(g)
+    assert '"type": "definition"' in doc
+    assert '"operator": "exactly"' in doc
+    assert '"k": 1' in doc
+    assert '"leak": 0.0001' in doc
+    back = from_json(doc)
+    assert to_json(back) == doc
+
+
+def test_round_trip_preserves_when_and_omits_the_default():
+    g = CausalGraph('w')
+    a = g.add_variable('a')
+    temp = g.add_variable('temp', states=('cold', 'warm', 'hot'))
+    a.set_prior(0.5), temp.set_prior((0.5, 0.3, 0.2))
+    d = g.add_definitional('d')
+    a.constitutes(d), temp.constitutes(d)
+    d.set_cpd(Definition(all_of, over=[a, (temp, ('warm', 'hot'))]))
+    doc = to_json(g)
+    assert '"when"' in doc and '"warm"' in doc and '"hot"' in doc
+    assert doc.count('"when"') == 1              # a=True is the default, omitted
+    assert to_json(from_json(doc)) == doc
+
+
+def test_leak_is_omitted_when_zero():
+    g, _, _ = suspects(all_of)
+    assert '"leak"' not in to_json(g)
+
+
+def test_an_unknown_operator_is_rejected_and_xor_is_named():
+    g, _, _ = suspects(all_of)
+    doc = to_json(g).replace('"operator": "all"', '"operator": "xor"')
+    with pytest.raises(ValueError, match="there is no 'xor'"):
+        from_json(doc)
+
+
+def test_the_emitter_backstop_still_guards_hand_built_tables():
+    """Demoted to a backstop, not removed."""
+    g = CausalGraph('h')
+    a, b = g.add_variable('a'), g.add_variable('b')
+    a.set_prior(0.5), b.set_prior(0.5)
+    d = g.add_definitional('d')
+    a.constitutes(d), b.constitutes(d)
+    d.set_cpd(CPT(causes=(a, b), table=[[1e-12, 1e-12], [1e-12, 1.0]]))
+    with pytest.raises(ValueError, match="must be exactly 0.0"):
+        to_json(g)
+
+
+def test_a_declared_leak_passes_the_backstop():
+    g, _, _ = suspects(all_of, leak=1e-12)
+    assert '"leak": 1e-12' in to_json(g)

@@ -85,8 +85,8 @@ class IndependentEvidence(CPD):
     **At most one gate per node.** This class takes a single `gate`, and a node
     has a single CPD, so the limit follows. It is a limitation of this specific
     CPD rather than a claim about the ontology -- which is why it is enforced
-    here and documented in the interchange format as a property of the
-    `gated_evidence` tag, not as a rule of the format. A richer class can arrive
+    here and documented in the causal-graph format as a property of the
+    `independent_evidence` tag, not as a rule of the format. A richer class can arrive
     later as another union member without a breaking version bump.
 
     **Two undercutters on one conclusion: interpose a node.** The restriction
@@ -99,8 +99,8 @@ class IndependentEvidence(CPD):
         leaving H free to carry U2 on the B edge
 
     It costs one node per extra undercutter and does not change the semantics.
-    This is the idiom, not a workaround: the generator and the NL wrapper will
-    both meet this shape, and undocumented each would invent its own answer.
+    This is the idiom, not a workaround, and it is one of three places it is
+    needed -- see "interposing a node" in the format document.
     """
 
     def __init__(self, child, parents, baseline, weights=None, gate=None):

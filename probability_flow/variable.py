@@ -402,7 +402,11 @@ class Definitional(Variable):
     Its incoming edges must all be constitutive, and a constitutive edge may
     point nowhere else.
 
-    It carries no prior, because a thing defined by nothing is not defined.
+    It carries no prior, and the reason is structural rather than a count of free
+    parameters: a prior **is** the zero-parent CPD, and a definitional node has
+    constituents by construction, so it has parents and cannot have one. That
+    reason survives `leak` -- which does give a definitional CPD a free parameter
+    -- where "its CPD has no free parameters" would not.
     """
 
     __slots__ = ()
