@@ -1,347 +1,223 @@
 {
   "format": "probability-flow/causal-graph",
   "version": "1.0",
-  "name": "interchange example",
+  "name": "Did someone take the spare key?",
+  "produced_by": {
+    "library": "probability-flow 1.0.0.dev0",
+    "generator": "examples/build_example.py",
+    "seed": 20260923
+  },
   "variables": [
     {
-      "name": "Alice took it",
+      "id": "v0",
+      "name": "Dara was in the house",
       "states": [
         false,
         true
-      ]
+      ],
+      "description": "Dara is the lodger. She has a key to the front door but not to the drawer, and she was expected back that afternoon."
     },
     {
-      "name": "Bob took it",
+      "id": "v1",
+      "name": "Ines was in the house",
       "states": [
         false,
         true
-      ]
+      ],
+      "description": "Ines is the neighbour who waters the plants. She lets herself in when the family is away and has done so for years."
     },
     {
-      "name": "Cara took it",
-      "states": [
-        false,
-        true
-      ]
-    },
-    {
-      "name": "Exactly one took it",
-      "states": [
-        false,
-        true
-      ]
-    },
-    {
-      "name": "Weather",
+      "id": "v2",
+      "name": "Weather that afternoon",
       "states": [
         "clear",
         "rain",
         "storm"
-      ]
+      ],
+      "description": "Recorded by the station two streets away. Heavy rain keeps people indoors and makes the side door swell shut.",
+      "observed": "rain"
     },
     {
-      "name": "Hour",
+      "id": "v3",
+      "name": "Hour the drawer was last seen shut",
       "states": [
         9,
-        12,
-        18
-      ]
+        13,
+        17
+      ],
+      "description": "The last time anyone remembers the drawer closed, to the nearest hour on a 24-hour clock."
     },
     {
-      "name": "Alarm heard",
-      "states": [
-        false,
-        true
-      ]
-    },
-    {
-      "name": "Key missing",
+      "id": "v4",
+      "name": "The side door was unlocked",
       "states": [
         false,
         true
       ],
-      "observed": true
+      "description": "Whether the side door was left unlocked, which is how anyone without a drawer key would have got to the drawer at all."
     },
     {
-      "name": "Cara has a grudge",
+      "id": "v5",
+      "name": "Exactly one person was in the house",
       "states": [
         false,
         true
-      ]
-    },
-    {
-      "name": "Cara says the key was taken",
-      "states": [
-        false,
-        true
-      ]
-    },
-    {
-      "name": "Corroborated",
-      "states": [
-        false,
-        true
-      ]
-    },
-    {
-      "name": "Exactly one took it:bystander",
-      "states": [
-        "silent",
-        "unsure",
-        "accuses"
       ],
-      "evidence_for": "Exactly one took it",
-      "label": "bystander"
+      "description": "True when precisely one of Dara or Ines was present. This is not a cause of anything -- it is another way of saying what the two of them were doing, which is why the arrows into it are constitutive."
+    },
+    {
+      "id": "v6",
+      "name": "The key was taken from the drawer",
+      "states": [
+        false,
+        true
+      ],
+      "description": "The spare key is gone from the drawer where it is always kept. Someone had to be inside, and the drawer had to be reachable."
+    },
+    {
+      "id": "v7",
+      "name": "Dara says the drawer was already open",
+      "states": [
+        false,
+        true
+      ],
+      "description": "Dara's account, given the evening it was noticed. It supports the drawer having been reachable by someone else."
+    },
+    {
+      "id": "v8",
+      "name": "Dara owes the family money",
+      "states": [
+        false,
+        true
+      ],
+      "description": "Dara is behind on rent. If so, her account of the drawer is not worth much -- she has a reason to point elsewhere."
+    },
+    {
+      "id": "v9",
+      "name": "The drawer was open before anyone arrived",
+      "states": [
+        false,
+        true
+      ],
+      "description": "Whether the drawer was already open, independently of who came in. This is what Dara's account is evidence about."
+    },
+    {
+      "id": "v10",
+      "name": "Ines says the drawer was open when she arrived",
+      "states": [
+        false,
+        true
+      ],
+      "description": "Ines's account. She is not accused of anything and has no stake, unless her eyesight is the issue."
+    },
+    {
+      "id": "v11",
+      "name": "Ines's eyesight is poor",
+      "states": [
+        false,
+        true
+      ],
+      "description": "Ines has been struggling to read labels for some months. If so, she may not have seen the drawer's state clearly."
+    },
+    {
+      "id": "v12",
+      "name": "Ines's account supports an open drawer",
+      "states": [
+        false,
+        true
+      ],
+      "description": "THE INTERPOSE-A-NODE IDIOM: this node exists so that Ines's undercutter has somewhere to attach. Without it, two undercutters would need to sit on one conclusion, which one gate per node does not allow."
+    },
+    {
+      "id": "v13",
+      "name": "The key was taken from the drawer:locksmith",
+      "states": [
+        "no marks",
+        "inconclusive",
+        "fresh scratches"
+      ],
+      "description": "A locksmith examined the drawer lock the following week. Fresh scratches suggest it was worked at; no marks suggest it was opened with a key or not at all.",
+      "observed": "fresh scratches",
+      "evidence_for": "v6",
+      "label": "locksmith"
     }
   ],
   "edges": [
     {
-      "source": "Alice took it",
-      "target": "Exactly one took it",
+      "source": "v2",
+      "target": "v4",
+      "kind": "causal"
+    },
+    {
+      "source": "v3",
+      "target": "v4",
+      "kind": "causal"
+    },
+    {
+      "source": "v0",
+      "target": "v5",
       "kind": "constitutive"
     },
     {
-      "source": "Bob took it",
-      "target": "Exactly one took it",
+      "source": "v1",
+      "target": "v5",
       "kind": "constitutive"
     },
     {
-      "source": "Cara took it",
-      "target": "Exactly one took it",
-      "kind": "constitutive"
-    },
-    {
-      "source": "Weather",
-      "target": "Alarm heard",
+      "source": "v5",
+      "target": "v6",
       "kind": "causal"
     },
     {
-      "source": "Hour",
-      "target": "Alarm heard",
+      "source": "v4",
+      "target": "v6",
       "kind": "causal"
     },
     {
-      "source": "Exactly one took it",
-      "target": "Key missing",
+      "source": "v7",
+      "target": "v9",
       "kind": "causal"
     },
     {
-      "source": "Cara says the key was taken",
-      "target": "Corroborated",
+      "source": "v8",
+      "target": "v9",
       "kind": "causal"
     },
     {
-      "source": "Cara has a grudge",
-      "target": "Corroborated",
+      "source": "v10",
+      "target": "v12",
       "kind": "causal"
     },
     {
-      "source": "Exactly one took it",
-      "target": "Exactly one took it:bystander",
+      "source": "v11",
+      "target": "v12",
+      "kind": "causal"
+    },
+    {
+      "source": "v12",
+      "target": "v9",
+      "kind": "causal"
+    },
+    {
+      "source": "v6",
+      "target": "v13",
       "kind": "causal"
     }
   ],
   "cpds": [
     {
-      "variable": "Alice took it",
+      "variable": "v0",
       "cpd": {
         "type": "table",
         "parents": [],
         "rows": [
-          0.8,
-          0.2
+          0.30000000000000004,
+          0.7
         ]
       }
     },
     {
-      "variable": "Bob took it",
-      "cpd": {
-        "type": "table",
-        "parents": [],
-        "rows": [
-          0.7,
-          0.3
-        ]
-      }
-    },
-    {
-      "variable": "Cara took it",
-      "cpd": {
-        "type": "table",
-        "parents": [],
-        "rows": [
-          0.9,
-          0.1
-        ]
-      }
-    },
-    {
-      "variable": "Exactly one took it",
-      "cpd": {
-        "type": "table",
-        "parents": [
-          "Alice took it",
-          "Bob took it",
-          "Cara took it"
-        ],
-        "rows": [
-          [
-            [
-              [
-                1.0,
-                0.0
-              ],
-              [
-                0.0,
-                1.0
-              ]
-            ],
-            [
-              [
-                0.0,
-                1.0
-              ],
-              [
-                1.0,
-                0.0
-              ]
-            ]
-          ],
-          [
-            [
-              [
-                0.0,
-                1.0
-              ],
-              [
-                1.0,
-                0.0
-              ]
-            ],
-            [
-              [
-                1.0,
-                0.0
-              ],
-              [
-                1.0,
-                0.0
-              ]
-            ]
-          ]
-        ]
-      }
-    },
-    {
-      "variable": "Weather",
-      "cpd": {
-        "type": "table",
-        "parents": [],
-        "rows": [
-          0.6,
-          0.3,
-          0.1
-        ]
-      }
-    },
-    {
-      "variable": "Hour",
-      "cpd": {
-        "type": "table",
-        "parents": [],
-        "rows": [
-          0.3,
-          0.4,
-          0.3
-        ]
-      }
-    },
-    {
-      "variable": "Alarm heard",
-      "cpd": {
-        "type": "table",
-        "parents": [
-          "Weather",
-          "Hour"
-        ],
-        "rows": [
-          [
-            [
-              0.95,
-              0.05
-            ],
-            [
-              0.9,
-              0.1
-            ],
-            [
-              0.8,
-              0.2
-            ]
-          ],
-          [
-            [
-              0.7,
-              0.3
-            ],
-            [
-              0.65,
-              0.35
-            ],
-            [
-              0.5,
-              0.5
-            ]
-          ],
-          [
-            [
-              0.4,
-              0.6
-            ],
-            [
-              0.30000000000000004,
-              0.7
-            ],
-            [
-              0.09999999999999998,
-              0.9
-            ]
-          ]
-        ]
-      }
-    },
-    {
-      "variable": "Key missing",
-      "cpd": {
-        "type": "table",
-        "parents": [
-          "Exactly one took it"
-        ],
-        "rows": [
-          [
-            0.98,
-            0.02
-          ],
-          [
-            0.050000000000000044,
-            0.95
-          ]
-        ]
-      }
-    },
-    {
-      "variable": "Cara has a grudge",
-      "cpd": {
-        "type": "table",
-        "parents": [],
-        "rows": [
-          0.85,
-          0.15
-        ]
-      }
-    },
-    {
-      "variable": "Cara says the key was taken",
+      "variable": "v1",
       "cpd": {
         "type": "table",
         "parents": [],
@@ -352,31 +228,222 @@
       }
     },
     {
-      "variable": "Corroborated",
+      "variable": "v2",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.55,
+          0.35,
+          0.1
+        ]
+      }
+    },
+    {
+      "variable": "v3",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.2,
+          0.5,
+          0.3
+        ]
+      }
+    },
+    {
+      "variable": "v4",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v2",
+          "v3"
+        ],
+        "rows": [
+          [
+            [
+              0.8,
+              0.2
+            ],
+            [
+              0.55,
+              0.45
+            ],
+            [
+              0.4,
+              0.6
+            ]
+          ],
+          [
+            [
+              0.9,
+              0.1
+            ],
+            [
+              0.75,
+              0.25
+            ],
+            [
+              0.65,
+              0.35
+            ]
+          ],
+          [
+            [
+              0.95,
+              0.05
+            ],
+            [
+              0.9,
+              0.1
+            ],
+            [
+              0.85,
+              0.15
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v5",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v0",
+          "v1"
+        ],
+        "rows": [
+          [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v6",
       "cpd": {
         "type": "independent_evidence",
         "parents": [
-          "Cara says the key was taken",
-          "Cara has a grudge"
+          "v5",
+          "v4"
         ],
-        "baseline": 0.05,
+        "baseline": 0.02,
         "weights": {
-          "Cara says the key was taken": 12.0,
-          "Cara has a grudge": 1.0
+          "v5": 6.0,
+          "v4": 3.5
+        }
+      }
+    },
+    {
+      "variable": "v7",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.55,
+          0.45
+        ]
+      }
+    },
+    {
+      "variable": "v8",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.8,
+          0.2
+        ]
+      }
+    },
+    {
+      "variable": "v9",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v7",
+          "v8",
+          "v12"
+        ],
+        "baseline": 0.15,
+        "weights": {
+          "v7": 9.0,
+          "v8": 1.0,
+          "v12": 5.0
         },
         "gate": {
-          "source": "Cara has a grudge",
-          "modulates": "Cara says the key was taken",
+          "source": "v8",
+          "modulates": "v7",
           "weight": 1.0
         }
       }
     },
     {
-      "variable": "Exactly one took it:bystander",
+      "variable": "v10",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "variable": "v11",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.7,
+          0.3
+        ]
+      }
+    },
+    {
+      "variable": "v12",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v10",
+          "v11"
+        ],
+        "baseline": 0.1,
+        "weights": {
+          "v10": 8.0,
+          "v11": 1.0
+        },
+        "gate": {
+          "source": "v11",
+          "modulates": "v10",
+          "weight": 1.0
+        }
+      }
+    },
+    {
+      "variable": "v13",
       "cpd": {
         "type": "table",
         "parents": [
-          "Exactly one took it"
+          "v6"
         ],
         "rows": [
           [
@@ -385,9 +452,9 @@
             0.05
           ],
           [
-            0.1,
             0.2,
-            0.7
+            0.25,
+            0.55
           ]
         ]
       }

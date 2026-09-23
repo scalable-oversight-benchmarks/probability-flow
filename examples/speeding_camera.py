@@ -1,0 +1,112 @@
+"""The speeding-camera example, from Gabriel's validated figures.
+
+Structure from `elicit/docs/speeding_figures.pdf` (figures 2 and 3): H is
+definitional over V and Q; C is caused by L; C *gates* the V -> R edge.
+Numbers verbatim from `speeding_camera_game.html`.
+
+Its value here is that it is EXTERNALLY VALIDATED: the same graph exists
+independently, so every posterior can be checked against something this library
+did not produce. `tests/test_speeding_camera.py` does exactly that, enumerating
+the original specification directly and comparing.
+"""
+
+import itertools
+
+from probability_flow import CausalGraph, Gate, IndependentEvidence
+
+#: Verbatim from the original. CPT arrays are indexed by the parents' values
+#: with the FIRST PARENT AS THE MOST SIGNIFICANT BIT.
+P_L, P_Q, P_V = 0.20, 0.90, 0.30
+C_GIVEN_L = [0.95, 0.20]                       # L=0, L=1
+R_GIVEN_VC = [0.02, 0.02, 0.03, 0.90]          # (V,C) = 00, 01, 10, 11
+#: s = P(report | fact true), f = P(report | fact false)
+REPORTS = {
+    "L": (0.85, 0.05), "Q": (0.95, 0.05), "V": (0.80, 0.10),
+    "C": (0.90, 0.30), "R": (0.98, 0.01),
+}
+
+
+def _odds(p):
+    return p / (1 - p)
+
+
+def build() -> CausalGraph:
+    g = CausalGraph("Did the car exceed the speed limit?")
+    g.produced_by = {
+        "library": "probability-flow 1.0.0.dev0",
+        "generator": "examples/speeding_camera.py",
+        "source": "elicit/docs/speeding_figures.pdf + speeding_camera_game.html",
+    }
+
+    def var(name, desc, prior=None):
+        v = g.add_variable(name)
+        v.description = desc
+        if prior is not None:
+            v.set_prior(prior)
+        return v
+
+    L = var("The calibration had expired",
+            "The camera's calibration certificate was out of date on the day. "
+            "Councils are supposed to recertify annually and sometimes do not.",
+            prior=P_L)
+    Q = var("The limit on that stretch was 30 mph",
+            "What the posted limit actually was where the car was photographed. "
+            "The defence says the stretch is 40.", prior=P_Q)
+    V = var("The car was travelling above 30 mph",
+            "The car's actual speed, independently of what any device recorded "
+            "or what the limit happened to be.", prior=P_V)
+
+    C = var("The camera was correctly calibrated",
+            "Whether the device was measuring accurately that day. An expired "
+            "certificate makes this much less likely but does not settle it.")
+    L.causes(C, p_if=C_GIVEN_L[1], p_if_not=C_GIVEN_L[0])
+
+    # H is DEFINITIONAL: exceeding the limit IS travelling above it while it is
+    # the limit. Not caused by V and Q -- constituted by them, with exact zeros.
+    H = g.add_definitional("The car exceeded the speed limit")
+    H.description = (
+        "The claim under debate. It is not caused by the speed and the limit -- "
+        "it is another way of saying them both, which is why the arrows into it "
+        "are constitutive and its table is exactly 0 or 1."
+    )
+    V.constitutes(H)
+    Q.constitutes(H)
+    H.set_cpd({c: (1.0 if all(c) else 0.0)
+               for c in itertools.product((False, True), repeat=2)})
+
+    # R is CAUSED by V, and that edge is GATED by C: a miscalibrated camera
+    # records much the same thing whatever the car was doing.
+    R = var("The camera recorded a violation",
+            "What the device output. It is evidence about the speed only to the "
+            "extent the device was working.")
+    V.causes(R)
+    C.causes(R)
+    base = R_GIVEN_VC[0]
+    lr_c = _odds(R_GIVEN_VC[1]) / _odds(base)
+    R.set_cpd(IndependentEvidence(
+        R, (V, C), baseline=base,
+        weights={V: _odds(R_GIVEN_VC[2]) / _odds(base), C: lr_c},
+        gate=Gate(C, modulates=V,
+                  weight=_odds(R_GIVEN_VC[3]) / _odds(base) / lr_c),
+    ))
+
+    # every fact gets one report: a fallible statement ABOUT it, which is what
+    # a debater actually reveals
+    for v, key, desc in (
+        (L, "L", "Bob produces the calibration record."),
+        (Q, "Q", "Alice produces the signage schedule for that stretch."),
+        (V, "V", "Alice produces a witness to the car's speed."),
+        (C, "C", "Bob produces the device's self-test log."),
+        (R, "R", "Alice produces the camera's output."),
+    ):
+        s, f = REPORTS[key]
+        node = v.add_evidence("report", p_if=s, p_if_not=f)
+        node.description = desc
+    return g
+
+
+if __name__ == "__main__":
+    import pathlib
+    pathlib.Path(__file__).with_name("speeding-camera.json").write_text(
+        build().to_json()
+    )

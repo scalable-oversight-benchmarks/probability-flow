@@ -1,7 +1,15 @@
 # Causal-graph JSON interchange format, v1.0
 
 Implemented. `graph.to_json()` and `CausalGraph.from_json(text)`.
-A worked document is at [`examples/interchange-example.json`](../examples/interchange-example.json).
+Two worked documents:
+
+- [`examples/interchange-example.json`](../examples/interchange-example.json) —
+  *Did someone take the spare key?* Exercises every feature of the format.
+- [`examples/speeding-camera.json`](../examples/speeding-camera.json) — the
+  speeding-camera graph from Gabriel's validated figures. **Externally
+  validated**: the same model exists independently of this library, and
+  `tests/test_speeding_camera.py` enumerates that original specification
+  directly and checks every posterior against it, before and after a round-trip.
 
 ---
 
@@ -27,12 +35,21 @@ competes for the word. 0.x wrote `type: "root"` for the *debated* node.
 {
   "format": "probability-flow/causal-graph",
   "version": "1.0",
-  "name": "interchange example",
+  "name": "Did someone take the spare key?",
+  "produced_by": {
+    "library": "probability-flow 1.0.0.dev0",
+    "generator": "examples/build_example.py",
+    "seed": 20260923
+  },
   "variables": [ ... ],
   "edges":     [ ... ],
   "cpds":      [ ... ]
 }
 ```
+
+`produced_by` is free-form provenance: library version, generator identity, and
+**the seed where one exists**. The seed is what makes *"regenerate the affected
+twelve"* possible instead of *"regenerate everything"*.
 
 Reject a document whose **major** version you do not know. Adding a CPD union
 member, an edge kind, or an optional field is a minor bump and stays readable;
@@ -40,22 +57,35 @@ removing or repurposing a field is a major bump.
 
 ## Identity
 
-**Nodes are referenced by `name`. Edges are never referenced at all.** Nothing in
-the format points at an edge: a gate names the *parent* whose weight it selects,
-and the edge is implicit in (that parent → this child). So there is no edge
-identity scheme, and one should not be invented until something needs it.
+**Nodes carry a stable opaque `id`, and every reference uses it.** `name` and
+`description` are *content*, never identity.
 
-Known cost: renaming a variable breaks every reference to it. The reader asserts
-that every reference resolves, so a broken one is an error at load rather than a
-mystery later. **This is the weakest part of the format — see Reservations.**
+That split exists for one reason: **the decorator writes both of those fields.**
+The NL wrapper writes the proposition as the `name` and a story giving additional
+context as the `description`. Identity is untouched by decoration, so
+**decoration is non-destructive by construction** rather than loudly-failing.
+Renaming every node in a document breaks nothing — there is a test for exactly
+that.
+
+**Edges are never referenced at all.** Nothing points at an edge: a gate names
+the *parent* whose weight it selects, and the edge is implicit in (that parent →
+this child). Pairs identify edges uniquely because a node cannot be both an
+ordinary parent and a gate for another parent of the same child — that is not
+allowed, and it is the condition that would force edge ids later if it ever
+changed.
 
 ## Variables
 
 ```json
-{"name": "Weather", "states": ["clear", "rain", "storm"]}
-{"name": "Hour",    "states": [9, 12, 18]}
-{"name": "Alice took it", "states": [false, true]}
+{"id": "v2",
+ "name": "Weather that afternoon",
+ "description": "Recorded by the station two streets away. Heavy rain keeps people indoors and makes the side door swell shut.",
+ "states": ["clear", "rain", "storm"]}
 ```
+
+- `id` is stable and opaque. Never rewrite it; never derive meaning from it.
+- `name` and `description` are decorator-written content. `description` is
+  optional.
 
 - `states` is an **ordered array of literals** — booleans, strings or numbers.
   Order is meaningful: it indexes CPD rows and orders every distribution.
@@ -76,6 +106,16 @@ mystery later. **This is the weakest part of the format — see Reservations.**
 
 `observed` is **one of the variable's own states, or `null`** for "nobody
 looked". There is no third case; omitting the field means `null`.
+
+**Two observation models, and you will want both.** The `observed` field above is
+*stateful* — it belongs to the document and is what most basic applications want.
+Separately, a consumer may carry an **overlay**, a plain `{id: outcome}` mapping
+applied at query time without mutating anything. `posterior(observations=...)`
+already does exactly this, and `{id: null}` in an overlay means "treat this one
+as unobserved for this query".
+
+That matters for the reveal game: **a reveal sequence is one graph document plus
+N overlays, not N documents.** Do not serialise a document per reveal step.
 
 `null` is not a synonym for `false` — "we have no witness" and "the witness says
 no" move a posterior in opposite directions.
@@ -279,30 +319,20 @@ Written down because they are the things most likely to cost us later, and
 because a format document that lists only its strengths is not usable for
 planning.
 
-### Names as identity is wrong for the first consumer
+### ~~Names as identity~~ — resolved
 
-Nodes are referenced by name, and **the NL wrapper's job is to rename nodes** —
-decoration replaces a placeholder with a natural-language proposition. Every
-rename invalidates every reference to that node: edge endpoints, a CPD's
-`parents`, `evidence_for`, and a gate's `modulates`.
+An earlier draft referenced nodes by name, which would have meant that
+decoration — the consumer's main operation — invalidated every reference.
+Identity is now a stable opaque `id`. Recorded because the reasoning is the
+reason the field exists.
 
-The reader catches it (every reference must resolve), so it fails loudly rather
-than silently. But failing loudly on the operation the consumer performs most is
-not a good trade. **The fix is stable opaque ids plus a separate display label**,
-and it is cheap now and expensive once a corpus exists. `serialize.node_ref` is
-the single function that would change.
+### The evidence node name still encodes a relationship
 
-I would not build a large corpus under name-identity.
-
-### The evidence node name encodes a relationship
-
-An evidence node is named `"{parent}:{label}"`, and its parent is *also* stored
-in `evidence_for` — two sources of truth for one fact. They cannot currently
-disagree (the reader checks), but a parent rename requires the child's name to
-change with it, and a variable whose own name contains `:` makes the name
-undecomposable. Nothing forbids such a name.
-
-This disappears if ids replace names.
+An evidence node is named `"{parent}:{label}"` while its parent is *also* stored
+in `evidence_for` — two sources of truth for one fact. References use ids, so
+this is now cosmetic rather than structural, but a variable whose own name
+contains `:` still makes the name undecomposable, and a parent rename leaves the
+child's name stale.
 
 ### Document size grows exponentially with fan-in
 
@@ -322,6 +352,16 @@ would be worth writing before there are two readers.
 `version` is the *format* version. There is no library version, no generator
 identity, no timestamp. If a bug is found later, there is no way to tell which
 documents are affected. One optional `produced_by` field would fix it.
+
+### What external validation covers, and what it does not
+
+The speeding-camera document is checked against a model this library did not
+produce, which is the only check of its kind here. It covers a definitional node
+with exact zeros, a gated `independent_evidence` CPD reproducing a hand-written
+four-row table to `1e-15`, and eight posteriors under different report
+combinations. It does **not** cover categorical states, numeric states,
+descriptions, or partial documents — those are only exercised against
+probability-flow's own arithmetic.
 
 ### Not yet exercised
 

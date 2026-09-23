@@ -38,9 +38,9 @@ class Variable:
     have something stable to key on.
     """
 
-    __slots__ = ("name", "states", "_graph", "_observed")
+    __slots__ = ("name", "states", "id", "description", "_graph", "_observed")
 
-    def __init__(self, name: str, states=BINARY):
+    def __init__(self, name: str, states=BINARY, *, id=None, description=None):
         if not isinstance(name, str) or not name.strip():
             raise ValueError("a variable needs a non-empty name")
         if isinstance(states, (str, bytes)):
@@ -74,6 +74,14 @@ class Variable:
             )
         self.name = name
         self.states = states
+        #: Stable opaque identity. Assigned by the graph if not given, and never
+        #: rewritten. `name` and `description` are decorator-written content, so
+        #: keeping identity separate is what makes decoration NON-DESTRUCTIVE by
+        #: construction rather than loudly-failing.
+        self.id = id
+        #: Free text about this variable. Like `name`, this is content a
+        #: decorator writes; nothing in the library interprets it.
+        self.description = description
         self._graph = None
         self._observed = None
 

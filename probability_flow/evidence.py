@@ -63,8 +63,10 @@ class Evidence(Variable):
 
     __slots__ = ("about", "label")
 
-    def __init__(self, about: Variable, label: str, name: str, states=None):
-        super().__init__(name, **({"states": states} if states is not None else {}))
+    def __init__(self, about: Variable, label: str, name: str, states=None,
+                 *, id=None, description=None):
+        super().__init__(name, id=id, description=description,
+                         **({"states": states} if states is not None else {}))
         self.about = about
         self.label = label
 

@@ -29,6 +29,12 @@ class CausalGraph:
         self.name = name
         self._variables: "list[Variable]" = []
         self._by_name: "dict[str, Variable]" = {}
+        self._by_id: "dict[str, Variable]" = {}
+        #: Free-form provenance emitted at the top of a document: library
+        #: version, generator identity, and a seed where one exists. The seed is
+        #: what makes "regenerate the affected twelve" possible instead of
+        #: "regenerate everything".
+        self.produced_by: dict = {}
         self._parents: "dict[int, list[Variable]]" = {}
         self._children: "dict[int, list[Variable]]" = {}
         self._cpds: "dict[int, CPD]" = {}
@@ -68,6 +74,13 @@ class CausalGraph:
         """
         if variable.name in self._by_name:
             raise ValueError(f"a variable named {variable.name!r} is already here")
+        if variable.id is None:
+            variable.id = f"v{len(self._variables)}"
+        if variable.id in self._by_id:
+            raise ValueError(
+                f"a variable with id {variable.id!r} is already here "
+                f"({self._by_id[variable.id].name!r})"
+            )
         if variable._graph is not None:
             raise ValueError(
                 f"{variable.name!r} already belongs to another graph; a variable "
@@ -76,6 +89,7 @@ class CausalGraph:
         variable._graph = self
         self._variables.append(variable)
         self._by_name[variable.name] = variable
+        self._by_id[variable.id] = variable
         self._parents[id(variable)] = []
         self._children[id(variable)] = []
         return variable
@@ -292,6 +306,16 @@ class CausalGraph:
 
     def __contains__(self, variable) -> bool:
         return isinstance(variable, Variable) and id(variable) in self._parents
+
+    def by_id(self, id: str) -> Variable:
+        """Look a variable up by its stable id."""
+        try:
+            return self._by_id[id]
+        except KeyError:
+            raise KeyError(
+                f"no variable with id {id!r}; this graph has "
+                f"{sorted(self._by_id) or 'none'}"
+            ) from None
 
     def __getitem__(self, name: str) -> Variable:
         try:

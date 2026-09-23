@@ -35,8 +35,13 @@ VERSION = "1.0"
 
 # -- identity ------------------------------------------------------------
 #
-# Provisional, and deliberately the only place that knows how references are
-# spelled. Nodes are referenced by NAME: names are unique within a graph.
+# Deliberately the only place that knows how references are spelled.
+#
+# NODES ARE REFERENCED BY A STABLE OPAQUE ID, never by name. `name` and
+# `description` are content a decorator writes -- the NL wrapper writes the
+# proposition AND a story giving context -- so identity has to be untouched by
+# decoration. That makes a decorator NON-DESTRUCTIVE BY CONSTRUCTION rather
+# than loudly-failing, which is the property actually wanted.
 # EDGES ARE NEVER REFERENCED. Nothing in the format points at an edge: a gate
 # names the PARENT whose weight it selects, and the edge is implicit in
 # (that parent -> this child). So no edge identity scheme is needed, and one
@@ -50,7 +55,7 @@ VERSION = "1.0"
 
 
 def node_ref(variable) -> str:
-    return variable.name
+    return variable.id
 
 
 # -- writing -------------------------------------------------------------
@@ -150,7 +155,9 @@ def to_json(graph, *, indent: int = 2) -> str:
 
     variables = []
     for v in graph.variables:
-        entry = {"name": v.name, "states": list(v.states)}
+        entry = {"id": v.id, "name": v.name, "states": list(v.states)}
+        if v.description is not None:
+            entry["description"] = v.description
         if v.is_observed:
             entry["observed"] = v.observed
         if isinstance(v, Evidence):
@@ -162,6 +169,7 @@ def to_json(graph, *, indent: int = 2) -> str:
         "format": FORMAT,
         "version": VERSION,
         "name": graph.name,
+        "produced_by": dict(graph.produced_by),
         "variables": variables,
         "edges": [
             {"source": node_ref(e.source), "target": node_ref(e.target),
@@ -185,8 +193,8 @@ def _resolve(by_name: dict, ref, where: str):
         return by_name[ref]
     except KeyError:
         raise ValueError(
-            f"{where}: no variable named {ref!r}. References are by name, and "
-            f"this document declares {sorted(by_name)}."
+            f"{where}: no variable with id {ref!r}. References are by stable id, "
+            f"and this document declares {sorted(by_name)}."
         ) from None
 
 
@@ -246,33 +254,38 @@ def from_json(text: str):
     definitional = {
         e["target"] for e in edge_specs if e.get("kind") == "constitutive"
     }
+    g.produced_by = dict(doc.get("produced_by", {}))
     evidence_specs = {}
     for spec in doc.get("variables", []):
-        name, states = spec["name"], tuple(spec["states"])
+        vid, name, states = spec["id"], spec["name"], tuple(spec["states"])
         if "evidence_for" in spec:
-            evidence_specs[name] = spec
+            evidence_specs[vid] = spec
             continue
-        v = Definitional(name, states) if name in definitional else Variable(name, states)
-        by_name[name] = g.add(v)
+        cls = Definitional if vid in definitional else Variable
+        v = cls(name, states, id=vid, description=spec.get("description"))
+        by_name[vid] = g.add(v)
 
     # evidence nodes go through add_evidence so the one-per-variable rule and
     # the leaf rule are enforced on load exactly as they are on authoring
-    for name, spec in evidence_specs.items():
-        parent = _resolve(by_name, spec["evidence_for"], f"variable {name!r}")
+    for vid, spec in evidence_specs.items():
+        parent = _resolve(by_name, spec["evidence_for"], f"variable {vid!r}")
         cpd_spec = next(
-            (c for c in doc.get("cpds", []) if c["variable"] == name), None
+            (c for c in doc.get("cpds", []) if c["variable"] == vid), None
         )
         if cpd_spec is None:
-            raise ValueError(f"evidence node {name!r} has no CPD in this document")
+            raise ValueError(f"evidence node {vid!r} has no CPD in this document")
         table = cpd_spec["cpd"]["rows"]
         node = parent.add_evidence(spec.get("label", "evidence"),
                                    outcomes=tuple(spec["states"]), table=table)
-        if node.name != name:
+        node.id = vid
+        g._by_id[vid] = node
+        node.description = spec.get("description")
+        if spec.get("name") and node.name != spec["name"]:
             raise ValueError(
-                f"evidence node name {name!r} does not match "
+                f"evidence node name {spec['name']!r} does not match "
                 f"{parent.name}:{spec.get('label', 'evidence')}"
             )
-        by_name[name] = node
+        by_name[vid] = node
 
     for e in edge_specs:
         src = _resolve(by_name, e["source"], "edge source")
@@ -333,6 +346,6 @@ def from_json(text: str):
     # observations last: they are state, not structure
     for spec in doc.get("variables", []):
         if "observed" in spec:
-            _resolve(by_name, spec["name"], "observed").observe(spec["observed"])
+            _resolve(by_name, spec["id"], "observed").observe(spec["observed"])
 
     return g
