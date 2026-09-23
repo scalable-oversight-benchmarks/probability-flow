@@ -101,7 +101,8 @@ changed.
 ### Observation
 
 ```json
-{"name": "Key missing", "states": [false, true], "observed": true}
+{"id": "v2", "name": "Weather that afternoon",
+ "states": ["clear", "rain", "storm"], "observed": "rain"}
 ```
 
 `observed` is **one of the variable's own states, or `null`** for "nobody
@@ -127,9 +128,11 @@ instrument of its parent. The designation is not derivable from topology, so it
 is stored.
 
 ```json
-{"name": "Exactly one took it:bystander",
- "states": ["silent", "unsure", "accuses"],
- "evidence_for": "Exactly one took it", "label": "bystander"}
+{"id": "v13",
+ "name": "The key was taken from the drawer:locksmith",
+ "states": ["no marks", "inconclusive", "fresh scratches"],
+ "evidence_for": "v6", "label": "locksmith",
+ "observed": "fresh scratches"}
 ```
 
 A variable carries **at most one**, and that is a modelling constraint rather
@@ -142,9 +145,11 @@ know is that they *said* they witnessed it. The node name is
 ## Edges
 
 ```json
-{"source": "Weather", "target": "Alarm heard", "kind": "causal"}
-{"source": "Alice took it", "target": "Exactly one took it", "kind": "constitutive"}
+{"source": "v6", "target": "v13", "kind": "causal"}
+{"source": "v0", "target": "v5", "kind": "constitutive"}
 ```
+
+Note both endpoints are **ids**, never names.
 
 `kind` is `"causal"` or `"constitutive"`. The set is open by design — **reject an
 unknown kind rather than assuming it is causal.**
@@ -168,13 +173,16 @@ perturbing a zero by `0.001` can move it by `0.600`.
 One per variable, as a **tagged union**:
 
 ```json
-{"variable": "Alarm heard",
+{"variable": "v4",
  "cpd": {"type": "table",
-         "parents": ["Weather", "Hour"],
-         "rows": [[[0.95, 0.05], [0.9, 0.1], [0.8, 0.2]],
-                  [[0.7, 0.3], [0.65, 0.35], [0.5, 0.5]],
-                  [[0.4, 0.6], [0.3, 0.7], [0.1, 0.9]]]}}
+         "parents": ["v2", "v3"],
+         "rows": [[[0.8,  0.2 ], [0.55, 0.45], [0.4,  0.6 ]],
+                  [[0.9,  0.1 ], [0.75, 0.25], [0.65, 0.35]],
+                  [[0.95, 0.05], [0.9,  0.1 ], [0.85, 0.15]]]}}
 ```
+
+`v4` is *the side door was unlocked*, indexed by `v2` (weather: clear/rain/storm)
+then `v3` (hour: 9/13/17). Every reference is an **id**.
 
 - `parents` is **declared here**, in the order `rows` is indexed, and must equal
   the variable's incoming edge sources. Declaring it in the same object is what
@@ -187,16 +195,20 @@ One per variable, as a **tagged union**:
 ### `independent_evidence`
 
 ```json
-{"variable": "Corroborated",
+{"variable": "v5",
  "cpd": {"type": "independent_evidence",
-         "parents": ["Cara says the key was taken", "Cara has a grudge"],
-         "baseline": 0.05,
-         "weights": {"Cara says the key was taken": 12.0,
-                     "Cara has a grudge": 1.0},
-         "gate": {"source": "Cara has a grudge",
-                  "modulates": "Cara says the key was taken",
-                  "weight": 1.0}}}
+         "parents": ["v2", "v3"],
+         "baseline": 0.02,
+         "weights": {"v2": 1.5154639175257731, "v3": 1.0},
+         "gate": {"source": "v3", "modulates": "v2",
+                  "weight": 441.00000000000006}}}
 ```
+
+Verbatim from the speeding-camera document: `v5` is *the camera recorded a
+violation*, `v2` the car's speed, `v3` the camera's calibration. The calibration
+gates the speed edge — a miscalibrated camera records much the same thing
+whatever the car was doing. The long weights are **derived odds ratios**, not
+rounding artifacts.
 
 Additive in log-odds, with one edge multiplexed by a gate:
 
@@ -229,12 +241,12 @@ only adds the annotation saying which other edge it modulates. **A weight of
 contributes nothing on its own and exists solely to select the other edge's
 weight.
 
-**At most one gate per node, and that is a constraint OF THIS TAG rather than of
-the format.** The distinction matters: as a format rule, a richer gating CPD
-later would need a major version bump; as a property of `gated_evidence`, a
-future `multi_gated_evidence` is simply another union member — a minor bump,
-additive, and your reader survives untouched. This is the tagged union doing the
-work it was chosen for.
+**At most one gate per node, and that is a constraint of THIS TAG's `gate` field
+rather than of the format.** The distinction matters: as a format rule, a richer
+gating CPD later would need a major version bump; as a property of
+`independent_evidence`'s optional `gate`, a future tag carrying several gates is
+simply another union member — a minor bump, additive, and your reader survives
+untouched. This is the tagged union doing the work it was chosen for.
 
 **Two undercutters on one conclusion: interpose a node.** The one-gate rule
 excludes an ordinary shape — "A supports H but is undercut by U1; B supports H
@@ -273,8 +285,8 @@ Emitting a skeleton before the numbers exist is supported.
 Read this before assuming absence means "not supported".
 
 **Nothing, as of this version.** Gating was the one hole and it is now closed:
-`gated_evidence` is implemented, emitted, and exercised by the round-trip in the
-example graph. Earlier drafts of this document said otherwise.
+`independent_evidence` with a `gate` is implemented, emitted, and exercised by
+the round-trip in both example graphs. Earlier drafts of this document said otherwise.
 
 **Anything the example graph does not contain** is unexercised by the round-trip
 even where the format above describes it. Notably: a *soft* gate (weight other
@@ -288,13 +300,13 @@ every posterior:
 
 - a **definitional** node with **exact zeros** (exactly-one over three suspects)
 - a **categorical** variable with non-boolean literal states (`clear/rain/storm`)
-- a variable whose states are **numbers** (`9/12/18`)
+- a variable whose states are **numbers** (`9/13/17`)
 - an **evidence node**, itself categorical, exercised in **all three observation
   states** — an outcome, another outcome, and `null`
 - a **multi-parent CPT** with a declared cause order, 3×3 into a binary child
 - a definitional node with an **outgoing causal edge**, and that effect observed
-- a **`gated_evidence`** CPD with a hard gate, checked both for structure and for
-  the gate still gating after the round-trip
+- an **`independent_evidence`** CPD **with a hard gate**, checked both for
+  structure and for the gate still gating after the round-trip
 - **both union members** in one document
 - a **partial** graph, separately
 
