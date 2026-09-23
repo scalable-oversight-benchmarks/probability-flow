@@ -4,6 +4,30 @@ This exists because it already failed once: the CPD tag was renamed in the code
 and three places in the doc kept the old name, so a reader written from the doc
 would have matched on a tag that is never emitted. The information existed and
 nothing checked that the document still agreed with it.
+
+WHAT THIS MODULE DOES NOT COVER
+===============================
+Read this before concluding that a passing suite means the doc is accurate. Each
+line below is a real failure that shipped *while this module was green*, which is
+the general lesson: **a test built from a specific incident covers that incident.**
+
+- **Code docstrings.** `independent.py` said `gated_evidence` and "interchange
+  format" for weeks after both were renamed. Nothing here reads package source
+  prose. `test_no_stale_tag_name_anywhere` now covers CPD tags specifically, and
+  only those.
+- **Whether a prose claim is TRUE.** The checks below are existence checks. A
+  sentence can name only real fields and still describe behaviour the library
+  does not have. The `produced_by` reservation said the field did not exist while
+  both examples populated it; every identifier in it was real.
+- **Claims that went stale in the SAFE direction.** A document under-claiming its
+  own capabilities reads as honest and is therefore not looked at. The
+  "Reservations" and "Proposed" sections have exactly this shape — written early,
+  rarely revisited — and nothing can check them automatically, because
+  "this is still an open question" is not a fact about the code.
+- **Numbers in prose.** Posteriors, tolerances and bit counts quoted in the doc
+  are not recomputed here.
+- **The examples themselves being good examples.** Round-tripping is checked;
+  whether they exercise anything worth exercising is not.
 """
 
 import json
@@ -134,3 +158,63 @@ def test_every_relative_link_in_the_doc_resolves():
     for link in links:
         target = (DOC.parent / link).resolve()
         assert target.exists(), f"{DOC.name} links to {link!r}, which does not exist"
+
+
+# -- widenings, each from a failure this module did not catch ----------------
+
+def _package_source():
+    src = ROOT / "probability_flow"
+    return {f.name: f.read_text() for f in sorted(src.glob("*.py"))}
+
+
+def test_every_dotted_code_reference_in_the_doc_resolves():
+    """`serialize.edge_ref` shipped in the doc after the function was removed.
+
+    A dotted `module.attr` in backticks is an unambiguous claim about the code,
+    which makes it worth checking and cheap to check.
+    """
+    import importlib
+
+    refs = set(re.findall(r"`([a-z_]+)\.([a-z_][a-z_0-9]*)`", DOC.read_text()))
+    assert refs, "expected the doc to reference code by module.attr"
+    for module, attr in sorted(refs):
+        try:
+            mod = importlib.import_module(f"probability_flow.{module}")
+        except ModuleNotFoundError:
+            continue                       # `graph.parents` etc. -- an instance
+        assert hasattr(mod, attr), (
+            f"the doc references `{module}.{attr}`, which does not exist in "
+            f"probability_flow/{module}.py"
+        )
+
+
+def test_every_class_name_the_doc_backticks_is_importable():
+    import probability_flow
+
+    names = set(re.findall(r"`([A-Z][A-Za-z]+)`", DOC.read_text()))
+    known_english = {"JSON", "AND", "NOT", "OR", "SUM"}
+    for name in sorted(names - known_english):
+        assert hasattr(probability_flow, name), (
+            f"the doc backticks `{name}` as if it were a class; "
+            "probability_flow does not export it"
+        )
+
+
+def test_no_stale_tag_name_anywhere(shipped):
+    """The gated_evidence case: a renamed tag surviving in a code docstring."""
+    source = _package_source()
+    real = {c["cpd"]["type"] for d in shipped for c in d["cpds"]} | {"definition"}
+    # ...or a real Python name: `add_evidence` is a method, not a tag. What
+    # `gated_evidence` was is neither, which is exactly the shape to catch.
+    defined = {m for text in source.values()
+               for m in re.findall(r"^\s*(?:def|class)\s+(\w+)", text, re.M)}
+
+    haystack = dict(source)
+    haystack[DOC.name] = DOC.read_text()
+    for where, text in haystack.items():
+        for found in set(re.findall(r"[`\"'](\w+_evidence)[`\"']", text)):
+            assert found in real or found in defined, (
+                f"{where} names {found!r} as a CPD tag; the tags are "
+                f"{sorted(real)} and no such function or class exists either. "
+                "A rename left this behind."
+            )

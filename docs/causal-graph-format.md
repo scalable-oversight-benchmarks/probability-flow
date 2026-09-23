@@ -396,10 +396,11 @@ Gating was the other hole and it is closed: `independent_evidence` with a `gate`
 is implemented, emitted, and exercised by the round-trip in both example graphs.
 Earlier drafts of this document said otherwise.
 
-**Anything the example graph does not contain** is unexercised by the round-trip
-even where the format above describes it. Notably: a *soft* gate (weight other
-than `1.0`), a gate whose source also carries its own evidence weight, and any
-graph larger than the example.
+**Anything the example graphs do not contain** is unexercised by the round-trip
+even where the format above describes it. Notably: a gate whose source also
+carries its own evidence weight, and any graph larger than the examples. Soft
+gates *are* covered — see *Not yet exercised* under Reservations, where that
+claim was wrong for several days.
 
 ## What the example graph DOES exercise
 
@@ -427,11 +428,15 @@ value-corrupted document yields **no graph at all** rather than a half-built one
 
 ## Proposed — not decided by the code
 
-1. **Field names.** `evidence_for`, `label`, `observed`, `format`, `version` are
-   chosen here, not derived from the object model.
-2. **Identity.** Names for nodes and `(source, target)` for edges, no id fields.
-   A rename breaks references. Isolated in `serialize.node_ref` /
-   `serialize.edge_ref` so it can be swapped in one place.
+1. **Field names.** `evidence_for`, `label`, `observed`, `id`, `description`,
+   `format`, `version` are chosen here, not derived from the object model.
+2. **Edge identity.** Nodes carry a stable opaque `id` — that part is **decided,
+   not proposed**; see *Names as identity* under Reservations. What is still a
+   choice is that **edges have no id** and are identified by their
+   `(source, target)` pair, which means a graph cannot carry two edges between
+   the same pair and an edge cannot be referenced from elsewhere in the document.
+   Node references go through `serialize.node_ref`; there is deliberately no
+   `edge_ref` counterpart.
 3. **Row encoding.** Nested by parent rather than flat in odometer order.
 4. **Leaf encoding.** Every leaf is a full distribution, even for a binary child
    where one number would do.
@@ -467,8 +472,11 @@ child's name stale.
 
 A `table` CPD writes every row. A binary child with ten parents is 1024 rows,
 and the format has no compression. Avoiding that is precisely what structured
-CPDs are for, and there is currently one (`independent_evidence`) covering the
-additive case only. A table-heavy corpus will be large, and nothing warns you.
+CPDs are for, and there are now two: `independent_evidence` for the additive
+case and `definition` for the symmetric/count case. Between them they cover the
+node shapes we actually build, but **anything else still falls back to a table**
+— an asymmetric multi-parent causal node most of all. A table-heavy corpus will
+be large, and nothing warns you.
 
 ### There is no machine-checkable schema
 
@@ -476,11 +484,29 @@ Validation is prose. A reader implementor has to derive the rules by reading,
 which is how two implementations drift. A JSON Schema alongside this document
 would be worth writing before there are two readers.
 
-### The document does not record what produced it
+### ~~The document does not record what produced it~~ — resolved
 
-`version` is the *format* version. There is no library version, no generator
-identity, no timestamp. If a bug is found later, there is no way to tell which
-documents are affected. One optional `produced_by` field would fix it.
+`version` is the *format* version, and an earlier draft noted that nothing
+recorded the library version or the generator, so a bug found later could not be
+traced to the documents it affected. **`produced_by` now exists and both example
+documents populate it** — library version, generating script, and the external
+source where there is one:
+
+```json
+"produced_by": {"library": "probability-flow 1.0.0.dev0",
+                "generator": "examples/speeding_camera.py",
+                "source": "elicit/docs/speeding_figures.pdf"}
+```
+
+It is a free-form object: emitted verbatim, read back verbatim, and no key is
+required. What is still missing is a **timestamp**, and nothing obliges a writer
+to populate the object at all — an empty `produced_by` is legal and is what a
+graph built by hand will carry.
+
+*This entry was stale for several days: the field shipped and the reservation was
+never revisited, so the document claimed a gap it had already closed. That is the
+more dangerous direction of staleness — a reader trusts a document's account of
+its own limitations.*
 
 ### What external validation covers, and what it does not
 
@@ -494,5 +520,14 @@ probability-flow's own arithmetic.
 
 ### Not yet exercised
 
-Soft gates (a weight other than `1.0`), a gate whose source also carries its own
-evidence weight, and any graph larger than the example.
+A gate whose source **also carries its own evidence weight** — every gate in both
+documents has weight `1.0` in `weights`, i.e. is a pure gate — and any graph
+larger than the examples.
+
+*Soft gates used to be on this list and should not have been.* The
+speeding-camera gate carries `weight: 441.0`, and it is not merely soft but
+**enabling**: calibration raises the speed edge from `LR 1.52` to `LR 441`
+instead of removing it. That is the externally-validated document, so it is the
+best-evidenced behaviour in the repository, and the doc was calling it untested.
+The spare-key document covers the hard case, `weight: 1.0`, twice. Both
+directions of the multiplexer are exercised.
