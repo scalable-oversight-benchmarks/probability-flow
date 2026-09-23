@@ -30,6 +30,7 @@ from .cpd import CPD, CPT, Table
 from .edges import Causal, Constitutive, Edge
 from .evidence import Evidence
 from .graph import CausalGraph
+from .independent import Gate, IndependentEvidence
 from .inference import Distribution, marginals, posterior
 from .serialize import FORMAT, VERSION, from_json, to_json
 from .variable import BINARY, Definitional, Variable
@@ -49,6 +50,8 @@ __all__ = [
     "CPD",
     "CPT",
     "Table",
+    "IndependentEvidence",
+    "Gate",
     "Evidence",
     "posterior",
     "marginals",

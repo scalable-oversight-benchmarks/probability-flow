@@ -144,7 +144,61 @@ One per variable, as a **tagged union**:
   within `1e-6`. Rows are taken **as given**, not renormalised.
 - A zero-parent CPD has `"parents": []` and a single leaf — the prior.
 
-**The union has one member because `Table` is the only CPD class that exists.**
+### `gated_evidence`
+
+```json
+{"variable": "Corroborated",
+ "cpd": {"type": "gated_evidence",
+         "parents": ["Cara says the key was taken", "Cara has a grudge"],
+         "baseline": 0.05,
+         "weights": {"Cara says the key was taken": 12.0,
+                     "Cara has a grudge": 1.0},
+         "gate": {"source": "Cara has a grudge",
+                  "modulates": "Cara says the key was taken",
+                  "weight": 1.0}}}
+```
+
+Additive in log-odds, with one edge multiplexed by a gate:
+
+```
+logit P(child) = logit(baseline) + SUM_i s_i log LR_i
+                                 + s_A log( gate ? LR'_A : LR_A )
+```
+
+- `baseline` is P(child) with every parent absent. Strictly between 0 and 1.
+- `weights` maps each parent to its likelihood ratio. A parent with weight `1.0`
+  contributes nothing on its own, which is the usual case for a pure gate.
+- **The gate is an ordinary parent edge.** What makes it a gate is `modulates`,
+  naming the edge whose weight it selects. That annotation is **not derivable
+  from the numbers** — "G gates A" and "A is irrelevant" produce identical
+  tables — so it is stored.
+- **Hard gating is `weight: 1.0`, not `0`.** The gated edge then contributes
+  nothing, which is what removing a reason means. A weight of `0` is refused: it
+  would mean `log 0`, and a `-inf` meeting a `+inf` from another edge is `nan`.
+- Binary child and binary gate.
+
+**At most one gate per node, and that is a constraint OF THIS TAG rather than of
+the format.** The distinction matters: as a format rule, a richer gating CPD
+later would need a major version bump; as a property of `gated_evidence`, a
+future `multi_gated_evidence` is simply another union member — a minor bump,
+additive, and your reader survives untouched. This is the tagged union doing the
+work it was chosen for.
+
+**Two undercutters on one conclusion: interpose a node.** The one-gate rule
+excludes an ordinary shape — "A supports H but is undercut by U1; B supports H
+but is undercut by U2". The expected encoding gives one of them its own node:
+
+```
+A -> H gated by U1 and B -> H gated by U2     not expressible
+A -> A' -> H, with the gate on A -> A'        expressible
+                                              leaving H free to carry U2
+```
+
+One extra node per extra undercutter, and the semantics are unchanged. **This is
+the idiom, not a workaround** — expect to meet this shape and encode it this way.
+
+**The union has two members, because `Table` and `IndependentEvidence` are the
+CPD classes that exist.**
 That is complete, not provisional: a placeholder is a field whose *meaning* might
 change; this is a field whose *set of values* might grow. Adding
 `{"type": "noisy_or"}` later invalidates nothing already written. **Reject an
@@ -166,15 +220,14 @@ Emitting a skeleton before the numbers exist is supported.
 
 Read this before assuming absence means "not supported".
 
-**Gating.** The format for it is designed — a gate is topologically an ordinary
-parent edge into the child, plus an annotation naming the edge it modulates, plus
-two weights (a soft multiplexer; hard gating is the closed weight at `1.0`).
-**No gating CPD exists in the library, so `to_json` cannot emit one and the
-round-trip does not exercise it.** Do not write a reader for it yet; the shape
-may still move.
+**Nothing, as of this version.** Gating was the one hole and it is now closed:
+`gated_evidence` is implemented, emitted, and exercised by the round-trip in the
+example graph. Earlier drafts of this document said otherwise.
 
 **Anything the example graph does not contain** is unexercised by the round-trip
-even where the format above describes it.
+even where the format above describes it. Notably: a *soft* gate (weight other
+than `1.0`), a gate whose source also carries its own evidence weight, and any
+graph larger than the example.
 
 ## What the example graph DOES exercise
 
@@ -188,6 +241,9 @@ every posterior:
   states** — an outcome, another outcome, and `null`
 - a **multi-parent CPT** with a declared cause order, 3×3 into a binary child
 - a definitional node with an **outgoing causal edge**, and that effect observed
+- a **`gated_evidence`** CPD with a hard gate, checked both for structure and for
+  the gate still gating after the round-trip
+- **both union members** in one document
 - a **partial** graph, separately
 
 These failure modes are pinned too: a near-zero in a definitional node is refused

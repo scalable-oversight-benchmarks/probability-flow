@@ -60,8 +60,23 @@ def edge_ref(edge) -> str:
 def _cpd_json(graph, variable) -> dict:
     """The CPD's OWN form. Never `as_table()`."""
     from .cpd import Table
+    from .independent import IndependentEvidence
 
     cpd = graph.cpd(variable)
+    if isinstance(cpd, IndependentEvidence):
+        out = {
+            "type": "gated_evidence",
+            "parents": [node_ref(p) for p in cpd.parents],
+            "baseline": cpd.baseline,
+            "weights": {node_ref(p): cpd.likelihood_ratio(p) for p in cpd.parents},
+        }
+        if cpd.gate is not None:
+            out["gate"] = {
+                "source": node_ref(cpd.gate.source),
+                "modulates": node_ref(cpd.gate.modulates),
+                "weight": cpd.gate.weight,
+            }
+        return out
     if isinstance(cpd, Table):
         parents = list(cpd.parents)
         return {
@@ -279,11 +294,29 @@ def from_json(text: str):
         if isinstance(v, Evidence):
             continue                      # set by add_evidence
         cpd = spec["cpd"]
+        if cpd.get("type") == "gated_evidence":
+            from .independent import Gate, IndependentEvidence
+            parents = [_resolve(by_name, p, "cpd parents") for p in cpd["parents"]]
+            weights = {
+                _resolve(by_name, n, "cpd weights"): float(w)
+                for n, w in cpd.get("weights", {}).items()
+            }
+            gate = None
+            if "gate" in cpd:
+                gs = cpd["gate"]
+                gate = Gate(
+                    _resolve(by_name, gs["source"], "gate source"),
+                    _resolve(by_name, gs["modulates"], "gate modulates"),
+                    float(gs.get("weight", 1.0)),
+                )
+            g.set_cpd(v, IndependentEvidence(v, tuple(parents), cpd["baseline"],
+                                             weights, gate))
+            continue
         if cpd.get("type") != "table":
             raise ValueError(
                 f"CPD for {spec['variable']!r} has type {cpd.get('type')!r}; this "
-                "reader knows 'table'. The field is a tagged union and an unknown "
-                "tag is rejected rather than guessed at."
+                "reader knows 'table' and 'gated_evidence'. The field is a tagged "
+                "union and an unknown tag is rejected rather than guessed at."
             )
         parents = [_resolve(by_name, p, "cpd parents") for p in cpd["parents"]]
         declared = tuple(parents)

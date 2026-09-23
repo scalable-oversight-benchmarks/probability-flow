@@ -63,6 +63,21 @@ def the_example():
     someone.causes(missing, p_if=0.95, p_if_not=0.02)
     missing.observe(True)
 
+    # gated evidence: Cara's claim supports the key being missing, but is
+    # undercut when she is shown to have a grudge
+    grudge = g.add_variable("Cara has a grudge")
+    grudge.set_prior(0.15)
+    cara_says = g.add_variable("Cara says the key was taken")
+    cara_says.set_prior(0.4)
+    corroborated = g.add_variable("Corroborated")
+    from probability_flow import Gate, IndependentEvidence
+    cara_says.causes(corroborated)
+    grudge.causes(corroborated)
+    g.set_cpd(corroborated, IndependentEvidence(
+        corroborated, (cara_says, grudge), baseline=0.05,
+        weights={cara_says: 12.0},
+        gate=Gate(grudge, modulates=cara_says, weight=1.0)))
+
     # a categorical evidence node on a definitional node
     someone.add_evidence("bystander",
                          outcomes=("silent", "unsure", "accuses"),
@@ -227,3 +242,40 @@ def test_no_prior_field_and_no_node_types_are_emitted():
     # "target" appears only as an EDGE endpoint, never as a node role
     assert all("target" not in v for v in doc["variables"])
     assert all(set(e) <= {"source", "target", "kind"} for e in doc["edges"])
+
+
+# -- gating, now that a gated CPD exists ---------------------------------
+
+
+def test_the_gated_cpd_round_trips_with_its_gate_intact():
+    g, *_ = the_example()
+    back = CausalGraph.from_json(g.to_json())
+    cpd = back.cpd(back["Corroborated"])
+    assert type(cpd).__name__ == "IndependentEvidence"
+    assert cpd.gate is not None
+    assert cpd.gate.source.name == "Cara has a grudge"
+    assert cpd.gate.modulates.name == "Cara says the key was taken"
+    assert cpd.gate.weight == 1.0
+    assert cpd.baseline == pytest.approx(0.05)
+    assert cpd.likelihood_ratio(back["Cara says the key was taken"]) == 12.0
+
+
+def test_the_gate_still_gates_after_a_round_trip():
+    """Structure surviving is not enough -- the multiplexing has to work."""
+    g, *_ = the_example()
+    back = CausalGraph.from_json(g.to_json())
+    c = back["Corroborated"]
+    says = back["Cara says the key was taken"]
+    grudge = back["Cara has a grudge"]
+
+    ungated = float(back.posterior(c, observations={says: True, grudge: False}))
+    gated = float(back.posterior(c, observations={says: True, grudge: True}))
+    assert ungated > 0.3
+    assert gated == pytest.approx(0.05)      # hard gate: the baseline remains
+
+
+def test_the_document_carries_two_union_members():
+    g, *_ = the_example()
+    doc = json.loads(g.to_json())
+    tags = {c["cpd"]["type"] for c in doc["cpds"]}
+    assert tags == {"table", "gated_evidence"}

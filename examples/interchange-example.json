@@ -63,6 +63,27 @@
       "observed": true
     },
     {
+      "name": "Cara has a grudge",
+      "states": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Cara says the key was taken",
+      "states": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Corroborated",
+      "states": [
+        false,
+        true
+      ]
+    },
+    {
       "name": "Exactly one took it:bystander",
       "states": [
         "silent",
@@ -102,6 +123,16 @@
     {
       "source": "Exactly one took it",
       "target": "Key missing",
+      "kind": "causal"
+    },
+    {
+      "source": "Cara says the key was taken",
+      "target": "Corroborated",
+      "kind": "causal"
+    },
+    {
+      "source": "Cara has a grudge",
+      "target": "Corroborated",
       "kind": "causal"
     },
     {
@@ -296,6 +327,48 @@
             0.95
           ]
         ]
+      }
+    },
+    {
+      "variable": "Cara has a grudge",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.85,
+          0.15
+        ]
+      }
+    },
+    {
+      "variable": "Cara says the key was taken",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.6,
+          0.4
+        ]
+      }
+    },
+    {
+      "variable": "Corroborated",
+      "cpd": {
+        "type": "gated_evidence",
+        "parents": [
+          "Cara says the key was taken",
+          "Cara has a grudge"
+        ],
+        "baseline": 0.05,
+        "weights": {
+          "Cara says the key was taken": 12.0,
+          "Cara has a grudge": 1.0
+        },
+        "gate": {
+          "source": "Cara has a grudge",
+          "modulates": "Cara says the key was taken",
+          "weight": 1.0
+        }
       }
     },
     {
