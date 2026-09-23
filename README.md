@@ -185,8 +185,8 @@ virtual-evidence child. There is deliberately no `evidence=` alias.
 ## Interchange
 
 `graph.to_json()` and `CausalGraph.from_json(text)`. The format is documented in
-[docs/INTERCHANGE.md](docs/INTERCHANGE.md), with a worked document at
-[examples/interchange-example.json](examples/interchange-example.json) and its
+[docs/causal-graph-format.md](docs/causal-graph-format.md), with a worked document at
+[examples/spare-key-example.json](examples/spare-key-example.json) and its
 reservations written down.
 
 Two properties worth knowing here. The CPD field is a **tagged union** —

@@ -1,9 +1,15 @@
-# Causal-graph JSON interchange format, v1.0
+# Causal-graph JSON format, v1.0
+
+*Named `causal-graph-format`, not `graph-schema`: this document says plainly
+that there is no machine-checkable schema and that validation is prose, so a
+file called `schema` would promise something it opens by disclaiming.
+`serialization` was rejected too — it names the mechanism rather than the
+artifact.*
 
 Implemented. `graph.to_json()` and `CausalGraph.from_json(text)`.
 Two worked documents:
 
-- [`examples/interchange-example.json`](../examples/interchange-example.json) —
+- [`examples/spare-key-example.json`](../examples/spare-key-example.json) —
   *Did someone take the spare key?* Exercises every feature of the format.
 - [`examples/speeding-camera.json`](../examples/speeding-camera.json) — the
   speeding-camera graph from Gabriel's validated figures. **Externally

@@ -13,8 +13,8 @@ import re
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DOC = ROOT / "docs" / "INTERCHANGE.md"
-EXAMPLES = [ROOT / "examples" / "interchange-example.json",
+DOC = ROOT / "docs" / "causal-graph-format.md"
+EXAMPLES = [ROOT / "examples" / "spare-key-example.json",
             ROOT / "examples" / "speeding-camera.json"]
 
 
@@ -86,3 +86,18 @@ def test_the_documents_round_trip_as_textual_no_ops():
             f"{p.name} is not the canonical emission, so a consumer's first "
             "round-trip would produce a textually different file"
         )
+
+
+def test_every_relative_link_in_the_doc_resolves():
+    """The gap the rename exposed.
+
+    When the files were renamed, this module failed -- but only because it names
+    the paths itself, so it raised FileNotFoundError rather than detecting a
+    stale link. A broken markdown link INSIDE the doc would still have shipped.
+    """
+    text = DOC.read_text()
+    links = re.findall(r"\]\((\.\./[^)#]+|[a-zA-Z][^):#]*\.(?:md|json|py))\)", text)
+    assert links, "expected the doc to link to its examples"
+    for link in links:
+        target = (DOC.parent / link).resolve()
+        assert target.exists(), f"{DOC.name} links to {link!r}, which does not exist"

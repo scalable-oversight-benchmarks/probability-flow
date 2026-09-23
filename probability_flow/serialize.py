@@ -49,7 +49,7 @@ VERSION = "1.0"
 #
 # Known cost of name-identity: renaming a variable breaks every reference to
 # it. `_resolve` asserts that every reference resolves, so a broken one is an
-# error at load. See the Reservations section of docs/INTERCHANGE.md -- this is
+# error at load. See the Reservations section of docs/causal-graph-format.md -- this is
 # the weakest part of the format, and the first consumer renames nodes for a
 # living.
 

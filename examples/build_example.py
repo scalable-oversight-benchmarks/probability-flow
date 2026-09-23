@@ -165,6 +165,6 @@ if __name__ == "__main__":
     # reading the shipped file and writing it back is a textual no-op. Without
     # this the first thing a consumer does produces a different file and looks
     # like a bug. Verified to stabilise in one pass.
-    pathlib.Path(__file__).with_name("interchange-example.json").write_text(
+    pathlib.Path(__file__).with_name("spare-key-example.json").write_text(
         CausalGraph.from_json(build().to_json()).to_json()
     )
