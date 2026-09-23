@@ -220,6 +220,15 @@ logit P(child) = logit(baseline) + SUM_i s_i log LR_i
 The `gate` field is **optional** — an ungated additive CPD is the same tag
 without it.
 
+**A gate node appears three times, and that is correct.** It is in `edges` as an
+ordinary causal edge into the child, in this CPD's `parents`, and again inside
+`gate`. Read cold that looks like duplication; it is not. The gate *is* an
+ordinary parent — that is the whole topological claim — and the `gate` object
+only adds the annotation saying which other edge it modulates. **A weight of
+`1.0` in `weights` means "no independent effect, gating only"**: the gate
+contributes nothing on its own and exists solely to select the other edge's
+weight.
+
 **At most one gate per node, and that is a constraint OF THIS TAG rather than of
 the format.** The distinction matters: as a format rule, a richer gating CPD
 later would need a major version bump; as a property of `gated_evidence`, a

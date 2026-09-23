@@ -144,6 +144,11 @@
   ],
   "edges": [
     {
+      "source": "v6",
+      "target": "v13",
+      "kind": "causal"
+    },
+    {
       "source": "v2",
       "target": "v4",
       "kind": "causal"
@@ -197,11 +202,6 @@
       "source": "v12",
       "target": "v9",
       "kind": "causal"
-    },
-    {
-      "source": "v6",
-      "target": "v13",
-      "kind": "causal"
     }
   ],
   "cpds": [
@@ -211,7 +211,7 @@
         "type": "table",
         "parents": [],
         "rows": [
-          0.30000000000000004,
+          0.3,
           0.7
         ]
       }

@@ -16,6 +16,14 @@ from probability_flow import CausalGraph, Gate, IndependentEvidence
 
 #: Verbatim from the original. CPT arrays are indexed by the parents' values
 #: with the FIRST PARENT AS THE MOST SIGNIFICANT BIT.
+#:
+#: These are authored as SINGLE NUMBERS because that is how Gabriel wrote them,
+#: and the emitted document therefore carries the float complements --
+#: 1 - 0.95 is 0.050000000000000044 in float64. That artifact is kept
+#: deliberately. Authoring explicit pairs would clean the document at the cost
+#: of substituting numbers he did not write, and matching his specification
+#: matters more here than a tidy file. The other example, which is ours, does
+#: author explicit pairs.
 P_L, P_Q, P_V = 0.20, 0.90, 0.30
 C_GIVEN_L = [0.95, 0.20]                       # L=0, L=1
 R_GIVEN_VC = [0.02, 0.02, 0.03, 0.90]          # (V,C) = 00, 01, 10, 11
@@ -107,6 +115,13 @@ def build() -> CausalGraph:
 
 if __name__ == "__main__":
     import pathlib
+
+    from probability_flow import CausalGraph
+
+    # Emit the CANONICAL form -- the fixed point of a round-trip -- so that
+    # reading the shipped file and writing it back is a textual no-op. Without
+    # this the first thing a consumer does produces a different file and looks
+    # like a bug. Verified to stabilise in one pass.
     pathlib.Path(__file__).with_name("speeding-camera.json").write_text(
-        build().to_json()
+        CausalGraph.from_json(build().to_json()).to_json()
     )

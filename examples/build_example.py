@@ -18,19 +18,32 @@ def build() -> CausalGraph:
     }
 
     def var(name, description, states=(False, True), prior=None):
+        """Priors are authored as EXPLICIT DISTRIBUTIONS, never as one number.
+
+        A single number makes the library compute the complement, and `1 - 0.7`
+        genuinely is `0.30000000000000004` in float64 -- so the document would
+        carry an artifact of the subtraction rather than a number anyone wrote.
+        Rounding on emit would be worse: it would make the emitted value differ
+        from the stored one and put a lie in a stored-as-written document.
+        """
         v = g.add_variable(name, states)
         v.description = description
         if prior is not None:
+            if isinstance(prior, (int, float)):
+                raise TypeError(
+                    f"{name!r}: author the full distribution, e.g. (0.3, 0.7), "
+                    "not a single number -- see the docstring"
+                )
             v.set_prior(prior)
         return v
 
     # -- who had the opportunity ------------------------------------------
     dara = var("Dara was in the house",
                "Dara is the lodger. She has a key to the front door but not to "
-               "the drawer, and she was expected back that afternoon.", prior=0.7)
+               "the drawer, and she was expected back that afternoon.", prior=(0.3, 0.7))
     ines = var("Ines was in the house",
                "Ines is the neighbour who waters the plants. She lets herself in "
-               "when the family is away and has done so for years.", prior=0.4)
+               "when the family is away and has done so for years.", prior=(0.6, 0.4))
 
     # -- a CATEGORICAL variable and a NUMERIC-STATE variable ---------------
     weather = var("Weather that afternoon",
@@ -81,11 +94,11 @@ def build() -> CausalGraph:
     dara_says = var("Dara says the drawer was already open",
                     "Dara's account, given the evening it was noticed. It "
                     "supports the drawer having been reachable by someone else.",
-                    prior=0.45)
+                    prior=(0.55, 0.45))
     dara_owes = var("Dara owes the family money",
                     "Dara is behind on rent. If so, her account of the drawer is "
                     "not worth much -- she has a reason to point elsewhere.",
-                    prior=0.20)
+                    prior=(0.80, 0.20))
     drawer_open = var("The drawer was open before anyone arrived",
                       "Whether the drawer was already open, independently of who "
                       "came in. This is what Dara's account is evidence about.")
@@ -98,11 +111,11 @@ def build() -> CausalGraph:
     # node carrying its own gate, and that node feeds the conclusion.
     ines_says = var("Ines says the drawer was open when she arrived",
                     "Ines's account. She is not accused of anything and has no "
-                    "stake, unless her eyesight is the issue.", prior=0.5)
+                    "stake, unless her eyesight is the issue.", prior=(0.5, 0.5))
     ines_eyesight = var("Ines's eyesight is poor",
                         "Ines has been struggling to read labels for some months. "
                         "If so, she may not have seen the drawer's state clearly.",
-                        prior=0.3)
+                        prior=(0.7, 0.3))
     ines_account = var("Ines's account supports an open drawer",
                        "THE INTERPOSE-A-NODE IDIOM: this node exists so that "
                        "Ines's undercutter has somewhere to attach. Without it, "
@@ -145,6 +158,13 @@ def build() -> CausalGraph:
 
 if __name__ == "__main__":
     import pathlib
+
+    from probability_flow import CausalGraph
+
+    # Emit the CANONICAL form -- the fixed point of a round-trip -- so that
+    # reading the shipped file and writing it back is a textual no-op. Without
+    # this the first thing a consumer does produces a different file and looks
+    # like a bug. Verified to stabilise in one pass.
     pathlib.Path(__file__).with_name("interchange-example.json").write_text(
-        build().to_json()
+        CausalGraph.from_json(build().to_json()).to_json()
     )
