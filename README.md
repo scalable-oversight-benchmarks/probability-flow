@@ -182,10 +182,51 @@ Pearl channel.** So `x.observe(True)` records one, `posterior(observations={x:
 True})` supplies them for a query, and `x.evidence.observe(True)` observes the
 virtual-evidence child. There is deliberately no `evidence=` alias.
 
+## Interchange
+
+`graph.to_json()` and `CausalGraph.from_json(text)`. The format is documented in
+[docs/INTERCHANGE.md](docs/INTERCHANGE.md), with a worked document at
+[examples/interchange-example.json](examples/interchange-example.json) and its
+reservations written down.
+
+Two properties worth knowing here. The CPD field is a **tagged union** —
+`table` and `independent_evidence` today — and an unknown tag is rejected rather
+than guessed at. And **`"type": "table"` means authored as a table, never
+compiled to one**: the writer never calls `as_table()`, and a CPD class with no
+tag is refused outright rather than flattened, because flattening preserves every
+probability exactly while destroying the structure.
+
+## Independent evidence, and gating
+
+```python
+g.set_cpd(alarm, IndependentEvidence(
+    alarm, [burglary, quake, grudge], baseline=0.001,
+    weights={burglary: 940.0, quake: 290.0},
+    gate=Gate(grudge, modulates=burglary, weight=1.0),
+))
+```
+
+Additive in log-odds, with one edge's weight selected by a gate:
+
+```
+logit P(child) = logit(baseline) + SUM_i s_i log LR_i
+                                 + s_A log( gate ? LR'_A : LR_A )
+```
+
+**Hard gating is `weight=1.0`, not `0`.** The gated edge contributes nothing,
+which is what removing a reason means — an undercutter does not make a conclusion
+impossible. `0` is refused: it would mean `log 0`, and a `-inf` meeting a `+inf`
+from another edge is `nan`. The form never needs a zero, so that path does not
+exist here.
+
+**At most one gate per node**, which is a limitation of this CPD rather than a
+claim about the ontology. For two undercutters on one conclusion, interpose a
+node: `A → A' → H` with the gate on `A → A'`, leaving `H` free to carry the
+other. That is the idiom, not a workaround.
+
 ## Not here yet
 
-Compact CPD forms (noisy-OR and friends), a scalable exact engine, serialization,
-and the edge-type distinctions (constitutive, gating). Compact forms will
+Conjunctive CPD forms (noisy-AND and friends) and a scalable exact engine. Compact forms will
 materialise to the same explicit rows, so each one can be tested against the
 table it claims to abbreviate.
 

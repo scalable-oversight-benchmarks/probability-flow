@@ -278,4 +278,4 @@ def test_the_document_carries_two_union_members():
     g, *_ = the_example()
     doc = json.loads(g.to_json())
     tags = {c["cpd"]["type"] for c in doc["cpds"]}
-    assert tags == {"table", "gated_evidence"}
+    assert tags == {"table", "independent_evidence"}

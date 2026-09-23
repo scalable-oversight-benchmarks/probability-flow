@@ -37,21 +37,20 @@ VERSION = "1.0"
 #
 # Provisional, and deliberately the only place that knows how references are
 # spelled. Nodes are referenced by NAME: names are unique within a graph.
-# Edges are referenced by their (source, target) pair: `add_edge` refuses a
-# duplicate ordered pair, so parallel edges are impossible and the pair
-# identifies an edge uniquely. No separate id fields.
+# EDGES ARE NEVER REFERENCED. Nothing in the format points at an edge: a gate
+# names the PARENT whose weight it selects, and the edge is implicit in
+# (that parent -> this child). So no edge identity scheme is needed, and one
+# should not be invented until something needs it.
 #
-# Known cost: renaming a variable breaks every reference to it. `_resolve`
-# below asserts that every reference in a document resolves, so a broken one
-# is an error at load rather than a mystery later.
+# Known cost of name-identity: renaming a variable breaks every reference to
+# it. `_resolve` asserts that every reference resolves, so a broken one is an
+# error at load. See the Reservations section of docs/INTERCHANGE.md -- this is
+# the weakest part of the format, and the first consumer renames nodes for a
+# living.
 
 
 def node_ref(variable) -> str:
     return variable.name
-
-
-def edge_ref(edge) -> str:
-    return f"{edge.source.name}->{edge.target.name}"
 
 
 # -- writing -------------------------------------------------------------
@@ -65,7 +64,7 @@ def _cpd_json(graph, variable) -> dict:
     cpd = graph.cpd(variable)
     if isinstance(cpd, IndependentEvidence):
         out = {
-            "type": "gated_evidence",
+            "type": "independent_evidence",
             "parents": [node_ref(p) for p in cpd.parents],
             "baseline": cpd.baseline,
             "weights": {node_ref(p): cpd.likelihood_ratio(p) for p in cpd.parents},
@@ -294,7 +293,7 @@ def from_json(text: str):
         if isinstance(v, Evidence):
             continue                      # set by add_evidence
         cpd = spec["cpd"]
-        if cpd.get("type") == "gated_evidence":
+        if cpd.get("type") == "independent_evidence":
             from .independent import Gate, IndependentEvidence
             parents = [_resolve(by_name, p, "cpd parents") for p in cpd["parents"]]
             weights = {
@@ -315,8 +314,8 @@ def from_json(text: str):
         if cpd.get("type") != "table":
             raise ValueError(
                 f"CPD for {spec['variable']!r} has type {cpd.get('type')!r}; this "
-                "reader knows 'table' and 'gated_evidence'. The field is a tagged "
-                "union and an unknown tag is rejected rather than guessed at."
+                "reader knows 'table' and 'independent_evidence'. The field is a "
+                "tagged union and an unknown tag is rejected rather than guessed at."
             )
         parents = [_resolve(by_name, p, "cpd parents") for p in cpd["parents"]]
         declared = tuple(parents)

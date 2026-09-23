@@ -354,7 +354,7 @@
     {
       "variable": "Corroborated",
       "cpd": {
-        "type": "gated_evidence",
+        "type": "independent_evidence",
         "parents": [
           "Cara says the key was taken",
           "Cara has a grudge"

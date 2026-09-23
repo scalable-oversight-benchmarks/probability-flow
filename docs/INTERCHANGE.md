@@ -40,14 +40,14 @@ removing or repurposing a field is a major bump.
 
 ## Identity
 
-**Nodes are referenced by `name`; edges by their `(source, target)` pair.** There
-are no id fields. Names are unique within a graph, and `add_edge` refuses a
-duplicate ordered pair, so parallel edges are impossible and the pair identifies
-an edge uniquely.
+**Nodes are referenced by `name`. Edges are never referenced at all.** Nothing in
+the format points at an edge: a gate names the *parent* whose weight it selects,
+and the edge is implicit in (that parent → this child). So there is no edge
+identity scheme, and one should not be invented until something needs it.
 
 Known cost: renaming a variable breaks every reference to it. The reader asserts
-that every reference resolves, so a broken one is an error at load. *(Provisional
-— see Proposed below.)*
+that every reference resolves, so a broken one is an error at load rather than a
+mystery later. **This is the weakest part of the format — see Reservations.**
 
 ## Variables
 
@@ -144,11 +144,11 @@ One per variable, as a **tagged union**:
   within `1e-6`. Rows are taken **as given**, not renormalised.
 - A zero-parent CPD has `"parents": []` and a single leaf — the prior.
 
-### `gated_evidence`
+### `independent_evidence`
 
 ```json
 {"variable": "Corroborated",
- "cpd": {"type": "gated_evidence",
+ "cpd": {"type": "independent_evidence",
          "parents": ["Cara says the key was taken", "Cara has a grudge"],
          "baseline": 0.05,
          "weights": {"Cara says the key was taken": 12.0,
@@ -176,6 +176,9 @@ logit P(child) = logit(baseline) + SUM_i s_i log LR_i
   nothing, which is what removing a reason means. A weight of `0` is refused: it
   would mean `log 0`, and a `-inf` meeting a `+inf` from another edge is `nan`.
 - Binary child and binary gate.
+
+The `gate` field is **optional** — an ungated additive CPD is the same tag
+without it.
 
 **At most one gate per node, and that is a constraint OF THIS TAG rather than of
 the format.** The distinction matters: as a format rule, a richer gating CPD
@@ -267,3 +270,60 @@ value-corrupted document yields **no graph at all** rather than a half-built one
 6. **Whether `observed` may appear on both an evidence node and its parent.** The
    library allows observing any variable directly; both are emitted if both are
    set.
+
+---
+
+## Reservations
+
+Written down because they are the things most likely to cost us later, and
+because a format document that lists only its strengths is not usable for
+planning.
+
+### Names as identity is wrong for the first consumer
+
+Nodes are referenced by name, and **the NL wrapper's job is to rename nodes** —
+decoration replaces a placeholder with a natural-language proposition. Every
+rename invalidates every reference to that node: edge endpoints, a CPD's
+`parents`, `evidence_for`, and a gate's `modulates`.
+
+The reader catches it (every reference must resolve), so it fails loudly rather
+than silently. But failing loudly on the operation the consumer performs most is
+not a good trade. **The fix is stable opaque ids plus a separate display label**,
+and it is cheap now and expensive once a corpus exists. `serialize.node_ref` is
+the single function that would change.
+
+I would not build a large corpus under name-identity.
+
+### The evidence node name encodes a relationship
+
+An evidence node is named `"{parent}:{label}"`, and its parent is *also* stored
+in `evidence_for` — two sources of truth for one fact. They cannot currently
+disagree (the reader checks), but a parent rename requires the child's name to
+change with it, and a variable whose own name contains `:` makes the name
+undecomposable. Nothing forbids such a name.
+
+This disappears if ids replace names.
+
+### Document size grows exponentially with fan-in
+
+A `table` CPD writes every row. A binary child with ten parents is 1024 rows,
+and the format has no compression. Avoiding that is precisely what structured
+CPDs are for, and there is currently one (`independent_evidence`) covering the
+additive case only. A table-heavy corpus will be large, and nothing warns you.
+
+### There is no machine-checkable schema
+
+Validation is prose. A reader implementor has to derive the rules by reading,
+which is how two implementations drift. A JSON Schema alongside this document
+would be worth writing before there are two readers.
+
+### The document does not record what produced it
+
+`version` is the *format* version. There is no library version, no generator
+identity, no timestamp. If a bug is found later, there is no way to tell which
+documents are affected. One optional `produced_by` field would fix it.
+
+### Not yet exercised
+
+Soft gates (a weight other than `1.0`), a gate whose source also carries its own
+evidence weight, and any graph larger than the example.
