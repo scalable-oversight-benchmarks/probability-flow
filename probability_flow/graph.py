@@ -253,6 +253,19 @@ class CausalGraph:
         except KeyError:
             raise KeyError(f"{variable.name!r} has no CPD yet") from None
 
+    # -- interchange -------------------------------------------------------
+
+    def to_json(self, *, indent: int = 2) -> str:
+        """Serialise to a JSON document.  See `probability_flow.serialize`."""
+        from .serialize import to_json
+        return to_json(self, indent=indent)
+
+    @classmethod
+    def from_json(cls, text: str) -> "CausalGraph":
+        """Build a graph from a JSON document."""
+        from .serialize import from_json
+        return from_json(text)
+
     # -- asking -----------------------------------------------------------
 
     def posterior(self, query: Variable, observations=None):

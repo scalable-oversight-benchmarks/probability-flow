@@ -1,0 +1,323 @@
+{
+  "format": "probability-flow/causal-graph",
+  "version": "1.0",
+  "name": "interchange example",
+  "variables": [
+    {
+      "name": "Alice took it",
+      "states": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Bob took it",
+      "states": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Cara took it",
+      "states": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Exactly one took it",
+      "states": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Weather",
+      "states": [
+        "clear",
+        "rain",
+        "storm"
+      ]
+    },
+    {
+      "name": "Hour",
+      "states": [
+        9,
+        12,
+        18
+      ]
+    },
+    {
+      "name": "Alarm heard",
+      "states": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Key missing",
+      "states": [
+        false,
+        true
+      ],
+      "observed": true
+    },
+    {
+      "name": "Exactly one took it:bystander",
+      "states": [
+        "silent",
+        "unsure",
+        "accuses"
+      ],
+      "evidence_for": "Exactly one took it",
+      "label": "bystander"
+    }
+  ],
+  "edges": [
+    {
+      "source": "Alice took it",
+      "target": "Exactly one took it",
+      "kind": "constitutive"
+    },
+    {
+      "source": "Bob took it",
+      "target": "Exactly one took it",
+      "kind": "constitutive"
+    },
+    {
+      "source": "Cara took it",
+      "target": "Exactly one took it",
+      "kind": "constitutive"
+    },
+    {
+      "source": "Weather",
+      "target": "Alarm heard",
+      "kind": "causal"
+    },
+    {
+      "source": "Hour",
+      "target": "Alarm heard",
+      "kind": "causal"
+    },
+    {
+      "source": "Exactly one took it",
+      "target": "Key missing",
+      "kind": "causal"
+    },
+    {
+      "source": "Exactly one took it",
+      "target": "Exactly one took it:bystander",
+      "kind": "causal"
+    }
+  ],
+  "cpds": [
+    {
+      "variable": "Alice took it",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.8,
+          0.2
+        ]
+      }
+    },
+    {
+      "variable": "Bob took it",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.7,
+          0.3
+        ]
+      }
+    },
+    {
+      "variable": "Cara took it",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.9,
+          0.1
+        ]
+      }
+    },
+    {
+      "variable": "Exactly one took it",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "Alice took it",
+          "Bob took it",
+          "Cara took it"
+        ],
+        "rows": [
+          [
+            [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            [
+              [
+                0.0,
+                1.0
+              ],
+              [
+                1.0,
+                0.0
+              ]
+            ]
+          ],
+          [
+            [
+              [
+                0.0,
+                1.0
+              ],
+              [
+                1.0,
+                0.0
+              ]
+            ],
+            [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "Weather",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.6,
+          0.3,
+          0.1
+        ]
+      }
+    },
+    {
+      "variable": "Hour",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.3,
+          0.4,
+          0.3
+        ]
+      }
+    },
+    {
+      "variable": "Alarm heard",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "Weather",
+          "Hour"
+        ],
+        "rows": [
+          [
+            [
+              0.95,
+              0.05
+            ],
+            [
+              0.9,
+              0.1
+            ],
+            [
+              0.8,
+              0.2
+            ]
+          ],
+          [
+            [
+              0.7,
+              0.3
+            ],
+            [
+              0.65,
+              0.35
+            ],
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          [
+            [
+              0.4,
+              0.6
+            ],
+            [
+              0.30000000000000004,
+              0.7
+            ],
+            [
+              0.09999999999999998,
+              0.9
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "Key missing",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "Exactly one took it"
+        ],
+        "rows": [
+          [
+            0.98,
+            0.02
+          ],
+          [
+            0.050000000000000044,
+            0.95
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "Exactly one took it:bystander",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "Exactly one took it"
+        ],
+        "rows": [
+          [
+            0.8,
+            0.15,
+            0.05
+          ],
+          [
+            0.1,
+            0.2,
+            0.7
+          ]
+        ]
+      }
+    }
+  ]
+}

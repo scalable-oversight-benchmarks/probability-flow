@@ -1,0 +1,306 @@
+"""JSON interchange for causal graphs.
+
+`graph.to_json()` and `CausalGraph.from_json(text)`.
+
+Three properties this format is built around, each learned the expensive way:
+
+**Serialise the CPD's own authored form, never its `as_table()` view.**
+`{"type": "table"}` means *authored* as an explicit table, never *compiled* to
+one. A writer that reaches for `as_table()` looks correct on a corpus containing
+only tables -- because `Table.as_table()` returns `self` -- and silently flattens
+every structured CPD the day one exists.
+
+**The CPD field is a tagged union.** Today it has one member, because `Table` is
+the only concrete CPD class. That is complete rather than provisional: a
+placeholder is a field whose *meaning* might change, and this is a field whose
+*set of values* might grow. Adding `{"type": "noisy_or"}` later invalidates
+nothing already written.
+
+**Nothing is half-built on a bad document.** `from_json` constructs a fresh
+graph and returns it only on success, so a malformed document yields an
+exception and no graph at all -- never a partially populated one.
+"""
+
+from __future__ import annotations
+
+import json
+
+FORMAT = "probability-flow/causal-graph"
+VERSION = "1.0"
+
+#: Readers should reject a document whose major version they do not know.
+#: Adding a CPD union member, an edge kind, or an optional field is a MINOR
+#: bump and stays readable; removing or repurposing a field is a MAJOR bump.
+
+
+# -- identity ------------------------------------------------------------
+#
+# Provisional, and deliberately the only place that knows how references are
+# spelled. Nodes are referenced by NAME: names are unique within a graph.
+# Edges are referenced by their (source, target) pair: `add_edge` refuses a
+# duplicate ordered pair, so parallel edges are impossible and the pair
+# identifies an edge uniquely. No separate id fields.
+#
+# Known cost: renaming a variable breaks every reference to it. `_resolve`
+# below asserts that every reference in a document resolves, so a broken one
+# is an error at load rather than a mystery later.
+
+
+def node_ref(variable) -> str:
+    return variable.name
+
+
+def edge_ref(edge) -> str:
+    return f"{edge.source.name}->{edge.target.name}"
+
+
+# -- writing -------------------------------------------------------------
+
+
+def _cpd_json(graph, variable) -> dict:
+    """The CPD's OWN form. Never `as_table()`."""
+    from .cpd import Table
+
+    cpd = graph.cpd(variable)
+    if isinstance(cpd, Table):
+        parents = list(cpd.parents)
+        return {
+            "type": "table",
+            "parents": [node_ref(p) for p in parents],
+            "rows": _rows_json(cpd, parents, variable),
+        }
+    raise TypeError(
+        f"no serialisation for {type(cpd).__name__} (the CPD of {variable.name!r}). "
+        "The format is a tagged union and this class has no tag yet -- add one "
+        "rather than falling back on as_table(), which would silently discard "
+        "whatever structure the class carries."
+    )
+
+
+def _rows_json(cpd, parents, variable):
+    """Nested by parent, in `parents` order. The leaf is a full distribution."""
+    if not parents:
+        return list(cpd.distribution(()))
+
+    def build(prefix):
+        depth = len(prefix)
+        if depth == len(parents):
+            return list(cpd.distribution(tuple(prefix)))
+        return [build(prefix + [i]) for i in range(len(parents[depth].states))]
+
+    return build([])
+
+
+def _check_constitutive_zeros(graph) -> None:
+    """A constitutive node's impossible cells must be exactly 0.0.
+
+    Enforced at the EMITTER rather than at authoring, so the format's guarantee
+    is true of every document without settling whether the library should refuse
+    to build such a graph -- that is an ontology decision and not this module's
+    to make. Without it the spec would assert a rule the writer could violate.
+    """
+    from .edges import Constitutive
+    from .variable import Definitional
+
+    for v in graph.variables:
+        if not isinstance(v, Definitional):
+            continue
+        if not all(isinstance(graph.edge(p, v), Constitutive) for p in graph.parents(v)):
+            continue
+        for assignment, dist in graph.cpd(v).as_table().rows():
+            for state_i, p in enumerate(dist):
+                if 0.0 < p < 1e-9:
+                    where = ", ".join(
+                        f"{par.name}={par.states[i]!r}"
+                        for par, i in zip(graph.parents(v), assignment)
+                    )
+                    raise ValueError(
+                        f"{v.name!r} is definitional and row ({where}) holds "
+                        f"{p!r} for state {v.states[state_i]!r}. A cell the "
+                        "definition makes impossible must be exactly 0.0 -- a "
+                        "near-zero there is a different object: perturbing an "
+                        "exact zero by 1e-6 can move a deductive answer by 0.6."
+                    )
+
+
+def to_json(graph, *, indent: int = 2) -> str:
+    """Serialise to a JSON document.
+
+    An incomplete graph (some variable has no CPD) serialises with that variable
+    simply absent from `cpds`, and reloads incomplete. Emitting a skeleton before
+    the numbers exist is a legitimate thing to want.
+    """
+    from .evidence import Evidence
+
+    _check_constitutive_zeros(graph)
+
+    variables = []
+    for v in graph.variables:
+        entry = {"name": v.name, "states": list(v.states)}
+        if v.is_observed:
+            entry["observed"] = v.observed
+        if isinstance(v, Evidence):
+            entry["evidence_for"] = node_ref(v.about)
+            entry["label"] = v.label
+        variables.append(entry)
+
+    doc = {
+        "format": FORMAT,
+        "version": VERSION,
+        "name": graph.name,
+        "variables": variables,
+        "edges": [
+            {"source": node_ref(e.source), "target": node_ref(e.target),
+             "kind": e.kind}
+            for e in graph.edges()
+        ],
+        "cpds": [
+            {"variable": node_ref(v), "cpd": _cpd_json(graph, v)}
+            for v in graph.variables
+            if v not in graph.missing_cpds()
+        ],
+    }
+    return json.dumps(doc, indent=indent)
+
+
+# -- reading -------------------------------------------------------------
+
+
+def _resolve(by_name: dict, ref, where: str):
+    try:
+        return by_name[ref]
+    except KeyError:
+        raise ValueError(
+            f"{where}: no variable named {ref!r}. References are by name, and "
+            f"this document declares {sorted(by_name)}."
+        ) from None
+
+
+def _rows_from_json(rows, parents, states_len):
+    """Inverse of `_rows_json`, keyed by index tuples."""
+    out = {}
+
+    def walk(node, prefix):
+        if len(prefix) == len(parents):
+            out[tuple(prefix)] = tuple(float(x) for x in node)
+            return
+        expected = len(parents[len(prefix)].states)
+        if not isinstance(node, list) or len(node) != expected:
+            raise ValueError(
+                f"rows: expected {expected} entries at depth {len(prefix)} "
+                f"(indexed by {parents[len(prefix)].name!r}), got "
+                f"{len(node) if isinstance(node, list) else type(node).__name__}"
+            )
+        for i, sub in enumerate(node):
+            walk(sub, prefix + [i])
+
+    walk(rows, [])
+    return out
+
+
+def from_json(text: str):
+    """Build a graph from a JSON document.
+
+    Constructs a fresh graph and returns it only on success, so a malformed
+    document leaves nothing behind -- there is no partially populated graph to
+    clean up, and no removal API that would be needed to do so.
+    """
+    from .edges import Causal, Constitutive
+    from .evidence import Evidence
+    from .graph import CausalGraph
+    from .variable import Definitional, Variable
+
+    doc = json.loads(text)
+    if doc.get("format") != FORMAT:
+        raise ValueError(
+            f"not a {FORMAT} document (format field is {doc.get('format')!r})"
+        )
+    major = str(doc.get("version", "")).split(".")[0]
+    if major != VERSION.split(".")[0]:
+        raise ValueError(
+            f"document version {doc.get('version')!r} has a different major "
+            f"version from this reader ({VERSION})"
+        )
+
+    g = CausalGraph(doc.get("name"))
+    by_name: dict = {}
+    kinds = {"causal": Causal, "constitutive": Constitutive}
+
+    # variables. Definitional-ness is derived from the edges, so the edge list
+    # has to be consulted before any node is created.
+    edge_specs = doc.get("edges", [])
+    definitional = {
+        e["target"] for e in edge_specs if e.get("kind") == "constitutive"
+    }
+    evidence_specs = {}
+    for spec in doc.get("variables", []):
+        name, states = spec["name"], tuple(spec["states"])
+        if "evidence_for" in spec:
+            evidence_specs[name] = spec
+            continue
+        v = Definitional(name, states) if name in definitional else Variable(name, states)
+        by_name[name] = g.add(v)
+
+    # evidence nodes go through add_evidence so the one-per-variable rule and
+    # the leaf rule are enforced on load exactly as they are on authoring
+    for name, spec in evidence_specs.items():
+        parent = _resolve(by_name, spec["evidence_for"], f"variable {name!r}")
+        cpd_spec = next(
+            (c for c in doc.get("cpds", []) if c["variable"] == name), None
+        )
+        if cpd_spec is None:
+            raise ValueError(f"evidence node {name!r} has no CPD in this document")
+        table = cpd_spec["cpd"]["rows"]
+        node = parent.add_evidence(spec.get("label", "evidence"),
+                                   outcomes=tuple(spec["states"]), table=table)
+        if node.name != name:
+            raise ValueError(
+                f"evidence node name {name!r} does not match "
+                f"{parent.name}:{spec.get('label', 'evidence')}"
+            )
+        by_name[name] = node
+
+    for e in edge_specs:
+        src = _resolve(by_name, e["source"], "edge source")
+        tgt = _resolve(by_name, e["target"], "edge target")
+        if isinstance(tgt, Evidence):
+            continue                      # already made by add_evidence
+        kind = e.get("kind", "causal")
+        if kind not in kinds:
+            raise ValueError(
+                f"unknown edge kind {kind!r} between {e['source']!r} and "
+                f"{e['target']!r}. This reader knows {sorted(kinds)}; an unknown "
+                "kind is rejected rather than assumed to be causal."
+            )
+        g.add_edge(src, tgt, kinds[kind])
+
+    for spec in doc.get("cpds", []):
+        v = _resolve(by_name, spec["variable"], "cpd")
+        if isinstance(v, Evidence):
+            continue                      # set by add_evidence
+        cpd = spec["cpd"]
+        if cpd.get("type") != "table":
+            raise ValueError(
+                f"CPD for {spec['variable']!r} has type {cpd.get('type')!r}; this "
+                "reader knows 'table'. The field is a tagged union and an unknown "
+                "tag is rejected rather than guessed at."
+            )
+        parents = [_resolve(by_name, p, "cpd parents") for p in cpd["parents"]]
+        declared = tuple(parents)
+        actual = g.parents(v)
+        if set(map(id, declared)) != set(map(id, actual)):
+            raise ValueError(
+                f"CPD for {v.name!r} declares parents "
+                f"{[p.name for p in declared]} but its edges give "
+                f"{[p.name for p in actual]}"
+            )
+        rows = _rows_from_json(cpd["rows"], declared, len(v.states))
+        from .cpd import Table
+        g.set_cpd(v, Table(v, declared, rows, _keys_are_indices=True))
+
+    # observations last: they are state, not structure
+    for spec in doc.get("variables", []):
+        if "observed" in spec:
+            _resolve(by_name, spec["name"], "observed").observe(spec["observed"])
+
+    return g

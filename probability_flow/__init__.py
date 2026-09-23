@@ -31,6 +31,7 @@ from .edges import Causal, Constitutive, Edge
 from .evidence import Evidence
 from .graph import CausalGraph
 from .inference import Distribution, marginals, posterior
+from .serialize import FORMAT, VERSION, from_json, to_json
 from .variable import BINARY, Definitional, Variable
 from .viz import render, to_text
 
@@ -52,6 +53,10 @@ __all__ = [
     "posterior",
     "marginals",
     "Distribution",
+    "to_json",
+    "from_json",
+    "FORMAT",
+    "VERSION",
     "render",
     "to_text",
 ]
