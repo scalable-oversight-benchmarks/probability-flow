@@ -1,0 +1,1171 @@
+"""Build `tour.ipynb` from the cell list below.
+
+The notebook is generated rather than hand-edited so the source stays
+diffable and every cell can be run as plain Python before it is ever
+rendered.  Regenerate with:
+
+    uv run python notebook/build_tour.py
+"""
+
+import json
+import pathlib
+
+CELLS = []
+
+
+def md(text):
+    CELLS.append(("md", text.strip("\n")))
+
+
+def py(code):
+    code = code.strip("\n")
+    # Compile every code cell as it is added. A cell is written inside a
+    # triple-quoted string here, so a lone backslash-n in it becomes a real
+    # newline and silently breaks a string literal -- which is exactly how this
+    # check earned its place. Fail at build time, not three minutes into a run.
+    compile(code, "<cell>", "exec")
+    CELLS.append(("py", code))
+
+
+# ===========================================================================
+md("""
+# probability-flow: a guided build
+
+This is one graph, built up from nothing, with each feature introduced at the
+point the story needs it. It is not a catalogue — the order things appear in is
+the order you actually do them in, and several cells fail on purpose because the
+failures are where the design lives.
+
+**Run it top to bottom.** Every cell depends on the ones above it.
+
+The question: *was there an intrusion on the file server last night?*
+""")
+
+py("""
+from probability_flow import (
+    CPT, CausalGraph, Definition, Gate, IndependentEvidence, Variable,
+    all_of, any_of, at_least, at_most, exactly, marginals, posterior,
+    render, to_json, from_json, to_text,
+)
+
+g = CausalGraph("Was there an intrusion on the file server last night?")
+g
+""")
+
+md("""
+## 1. A variable, and a prior
+
+A variable is a name and a tuple of states. The default states are Python's own
+`False` and `True`.
+""")
+
+py("""
+phish = g.add_variable("A staff credential was phished")
+phish.states
+""")
+
+md("""
+`set_prior` gives it a probability. Note what that actually is:
+""")
+
+py("""
+phish.set_prior(0.04)
+g.cpd(phish)
+""")
+
+md("""
+**A prior is the zero-parent CPD.** There is no separate "prior" concept in the
+library — every variable has exactly one CPD whose conditioning set is exactly
+its parents, and a variable with no parents has a CPD conditioned on nothing.
+
+That is why "priors only on uncaused variables" needs no enforcement: a caused
+variable cannot *also* carry a prior, because there is only one slot and the
+graph decides its shape. The illegal state is unrepresentable rather than
+validated against.
+""")
+
+py("""
+posterior(g, phish)
+""")
+
+md("""
+`Distribution` carries `is_exact` with it, so an approximate answer can never be
+mistaken downstream for ground truth. For a binary variable, `float()` works:
+""")
+
+py("""
+float(posterior(g, phish)), posterior(g, phish).p_true, posterior(g, phish).p(False)
+""")
+
+md("""
+## 2. A cause, and an effect
+
+An edge means *cause → effect*. For a variable with a **single** cause there is a
+shorthand that declares the edge and the numbers together:
+""")
+
+py("""
+odd_login = g.add_variable("A login came from an unfamiliar country")
+phish.causes(odd_login, p_if=0.70, p_if_not=0.02)
+
+print(to_text(g))
+""")
+
+md("""
+Observing the effect moves the cause. Nothing here is special-cased for
+direction — the arithmetic never asks which way an edge points.
+""")
+
+py("""
+odd_login.observe(True)
+print(f"P(phished | odd login) = {float(posterior(g, phish)):.4f}")
+odd_login.observe(None)                       # forget it again
+print(f"P(phished)             = {float(posterior(g, phish)):.4f}")
+""")
+
+md("""
+## 3. The first wall: structure before parameters
+
+A second cause for the same effect. The shorthand cannot work here — `p_if` and
+`p_if_not` describe *one* parent, and with two parents there is no combination
+rule until you give one.
+""")
+
+py("""
+vpn = g.add_variable("The VPN had an unpatched CVE")
+vpn.set_prior(0.15)
+
+try:
+    vpn.causes(odd_login)
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+Read that message carefully, because it is the rule: **adding a parent to a
+variable that already has a CPD raises.** That CPD was written for a different
+set of parents, so it is not merely incomplete, it is *about something else*.
+
+And there is no way back. There is no `clear_cpd`, so once you are here the
+recovery is to build the graph again with the structure declared first. That is
+deliberate — but it does mean the order matters more in a notebook than it does
+on paper. **Declare all the edges into a variable, then give it one CPD.**
+""")
+
+py("""
+g = CausalGraph("Was there an intrusion on the file server last night?")
+
+phish = g.add_variable("A staff credential was phished")
+vpn = g.add_variable("The VPN had an unpatched CVE")
+odd_login = g.add_variable("A login came from an unfamiliar country")
+
+phish.set_prior(0.04)
+vpn.set_prior(0.15)
+
+phish.causes(odd_login)                       # structure only, no numbers
+vpn.causes(odd_login)
+
+g.parents(odd_login)
+""")
+
+md("""
+## 4. Two ways to write a CPD
+
+**Row-wise**, naming each condition. Order-independent, and it says what it
+means. `.otherwise()` fills every row you did not name, which is the common
+shape — a few interesting rows and a default.
+""")
+
+py("""
+odd_login.set_cpd(CPT()
+    .when({phish: True,  vpn: True },  0.85)
+    .when({phish: True,  vpn: False},  0.70)
+    .when({phish: False, vpn: True },  0.25)
+    .otherwise(0.02))
+
+dict(g.cpd(odd_login).rows())
+""")
+
+md("""
+**Dense**, naming the cause order and then giving the table indexed in that
+order. `table[phish][vpn]`.
+""")
+
+py("""
+odd_login.set_cpd(CPT(causes=[phish, vpn], table=[[0.02, 0.25],
+                                                 [0.70, 0.85]]))
+dict(g.cpd(odd_login).rows())
+""")
+
+md("""
+### Why naming the causes is what makes the dense form safe
+
+The table is permuted into the graph's own parent order on the way in. So the
+**reversed** cause order with a **transposed** table is the same CPD — you do
+not have to know, or care, which order the edges happened to be added in.
+""")
+
+py("""
+before = float(posterior(g, odd_login))
+
+odd_login.set_cpd(CPT(causes=[vpn, phish], table=[[0.02, 0.70],     # transposed
+                                                  [0.25, 0.85]]))
+
+after = float(posterior(g, odd_login))
+print(f"{before:.10f}  vs  {after:.10f}   identical: {before == after}")
+""")
+
+md("""
+A positional dict is accepted too, keyed by tuples of parent **states** in the
+graph's parent order. It is the terse one and the easy one to get wrong, because
+nothing in it says which parent is indexed first:
+""")
+
+py("""
+odd_login.set_cpd({(False, False): 0.02, (False, True): 0.25,
+                   (True,  False): 0.70, (True,  True): 0.85})
+float(posterior(g, odd_login))
+""")
+
+md("""
+## 5. States that are not booleans
+
+Nothing assumes two states, and nothing assumes they are `True`/`False`.
+""")
+
+py("""
+maintenance = g.add_variable("A maintenance window was running")
+maintenance.set_prior(0.20)
+
+traffic = g.add_variable("Outbound traffic overnight",
+                         states=("quiet", "normal", "spike"))
+traffic.states
+""")
+
+md("""
+A multi-state **child** needs a full distribution per row, not a single number —
+the rows are what must sum to 1, and they are taken as given rather than
+renormalised:
+""")
+
+py("""
+maintenance.causes(traffic)
+traffic.set_cpd(CPT(causes=[maintenance], table=[(0.55, 0.35, 0.10),   # no window
+                                                 (0.20, 0.35, 0.45)]))  # window
+posterior(g, traffic)
+""")
+
+md("""
+Lookups are **by value, never by position** — and bools and non-bools never
+cross-match, so `states=(0, 1)` is not a binary variable:
+""")
+
+py("""
+hour = g.add_variable("Hour the large transfer started", states=(1, 3, 5))
+print("index of the state 3:", hour.index(3))
+print("is (1, 3, 5) binary? ", hour.is_binary)
+print("is (False, True) binary?", phish.is_binary)
+for bad in (0, True):
+    try:
+        hour.index(bad)                       # a position; then a bool
+    except (KeyError, ValueError) as e:
+        print(f"index({bad!r}) -> {type(e).__name__}: {e}")
+""")
+
+md("""
+Note the two exception **types** there: an unknown state is a `KeyError` and a
+bool against non-bool states is a `ValueError`. Defensible — "not in the
+collection" against "wrong kind of thing" — but it is one method with two
+failure types and nothing says so, so `except ValueError` around a lookup
+catches the rarer one and misses the common one.
+""")
+
+py("""
+hour.set_prior((0.5, 0.3, 0.2))
+posterior(g, hour)
+""")
+
+md("""
+## 6. A definitional node
+
+Some nodes are not *caused* by their parents — they **are** them. "There was an
+intrusion" does not happen *because of* the three attack vectors; it is another
+way of saying them.
+
+That is a different kind of edge, and a different kind of node.
+""")
+
+py("""
+insider = g.add_variable("An insider copied the files")
+insider.set_prior(0.02)
+
+intrusion = g.add_definitional("There was an intrusion")
+for vector in (phish, vpn, insider):
+    vector.constitutes(intrusion)
+
+g.parents(intrusion), type(g.edge(phish, intrusion)).__name__
+""")
+
+md("""
+And a CPD that is a **predicate**, not a table:
+""")
+
+py("""
+intrusion.set_cpd(Definition(any_of, over=[phish, vpn, insider]))
+g.cpd(intrusion)
+""")
+
+py("""
+for assignment, dist in g.cpd(intrusion).as_table().rows():
+    print(assignment, "->", dist)
+""")
+
+md("""
+Every operator is a **predicate on the count of satisfied constituents**. That
+is one observation rather than five: it is what makes the set extensible, the
+cost polynomial rather than `2**D`, and the check for a vacuous `k` a single
+line.
+""")
+
+py("""
+for op in (all_of, any_of, at_least(2), exactly(1), at_most(1)):
+    intrusion.set_cpd(Definition(op, over=[phish, vpn, insider]))
+    true_rows = [a for a, d in g.cpd(intrusion).as_table().rows() if d[1] == 1.0]
+    print(f"{str(op):12} true for {len(true_rows)} of 8 rows: {true_rows}")
+""")
+
+md("""
+**There is no `xor`.** `xor` is `exactly(1)` only at `n = 2` — generalised past
+that it is *parity*, so over three vectors it would call "all three happened"
+true. It is a special case of an operator that is here, not one that is missing.
+
+A vacuous `k` is refused rather than accepted as a constant:
+""")
+
+py("""
+for bad in (at_least(0), at_most(3), exactly(9)):
+    try:
+        Definition(bad, over=[phish, vpn, insider])
+    except ValueError as e:
+        print(f"{str(bad):12} {e}")
+""")
+
+md("""
+### Constituents are variables *plus the states that satisfy them*
+
+Which covers negation and multi-state membership with one mechanism. `True` is
+the default on a binary variable and **required** on anything else, because no
+state of a three-way variable is obviously the satisfying one.
+""")
+
+py("""
+try:
+    Definition(any_of, over=[traffic])
+except ValueError as e:
+    print(e)
+""")
+
+py("""
+demo = CausalGraph("constituent states")
+a = demo.add_variable("A"); b = demo.add_variable("B")
+t = demo.add_variable("Traffic", states=("quiet", "normal", "spike"))
+a.set_prior(0.5); b.set_prior(0.5); t.set_prior((0.5, 0.3, 0.2))
+
+d = demo.add_definitional("A, not B, and traffic elevated")
+for v in (a, b, t):
+    v.constitutes(d)
+d.set_cpd(Definition(all_of, over=[a, (b, False), (t, {"normal", "spike"})]))
+
+for assignment, dist in demo.cpd(d).as_table().rows():
+    if dist[1] == 1.0:
+        print("satisfied when:", assignment)
+""")
+
+md("""
+Restore the operator the story actually wants — an intrusion is *any* vector:
+""")
+
+py("""
+intrusion.set_cpd(Definition(any_of, over=[phish, vpn, insider]))
+float(posterior(g, intrusion))
+""")
+
+md("""
+### `leak`, and the number to check it against
+
+A definitional node's impossible cells are exactly `0.0` — structurally, because
+you do not author cells here at all. `leak` is the *declared* way to soften
+them: `P(node | the definition is NOT satisfied)`, the noisy-OR sense.
+
+The hazard is not leakiness. It is a near-zero **nobody chose**. With
+`C = A AND B` at prior `p`, softening the impossible cells to `L` gives
+
+$$P(A \\mid C) = \\frac{p^2 + p(1-p)L}{p^2 + (1-p^2)L}$$
+
+which depends on **`L / p²`** and on nothing else. So `1e-6` is not a safe
+number or a dangerous one:
+""")
+
+py("""
+def leaky_and(p, leak):
+    h = CausalGraph("leak")
+    x, y = h.add_variable("x"), h.add_variable("y")
+    x.set_prior(p); y.set_prior(p)
+    c = h.add_definitional("c")
+    x.constitutes(c); y.constitutes(c)
+    c.set_cpd(Definition(all_of, over=[x, y], leak=leak))
+    c.observe(True)
+    return float(posterior(h, x))
+
+print(f"{'prior':>8} {'leak':>8} {'L/p^2':>8}   P(x | c)")
+for p in (0.5, 0.1, 0.001):
+    print(f"{p:8} {1e-6:8.0e} {1e-6/p**2:8.1e}   {leaky_and(p, 1e-6):.6f}")
+""")
+
+md("""
+The same leak is harmless at one prior and fatal at another. A *declared* leak is
+fine because whoever wrote it can check it against that ratio; an inherited
+`1e-12` cannot be checked by anyone — which is why it cannot be written here.
+
+`leak=0.0` is the default, and it stays exactly representable. It has to: the
+strength of a completed deduction is bounded, and for a small leak the bound is
+`log2(prior / leak)` bits. Watch the last row, where the leak is as large as the
+prior and the asymptotic form stops holding — the bound is a good description of
+the small-leak regime, not an identity.
+""")
+
+py("""
+import math
+
+p = 0.001
+for leak in (1e-9, 1e-6, 1e-3):
+    post = leaky_and(p, leak)
+    bits = math.log2((post / (1 - post)) / (p / (1 - p)))
+    print(f"leak={leak:<7} P(x|c)={post:.6f}  {bits:5.2f} bits   "
+          f"log2(prior/leak)={math.log2(p/leak):5.2f}")
+""")
+
+md("""
+## 7. Independent evidence: a CPD that is a *claim*, not just a shorthand
+
+The SIEM raises an alert. Two things can raise it — a real intrusion, and a
+maintenance window churning the logs. Written as a table that is four rows; but
+the interesting difference is not the size.
+""")
+
+py("""
+alert = g.add_variable("The SIEM raised an alert")
+calibrated = g.add_variable("The detector is calibrated")
+calibrated.set_prior(0.80)
+
+for v in (intrusion, maintenance, calibrated):
+    v.causes(alert)                           # ALL the parents, before any numbers
+
+alert.set_cpd(IndependentEvidence(
+    alert, [intrusion, maintenance, calibrated],
+    baseline=0.02,                            # P(alert) with none of them
+    weights={intrusion: 60.0, maintenance: 4.0},
+))
+for assignment, dist in g.cpd(alert).as_table().rows():
+    print(assignment, "->", f"{dist[1]:.6f}")
+""")
+
+md("""
+`calibrated` is a parent with **no weight**, which means `LR = 1.0`: it
+contributes nothing on its own. That is the usual shape for a parent that exists
+to *gate* another edge, and it gets its job in §8.
+
+Note what §3 forced here. `calibrated` had to be declared as a parent of `alert`
+**now**, before there was any story reason for it, because once `alert` has a
+CPD no parent can be added. A narrative build cannot introduce a cause when the
+story reaches it — the parent set has to be complete up front.
+""")
+
+md("""
+Additive in log-odds:
+
+$$\\operatorname{logit} P(\\text{child}) = \\operatorname{logit}(\\text{baseline})
+  + \\sum_i s_i \\log \\mathrm{LR}_i$$
+
+**The size difference is `k+1` numbers against `2**k`.** The *information*
+difference is the one that matters: the table can hold any four numbers, so it
+can express interaction — "these two together do something neither does alone".
+`IndependentEvidence` **cannot**, and that is the point. It is a claim that the
+parents do not interact, and it is checkable.
+
+A table where the parents happen not to interact and a table where they do are
+both just tables. Only one of them is an `IndependentEvidence`.
+""")
+
+py("""
+rows = dict(g.cpd(alert).as_table().rows())
+import math
+lo = lambda q: math.log(q / (1 - q))
+interaction = (lo(rows[(1, 1, 0)][1]) - lo(rows[(1, 0, 0)][1])
+               - lo(rows[(0, 1, 0)][1]) + lo(rows[(0, 0, 0)][1]))
+print(f"log-odds interaction term: {interaction:.2e}   (identically zero, by construction)")
+""")
+
+md("""
+## 8. Gating
+
+A gate is an ordinary parent edge whose job is to **select which weight another
+edge uses**. Here: the alert only means much if the detector is calibrated.
+""")
+
+py("""
+g2 = CausalGraph("gating")
+intr = g2.add_variable("There was an intrusion")
+maint = g2.add_variable("A maintenance window was running")
+calib = g2.add_variable("The detector is calibrated")
+al = g2.add_variable("The SIEM raised an alert")
+intr.set_prior(0.05); maint.set_prior(0.20); calib.set_prior(0.80)
+for v in (intr, maint, calib):
+    v.causes(al)
+
+def alert_cpd(gate_weight):
+    return IndependentEvidence(
+        al, [intr, maint, calib], baseline=0.02,
+        weights={intr: 3.0, maint: 4.0},       # uncalibrated strength
+        gate=Gate(calib, modulates=intr, weight=gate_weight),
+    )
+""")
+
+md("""
+**Hard gating is `weight=1.0`, not `0`.** The gated edge then contributes
+nothing, which is what *removing a reason* means — an undercutter does not make
+the conclusion impossible. `0` would mean `log 0`, and a `-inf` meeting a `+inf`
+from another edge is `nan`; the form never needs a zero, so that path does not
+exist:
+""")
+
+py("""
+try:
+    Gate(calib, modulates=intr, weight=0.0)
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+### The soft gate does something the hard one cannot
+
+A hard gate can only switch an edge **off**. A soft gate sets the edge to a
+*different strength*, so the gate's state changes **how much the same later
+observation moves you** — in both directions.
+""")
+
+py("""
+for label, w in (("hard  (1.0)", 1.0), ("soft  (60.0)", 60.0)):
+    g2.set_cpd(al, alert_cpd(w))
+    base = float(posterior(g2, intr))
+    on = float(posterior(g2, intr, {al: True, calib: True}))
+    off = float(posterior(g2, intr, {al: True, calib: False}))
+    print(f"{label}:  P(intrusion) = {base:.4f}   "
+          f"| alert & calibrated = {on:.4f}   | alert & NOT calibrated = {off:.4f}")
+""")
+
+md("""
+With the hard gate, calibration only ever *subtracts* — an alert from a
+calibrated detector is worth nothing, because that is what `weight=1.0` means.
+With the soft gate the same alert is strong evidence when calibrated and weak
+evidence when not. The hard gate has no way to express that: it has one setting
+and it is "off".
+
+**At most one gate per node**, which is a limitation of this CPD rather than a
+claim about the ontology:
+""")
+
+py("""
+try:
+    IndependentEvidence(al, [intr, maint, calib], baseline=0.02,
+                        weights={intr: 3.0},
+                        gate=Gate(calib, modulates=calib, weight=2.0))
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+Put the real gated CPD on the main graph:
+""")
+
+py("""
+alert.set_cpd(IndependentEvidence(
+    alert, [intrusion, maintenance, calibrated], baseline=0.02,
+    weights={intrusion: 3.0, maintenance: 4.0},
+    gate=Gate(calibrated, modulates=intrusion, weight=60.0),
+))
+float(posterior(g, intrusion, {alert: True, calibrated: True}))
+""")
+
+md("""
+## 9. Virtual evidence
+
+An *instrument* that reports on a variable, rather than the variable itself. It
+is a childless child, declared in one call:
+""")
+
+py("""
+analyst = intrusion.add_evidence("analyst", p_if=0.85, p_if_not=0.10)
+analyst
+""")
+
+md("""
+**Declaring the possibility changes nothing.** An unobserved evidence node is
+off-path, and here that is *structural* rather than incidental — inference does
+not enumerate it at all. So this is exact equality, not approximate:
+""")
+
+py("""
+before = float(posterior(g, intrusion))
+after = float(posterior(g, intrusion))
+print(f"{before!r} == {after!r}: {before == after}")
+print("analyst.is_observed:", analyst.is_observed)
+""")
+
+md("""
+Observation is **three-state**, and `None` is not a synonym for `False`:
+
+| value | meaning |
+|---|---|
+| `None` | nobody looked |
+| `True` | looked, and the report was positive |
+| `False` | looked, and the report was negative |
+""")
+
+py("""
+for state in (True, False, None):
+    analyst.observe(state)
+    print(f"analyst.observe({state!r}):  P(intrusion) = {float(posterior(g, intrusion)):.4f}")
+""")
+
+md("""
+"We have no analyst report" and "the analyst says no" move the posterior in
+opposite directions. Making the third state first-class settles that by
+construction rather than by convention.
+
+One sharp edge: `if node.observed:` is never a safe test, and not only because
+of `False` — **any falsy outcome breaks it**. Use `node.is_observed`.
+
+**`observe` always observes its receiver**, so the object you call it on is what
+says *what* was observed. These are different claims and give different numbers:
+""")
+
+py("""
+analyst.observe(None)
+print("intrusion.observe(True)           ->", float(posterior(g, phish, {intrusion: True})))
+print("intrusion.evidence.observe(True)  ->", float(posterior(g, phish, {analyst: True})))
+""")
+
+md("""
+**A variable carries at most one evidence node**, and that is a modelling
+constraint rather than a convenience. Two witnesses are not two channels on one
+claim — they are two *witness variables*, each with its own channel, because
+what you know is not that someone *is* a witness but that they **said** so.
+""")
+
+py("""
+try:
+    intrusion.add_evidence("second analyst", p_if=0.8, p_if_not=0.2)
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+## 10. Observations, two ways
+
+**Recorded on the graph** — `v.observe(state)` — persists until you clear it.
+**Passed to the query** — `posterior(..., observations={...})` — applies to that
+one question and disturbs nothing.
+""")
+
+py("""
+maintenance.observe(True)                     # recorded: it stays
+print("recorded:", float(posterior(g, intrusion)))
+print("overlay:  ", float(posterior(g, intrusion, {alert: True})))
+print("recorded is still there:", maintenance.observed)
+""")
+
+md("""
+The overlay **wins** over a recorded state for that query, including
+`{v: None}`, which means "and nobody looked at this one" — the consistent
+completion of the three-state scheme:
+""")
+
+py("""
+print("recorded True:        ", float(posterior(g, intrusion, {alert: True})))
+print("overlaid False:       ", float(posterior(g, intrusion, {alert: True, maintenance: False})))
+print("overlaid 'nobody looked':", float(posterior(g, intrusion, {alert: True, maintenance: None})))
+maintenance.observe(None)
+""")
+
+md("""
+**The reveal game uses the overlay.** A reveal is a question about a
+hypothetical state of knowledge — "what would the judge believe having seen
+these facts and no others" — and asking it must not mutate the graph, because
+the next question asks about a different set. The keyword is `observations`
+rather than the conventional `evidence` because that is what the library calls
+the concept everywhere else: `observe` is the verb, `evidence` is the noun for
+the Pearl channel. There is deliberately no `evidence=` alias:
+""")
+
+py("""
+try:
+    posterior(g, intrusion, evidence={alert: True})
+except TypeError as e:
+    print(e)
+""")
+
+md("""
+`marginals` answers for every variable in one pass, which is much cheaper than
+asking one at a time:
+""")
+
+py("""
+for v, dist in marginals(g, {alert: True, calibrated: True}).items():
+    if v.is_binary:
+        print(f"{dist.p_true:6.4f}  {v.name}")
+""")
+
+md("""
+## 11. Finding a variable again
+
+`g[...]` takes the **stable id**. `by_name` takes the display name.
+""")
+
+py("""
+print(phish.id, "|", phish.name)
+print(g["v0"] is phish, g.by_id("v0") is phish, g.by_name(phish.name) is phish)
+""")
+
+md("""
+The subscript uses the id because that is the key that **survives what a
+consumer does to the document** — `name` is content a decorator rewrites. A key
+that meant either would have to resolve a collision silently, so both errors
+cross-hint instead:
+""")
+
+py("""
+for call in (lambda: g[phish.name], lambda: g.by_name("v0")):
+    try:
+        call()
+    except KeyError as e:
+        print(e)
+""")
+
+md("""
+Renaming is safe, and it moves the name index with it. The id does not move —
+which is the whole reason identity and content are separate fields:
+""")
+
+py("""
+original = phish.name
+phish.name = "Marek's credential was phished"
+
+print("by new name:", g.by_name("Marek's credential was phished") is phish)
+print("by id:      ", g["v0"] is phish, "  id still", phish.id)
+try:
+    g.by_name(original)
+except KeyError as e:
+    print("old name:  ", e)
+phish.name = original
+""")
+
+md("""
+## 12. Interchange
+
+`to_json` / `from_json`. The CPD field is a **tagged union** — `table`,
+`definition`, `independent_evidence` — and `"type": "table"` means *authored* as
+a table, never *compiled* to one. The writer never calls `as_table()`.
+""")
+
+py("""
+doc = to_json(g)
+print(f"{len(doc):,} bytes")
+print(doc[:400], "...")
+""")
+
+py("""
+import json
+parsed = json.loads(doc)
+for cpd in parsed["cpds"]:
+    print(f'{cpd["variable"]:>5}  {cpd["cpd"]["type"]}')
+""")
+
+md("""
+The definitional node serialises as what it *is*, not as the table it would
+flatten to — the operator survives, which is what lets a consumer put the node
+into words:
+""")
+
+py("""
+next(c["cpd"] for c in parsed["cpds"] if c["cpd"]["type"] == "definition")
+""")
+
+md("""
+The **semantics** round-trip exactly — every number, every operator, every gate:
+""")
+
+py("""
+back = from_json(doc)
+print(float(posterior(back, back.by_name(intrusion.name), {back.by_name(alert.name): True})))
+print(float(posterior(g, intrusion, {alert: True})))
+""")
+
+md("""
+The **bytes** are a stronger claim, and one this graph does not satisfy:
+""")
+
+py("""
+import difflib
+again = to_json(back)
+print("byte-identical:", again == doc)
+for line in list(difflib.unified_diff(doc.splitlines(), again.splitlines(),
+                                      lineterm="", n=0))[:9]:
+    print(line)
+""")
+
+md("""
+**This is a live defect, and the notebook found it.** Only the *order of the
+edge list* differs — no value moved. The cause: the reader builds evidence nodes
+(and the edge each one needs) *before* it replays the document's edge list, so on
+reload the evidence edge lands first no matter where it was originally. Here
+`add_evidence` was called in §9, after the alert edges; on reload it comes back
+first.
+
+    a.add_evidence(...) BEFORE the other edges  ->  byte-identical
+    a.add_evidence(...) AFTER  the other edges  ->  not
+
+Both shipped example documents round-trip byte-identically, and there is a test
+pinning that — but they do it **by luck of the order they were built in**, not by
+design. The fix is for the emitter to sort edges canonically instead of by
+insertion, so the property stops depending on how the graph was assembled.
+
+Until then, read the guarantee as: *semantics* round-trip exactly, and *bytes*
+round-trip for documents built evidence-first.
+""")
+
+md("""
+## 13. Looking at it
+
+`to_text` needs no dependencies at all. `render` needs matplotlib, which is the
+one optional extra.
+""")
+
+py("""
+print(to_text(g, {alert: True}))
+""")
+
+py("""
+import matplotlib
+matplotlib.rcParams["figure.figsize"] = (13, 8)
+render(g, {alert: True, calibrated: True});
+""")
+
+md("""
+## 14. The invariants, by breaking them
+
+The error messages are part of the design. Each of these is a state the library
+refuses to be in.
+""")
+
+md("""
+**A node's incoming edges are either all constitutive or none are.** A
+constitutive edge says "this is part of what that node *means*", which is not a
+thing you can half-do.
+""")
+
+py("""
+try:
+    maintenance.causes(intrusion)             # a causal edge into a definitional node
+except ValueError as e:
+    print(e)
+print()
+try:
+    phish.constitutes(odd_login)              # a constitutive edge into an ordinary node
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+**A definitional node's impossible cells are exactly `0.0`.** The `Definition`
+class makes that structural; the emitter still checks, as a backstop for tables
+written by hand:
+""")
+
+py("""
+h = CausalGraph("hand-built")
+x, y = h.add_variable("x"), h.add_variable("y")
+x.set_prior(0.5); y.set_prior(0.5)
+c = h.add_definitional("c")
+x.constitutes(c); y.constitutes(c)
+c.set_cpd(CPT(causes=(x, y), table=[[1e-12, 1e-12], [1e-12, 1.0]]))
+try:
+    to_json(h)
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+**Names are unique, and a rename is held to the same rule** — a rename able to
+do what `add` forbids would leave the name index unable to represent the result:
+""")
+
+py("""
+try:
+    vpn.name = phish.name
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+**An id is read-only once the variable is in a graph.** It is the one field
+whose entire purpose is not to move:
+""")
+
+py("""
+try:
+    phish.id = "v99"
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+**Cycles**, and **a CPD whose rows do not sum to 1**:
+""")
+
+py("""
+try:
+    odd_login.causes(phish)
+except ValueError as e:
+    print(e)
+print()
+try:
+    h2 = CausalGraph("bad rows")
+    z = h2.add_variable("z")
+    z.set_prior(0.6)
+    h2.set_cpd(z, {(): (0.6, 0.6)})
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+## 15. One idiom, three places: interpose a node
+
+Where a CPD cannot express a shape, the answer is **a node**, not a richer CPD.
+All three cases below are the same move, and an interposed node has a property a
+CPD parameter does not: it is **visible**. It can be observed, argued about and
+attacked — which for a debate benchmark is the point, not a side effect.
+""")
+
+md("""
+**(a) A second undercutter.** `IndependentEvidence` carries one gate, so
+"A supports H but is undercut by U1; B supports H but is undercut by U2" does
+not fit. Give one of them its own node:
+""")
+
+py("""
+idiom = CausalGraph("two undercutters")
+A = idiom.add_variable("A"); B = idiom.add_variable("B")
+U1 = idiom.add_variable("U1"); U2 = idiom.add_variable("U2")
+for v in (A, B, U1, U2):
+    v.set_prior(0.5)
+
+A_prime = idiom.add_variable("A', the surviving force of A")
+A.causes(A_prime); U1.causes(A_prime)
+A_prime.set_cpd(IndependentEvidence(A_prime, [A, U1], baseline=0.02,
+                                    weights={A: 50.0},
+                                    gate=Gate(U1, modulates=A, weight=1.0)))
+
+H = idiom.add_variable("H")
+A_prime.causes(H); B.causes(H); U2.causes(H)
+H.set_cpd(IndependentEvidence(H, [A_prime, B, U2], baseline=0.05,
+                              weights={A_prime: 8.0, B: 6.0},
+                              gate=Gate(U2, modulates=B, weight=1.0)))
+
+for label, u1, u2 in (("neither undercutter fires", False, False),
+                      ("U1 fires (A removed)     ", True,  False),
+                      ("U2 fires (B removed)     ", False, True),
+                      ("both fire                ", True,  True)):
+    obs = {A: True, B: True, U1: u1, U2: u2}
+    print(f"{label}: {float(posterior(idiom, H, obs)):.4f}")
+""")
+
+md("""
+**(b) An exception to a definition.** `Definition` has no exception parameter,
+deliberately. A pure conjunction `D` feeds `D' = D AND NOT X`.
+
+The reason is about what this is *for* rather than about parsimony: an anonymous
+exception probability is a claim nobody can contest, whereas an exception node
+is a claim a debater can attack. "The exception applies here" is exactly the move
+the protocol exists to elicit.
+""")
+
+py("""
+exc = CausalGraph("exception")
+p1, p2 = exc.add_variable("premise 1"), exc.add_variable("premise 2")
+X = exc.add_variable("the recognised exception applies")
+for v in (p1, p2, X):
+    v.set_prior(0.5)
+
+D = exc.add_definitional("both premises hold")
+p1.constitutes(D); p2.constitutes(D)
+D.set_cpd(Definition(all_of, over=[p1, p2]))
+
+D_prime = exc.add_definitional("the rule fires")
+D.constitutes(D_prime); X.constitutes(D_prime)
+D_prime.set_cpd(Definition(all_of, over=[D, (X, False)]))
+
+for applies in (False, True):
+    obs = {p1: True, p2: True, X: applies}
+    print(f"premises hold, exception {str(applies):5}: "
+          f"{float(posterior(exc, D_prime, obs)):.1f}")
+""")
+
+md("""
+**(c) Nested structure.** A `Definition` operator sees a *count*, so
+`A and (B or C)` is not expressible in one — and is not meant to be. One
+definition per level:
+""")
+
+py("""
+nest = CausalGraph("nested")
+na, nb, nc = (nest.add_variable(n) for n in "ABC")
+for v in (na, nb, nc):
+    v.set_prior(0.5)
+
+inner = nest.add_definitional("B or C")
+nb.constitutes(inner); nc.constitutes(inner)
+inner.set_cpd(Definition(any_of, over=[nb, nc]))
+
+outer = nest.add_definitional("A and (B or C)")
+na.constitutes(outer); inner.constitutes(outer)
+outer.set_cpd(Definition(all_of, over=[na, inner]))
+
+for bits in [(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1)]:
+    obs = dict(zip((na, nb, nc), (bool(x) for x in bits)))
+    print(bits, "->", float(posterior(nest, outer, obs)))
+""")
+
+md("""
+## 16. Loops are the general case
+
+A confounder is a **common parent**, and that is how correlation between two
+things neither of which causes the other gets represented. Two common parents
+with two common children is already an undirected **cycle**.
+""")
+
+py("""
+loop = CausalGraph("confounded")
+maint2 = loop.add_variable("maintenance window")
+intr2 = loop.add_variable("intrusion")
+maint2.set_prior(0.20); intr2.set_prior(0.05)
+
+siem = loop.add_variable("SIEM alert")
+net = loop.add_variable("outbound traffic is high")
+for child, base, w_i, w_m in ((siem, 0.02, 40.0, 5.0), (net, 0.05, 12.0, 9.0)):
+    intr2.causes(child); maint2.causes(child)
+    child.set_cpd(IndependentEvidence(child, [intr2, maint2], baseline=base,
+                                      weights={intr2: w_i, maint2: w_m}))
+
+print("the DAG is acyclic, but undirected it is a 4-cycle:")
+print("   intrusion -> SIEM  <- maintenance -> traffic <- intrusion")
+""")
+
+md("""
+Neither child causes the other, yet observing one moves the other — the
+information travels up through the shared parents and back down. This is
+**explaining away** and it is the reason confounders cannot be handled by
+reasoning along edges one at a time:
+""")
+
+py("""
+for label, query, obs in (
+        ("P(traffic high)                   ", net,   {}),
+        ("P(traffic high | alert)           ", net,   {siem: True}),
+        ("P(traffic high | alert, intrusion)", net,   {siem: True, intr2: True}),
+        ("", None, None),
+        ("P(intrusion | alert)              ", intr2, {siem: True}),
+        ("P(intrusion | alert, maintenance) ", intr2, {siem: True, maint2: True})):
+    if query is None:
+        print()
+        continue
+    print(f"{label} = {float(posterior(loop, query, obs)):.4f}")
+""")
+
+md("""
+The **last** line is the one to sit with. An alert raises the intrusion estimate
+to `0.44`; learning a maintenance window was running pulls it back to `0.31`,
+because maintenance now accounts for the alert. Nothing about the intrusion
+changed — a *different* explanation got more likely. That is explaining away, and
+it is why a confounder cannot be handled by reasoning along one edge at a time.
+
+Exact enumeration gets this right without being told the graph is loopy, because
+it never reasons edge by edge in the first place.
+
+That is also what it costs. **Everything here is exact enumeration over the
+joint**, which is why the answers are trustworthy and why they will not scale.
+""")
+
+py("""
+sizes = {v.name: len(v.states) for v in g.variables}
+total = 1
+for n in sizes.values():
+    total *= n
+print(f"this graph: {len(g.variables)} variables, {total:,} joint states")
+
+from probability_flow.inference import MAX_JOINT_STATES
+print(f"the ceiling: {MAX_JOINT_STATES:,} states -- about 22 binary variables")
+print("Past that it refuses, rather than quietly taking a very long time.")
+""")
+
+md("""
+## 17. What is not here
+
+Said plainly, because absence is easy to mistake for "not supported yet" when it
+is sometimes "not decided yet".
+
+- **Correlated evidence has no v1 form.** Two reports that share a source are
+  not independent, and there is no CPD that says so. Today you model the shared
+  source as a node — which is the interpose idiom again, and it works — but
+  nothing *checks* that you did.
+- **No noisy-OR.** `IndependentEvidence` is additive in log-odds, which is the
+  logistic form, not the noisy-OR form. They are different claims.
+- **No asymmetric structured CPD.** A multi-parent causal node that is neither
+  additive nor a symmetric predicate still writes a full table, and the document
+  grows as `2**k` with nothing warning you.
+- **No fast inference.** No belief propagation, no junction tree, no sampling.
+  The ceiling above is the whole story, and loopy BP would have to contend with
+  exactly the cycles in §16.
+- **No removal.** No `clear_cpd`, no `remove_edge`, no `remove_variable`. Build
+  forward, or build again — which §3 made concrete.
+- **`exception` is not a `Definition` parameter**, by decision rather than by
+  omission. See §15(b).
+
+The format document, `docs/causal-graph-format.md`, keeps its own
+**Reservations** section in the same spirit. It is worth reading before building
+anything large on top of this.
+""")
+
+# ===========================================================================
+
+nb = {
+    "cells": [
+        {"cell_type": "markdown", "metadata": {}, "source": src.splitlines(True)}
+        if kind == "md" else
+        {"cell_type": "code", "execution_count": None, "metadata": {},
+         "outputs": [], "source": src.splitlines(True)}
+        for kind, src in CELLS
+    ],
+    "metadata": {
+        "kernelspec": {"display_name": "Python 3", "language": "python",
+                       "name": "python3"},
+        "language_info": {"name": "python", "pygments_lexer": "ipython3"},
+    },
+    "nbformat": 4,
+    "nbformat_minor": 5,
+}
+
+out = pathlib.Path(__file__).parent / "tour.ipynb"
+out.write_text(json.dumps(nb, indent=1) + "\n")
+code = sum(1 for k, _ in CELLS if k == "py")
+print(f"wrote {out} -- {len(CELLS)} cells ({code} code, {len(CELLS) - code} markdown)")
