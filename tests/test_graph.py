@@ -42,13 +42,80 @@ def test_prior_on_a_caused_variable_is_refused():
         g.set_prior(b, 0.5)
 
 
-def test_structure_comes_before_parameters():
+def test_adding_a_parent_clears_a_table_with_a_warning():
+    """This used to raise, and raising left no way back -- there is no clear_cpd,
+    so the only recovery was rebuilding the graph. Now it clears and says so."""
+    g = CausalGraph()
+    a, b, c = (g.add_variable(n) for n in "ABC")
+    a.set_prior(0.3)
+    b.set_prior(0.4)
+    g.add_edge(a, c)
+    g.set_cpd(c, {(False,): 0.1, (True,): 0.9})
+    g.check()                                     # complete before
+
+    with pytest.warns(UserWarning, match="was CLEARED"):
+        g.add_edge(b, c)
+
+    assert g.parents(c) == (a, b)
+    with pytest.raises(ValueError, match=r"still need a CPD: 'C'"):
+        g.check()                                 # and loudly incomplete after
+    g.set_cpd(c, {(False, False): 0.1, (False, True): 0.2,
+                  (True, False): 0.3, (True, True): 0.9})
+    g.check()
+
+
+def test_the_warning_says_what_was_cleared_and_what_to_do():
     g = CausalGraph()
     a, b, c = (g.add_variable(n) for n in "ABC")
     g.add_edge(a, c)
     g.set_cpd(c, {(False,): 0.1, (True,): 0.9})
-    with pytest.raises(ValueError, match="already has a CPD"):
+    with pytest.warns(UserWarning) as caught:
         g.add_edge(b, c)
+    message = str(caught[0].message)
+    assert "Table was CLEARED" in message
+    assert "written for (A)" in message          # what it was written for
+    assert "Set a new CPD for 'C' over (A, B)" in message
+    assert "every query on this graph will fail" in message
+
+
+def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
+    """Extend where the extension is the identity: LR 1.0 contributes nothing."""
+    from probability_flow import IndependentEvidence, posterior
+
+    g = CausalGraph()
+    a, b, c = (g.add_variable(n) for n in "ABC")
+    a.set_prior(0.3)
+    b.set_prior(0.4)
+    g.add_edge(a, c)
+    g.set_cpd(c, IndependentEvidence(c, [a], baseline=0.05, weights={a: 9.0}))
+    before = float(posterior(g, c))
+
+    with pytest.warns(UserWarning, match="was EXTENDED"):
+        g.add_edge(b, c)
+
+    assert g.parents(c) == (a, b)
+    g.check()                                     # no CPD was lost
+    assert float(posterior(g, c)) == before       # and no answer moved
+    assert g.cpd(c).likelihood_ratio(b) == 1.0
+
+
+def test_a_definition_is_cleared_rather_than_extended():
+    """A new constituent changes the proposition, so there is no identity."""
+    from probability_flow import Definition, all_of
+
+    g = CausalGraph()
+    a, b, c = (g.add_variable(n) for n in "ABC")
+    for v in (a, b, c):
+        v.set_prior(0.5) if v is not c else None
+    d = g.add_definitional("D")
+    a.constitutes(d)
+    b.constitutes(d)
+    d.set_cpd(Definition(all_of, over=[a, b]))
+
+    c.set_prior(0.5)
+    with pytest.warns(UserWarning, match="Definition was CLEARED"):
+        c.constitutes(d)
+    assert g.parents(d) == (a, b, c)
 
 
 def test_cpd_must_condition_on_exactly_the_parents():

@@ -124,48 +124,90 @@ print(f"P(phished)             = {float(posterior(g, phish)):.4f}")
 """)
 
 md("""
-## 3. The first wall: structure before parameters
+## 3. A second cause, and what happens to the CPD
 
-A second cause for the same effect. The shorthand cannot work here — `p_if` and
-`p_if_not` describe *one* parent, and with two parents there is no combination
-rule until you give one.
+`odd_login` already has a CPD, written for one parent. Give it a second one.
 """)
 
 py("""
+import warnings
+
 vpn = g.add_variable("The VPN had an unpatched CVE")
 vpn.set_prior(0.15)
 
-try:
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
     vpn.causes(odd_login)
+print(caught[0].message)
+""")
+
+md("""
+**The CPD was cleared, and the warning says what to do about it.** The old one
+was written for one parent; it cannot describe two, and there is nothing in it
+worth salvaging — four rows are needed and one of them is genuinely new
+information nobody has supplied.
+
+Clearing is safe rather than reckless, because the guard is downstream: a
+variable with no CPD fails every query, loudly. A warning that goes unread
+becomes an error at the next question, never a quietly wrong answer.
+""")
+
+py("""
+try:
+    posterior(g, odd_login)
 except ValueError as e:
     print(e)
 """)
 
 md("""
-Read that message carefully, because it is the rule: **adding a parent to a
-variable that already has a CPD raises.** That CPD was written for a different
-set of parents, so it is not merely incomplete, it is *about something else*.
-
-And there is no way back. There is no `clear_cpd`, so once you are here the
-recovery is to build the graph again with the structure declared first. That is
-deliberate — but it does mean the order matters more in a notebook than it does
-on paper. **Declare all the edges into a variable, then give it one CPD.**
+The shorthand is gone too, and for a reason rather than an oversight: `p_if` and
+`p_if_not` describe **one** parent, and with two there is no combination rule
+until you give one.
 """)
 
 py("""
-g = CausalGraph("Was there an intrusion on the file server last night?")
+odd_login.set_cpd(CPT(causes=[phish, vpn], table=[[0.02, 0.25],
+                                                 [0.70, 0.85]]))
+g.check()
+print("complete again:", g.is_complete)
+""")
 
-phish = g.add_variable("A staff credential was phished")
-vpn = g.add_variable("The VPN had an unpatched CVE")
-odd_login = g.add_variable("A login came from an unfamiliar country")
+md("""
+### Not every CPD has to be cleared
 
-phish.set_prior(0.04)
-vpn.set_prior(0.15)
+**Extend where the extension is the identity; clear where it is not.** An
+additive form is `logit p = logit p0 + sum_i s_i log LR_i`, so a new parent is a
+new term and `log 1 = 0` — it joins with a weight of `1.0`, contributes nothing,
+and every answer the CPD gave before is unchanged. Nothing is lost, so nothing is
+destroyed:
+""")
 
-phish.causes(odd_login)                       # structure only, no numbers
-vpn.causes(odd_login)
+py("""
+demo_ext = CausalGraph("extend")
+d1, d2 = demo_ext.add_variable("d1"), demo_ext.add_variable("d2")
+d1.set_prior(0.3); d2.set_prior(0.4)
+kid = demo_ext.add_variable("kid")
+d1.causes(kid)
+kid.set_cpd(IndependentEvidence(kid, [d1], baseline=0.05, weights={d1: 9.0}))
+before = float(posterior(demo_ext, kid))
 
-g.parents(odd_login)
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    d2.causes(kid)
+print(caught[0].message)
+print()
+print(f"P(kid) before {before:.6f}, after {float(posterior(demo_ext, kid)):.6f}")
+print("LR of the new parent:", demo_ext.cpd(kid).likelihood_ratio(d2))
+""")
+
+md("""
+A `Definition` is cleared rather than extended, and that follows from the same
+rule rather than from a list of class names: a new constituent changes the
+proposition the node denotes, so there is no identity extension to be had.
+
+**Structure before parameters is still the advice** — declaring a node's parents
+and then writing one CPD over them is the order that never surprises anyone. It
+is now advice rather than a wall.
 """)
 
 md("""
@@ -475,10 +517,10 @@ md("""
 contributes nothing on its own. That is the usual shape for a parent that exists
 to *gate* another edge, and it gets its job in §8.
 
-Note what §3 forced here. `calibrated` had to be declared as a parent of `alert`
-**now**, before there was any story reason for it, because once `alert` has a
-CPD no parent can be added. A narrative build cannot introduce a cause when the
-story reaches it — the parent set has to be complete up front.
+It did not have to be declared here. Because `alert` carries an additive CPD, it
+could have been added later and the CPD would have extended to meet it — §3. It
+is here because the story is clearer with the whole detector introduced at once,
+which is a writing choice rather than a constraint.
 """)
 
 md("""
@@ -1161,8 +1203,8 @@ is sometimes "not decided yet".
 - **No fast inference.** No belief propagation, no junction tree, no sampling.
   The ceiling above is the whole story, and loopy BP would have to contend with
   exactly the cycles in §16.
-- **No removal.** No `clear_cpd`, no `remove_edge`, no `remove_variable`. Build
-  forward, or build again — which §3 made concrete.
+- **No removal.** No `remove_edge`, no `remove_variable`, and no way to drop a
+  parent once added. Adding one is now recoverable (§3); taking one away is not.
 - **`exception` is not a `Definition` parameter**, by decision rather than by
   omission. See §15(b).
 

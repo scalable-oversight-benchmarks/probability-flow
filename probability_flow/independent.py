@@ -175,6 +175,23 @@ class IndependentEvidence(CPD):
         p_true = 1.0 / (1.0 + math.exp(-log_odds))
         return (1.0 - p_true, p_true)
 
+    extensible = True
+
+    def extended_to(self, parents):
+        """A new parent joins with **LR 1.0**, which contributes nothing.
+
+        `logit p = logit p0 + sum_i s_i log LR_i`, so a new parent is a new term
+        and `log 1 = 0`. Every answer this CPD gave before is unchanged -- which
+        is exactly why adding a parent here does not have to destroy it, where
+        adding one to a table does.
+        """
+        out = IndependentEvidence.__new__(IndependentEvidence)
+        out.__dict__.update(self.__dict__)
+        out.parents = tuple(parents)
+        out.weights = {id(p): self.weights.get(id(p), 1.0) for p in parents}
+        out._log_w = {k: math.log(v) for k, v in out.weights.items()}
+        return out
+
     def reorder(self, parents):
         """Only the parent tuple moves: weights are keyed by identity and the
         gate names its parents by object, so nothing else carries an order."""

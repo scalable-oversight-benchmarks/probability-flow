@@ -97,9 +97,22 @@ caused variable cannot also carry a prior — the illegal state is unrepresentab
 rather than validated against. `set_prior` is a convenience for the zero-parent
 case and refuses a variable that has causes.
 
-**Structure before parameters.** Adding a cause to a variable that already has a
-CPD raises, because that CPD was written for a different set of parents. You find
-out at the line that caused it rather than at query time.
+**Extend where the extension is the identity, clear where it is not.** Adding a
+cause to a variable that already has a CPD used to raise — and raising left no way
+back, since there is no `clear_cpd`, so the only recovery was rebuilding the
+graph. Now it depends on the CPD, and the test is whether the extension changes
+what the CPD says:
+
+- an **additive** form takes a new term with `LR 1.0`, which contributes nothing,
+  so it is **extended** and every answer it gave is unchanged;
+- a **table** would gain rows nobody wrote and a **definition** would gain a
+  constituent that changes the proposition, so both are **cleared**, with a
+  warning naming what was lost and what to write next.
+
+Clearing is safe because the guard is downstream: a variable with no CPD fails
+`check()` and every query, loudly. An unread warning becomes an error at the next
+question, never a quietly wrong answer. *Structure before parameters* is still the
+advice — it is now advice rather than a wall.
 
 ## Inference
 

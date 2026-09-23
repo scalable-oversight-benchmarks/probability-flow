@@ -88,6 +88,21 @@ class CPD(ABC):
         )
         return f"({inner})"
 
+    #: Whether a new parent can be added to this CPD **without changing what it
+    #: says**. That is the test, and it is not a taste call: an additive form
+    #: extended with LR 1.0 is the identity, so every existing answer survives,
+    #: while a table gains rows nobody wrote and a definition gains a constituent
+    #: that changes the proposition. Where no identity extension exists, the CPD
+    #: is cleared with a warning rather than silently reinterpreted.
+    extensible = False
+
+    def extended_to(self, parents) -> "CPD":
+        """This CPD conditioned on `parents`, which adds one to its current set."""
+        raise ValueError(
+            f"{type(self).__name__} cannot take another parent without changing "
+            "what it says; it has to be written again"
+        )
+
     def reorder(self, parents) -> "CPD":
         """Return this CPD with its conditioning set written in `parents` order.
 

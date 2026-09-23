@@ -19,6 +19,8 @@ parents.  Getting told immediately beats discovering it at query time.
 
 from __future__ import annotations
 
+import warnings
+
 from .cpd import CPD, CPT, Table
 from .definition import Definition
 from .definition import _bind as _bind_definition
@@ -131,13 +133,6 @@ class CausalGraph:
                 f"({effect.name!r} already causes {cause.name!r}); a causal graph "
                 "must be acyclic"
             )
-        if id(effect) in self._cpds:
-            raise ValueError(
-                f"cannot add the parent {cause.name!r} to {effect.name!r}: it already "
-                f"has a CPD, which was written for the parents "
-                f"({', '.join(p.name for p in self._parents[id(effect)]) or 'none'}). "
-                "Build the structure first, then set CPDs."
-            )
         edge = kind(cause, effect)
         self._check_kind(edge, effect)
         # Both lists are kept in VARIABLE-POSITION order, not edge-insertion
@@ -152,7 +147,48 @@ class CausalGraph:
         self._children[id(cause)].append(effect)
         self._children[id(cause)].sort(key=self._position_of)
         self._edges[(id(cause), id(effect))] = edge
+        self._reconcile_cpd(effect, cause)
         return edge
+
+    def _reconcile_cpd(self, effect: Variable, added: Variable) -> None:
+        """The effect just gained a parent. Extend its CPD, or clear it.
+
+        **Extend where the extension is the identity, clear where it is not.**
+        An additive form takes a new term with LR 1.0 and every answer it gave
+        before is unchanged; a table would gain rows nobody wrote, and a
+        definition would gain a constituent that changes the proposition. So the
+        rule is per-CPD, and it follows from the arithmetic rather than being a
+        list of class names.
+
+        Clearing is safe because the downstream guard already exists: a variable
+        with no CPD fails `check()` and every query, loudly. A warning that goes
+        unread cannot turn into a quietly wrong answer -- only into an error at
+        the next question.
+        """
+        cpd = self._cpds.get(id(effect))
+        if cpd is None:
+            return
+        parents = tuple(self._parents[id(effect)])
+        if cpd.extensible:
+            self._cpds[id(effect)] = cpd.extended_to(parents)
+            warnings.warn(
+                f"{effect.name!r} gained the parent {added.name!r}, and its "
+                f"{type(cpd).__name__} was EXTENDED with a weight of 1.0 -- which "
+                f"contributes nothing, so every answer is unchanged. Give "
+                f"{added.name!r} a weight if it should carry evidence.",
+                stacklevel=4,
+            )
+            return
+        del self._cpds[id(effect)]
+        warnings.warn(
+            f"{effect.name!r} gained the parent {added.name!r}, and its "
+            f"{type(cpd).__name__} was CLEARED -- it was written for "
+            f"({', '.join(p.name for p in parents if p is not added) or 'nothing'})"
+            f" and cannot describe {len(parents)} parents. Set a new CPD for "
+            f"{effect.name!r} over ({', '.join(p.name for p in parents)}); until "
+            "you do, every query on this graph will fail.",
+            stacklevel=4,
+        )
 
     @staticmethod
     def _check_kind(edge: Edge, effect: Variable) -> None:
