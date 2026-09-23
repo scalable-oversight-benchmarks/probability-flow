@@ -31,6 +31,7 @@ class CausalGraph:
         self.name = name
         self._variables: "list[Variable]" = []
         self._by_name: "dict[str, Variable]" = {}
+        self._position: "dict[int, int]" = {}
         self._by_id: "dict[str, Variable]" = {}
         #: Free-form provenance emitted at the top of a document: library
         #: version, generator identity, and a seed where one exists. The seed is
@@ -92,6 +93,7 @@ class CausalGraph:
         self._variables.append(variable)
         self._by_name[variable.name] = variable
         self._by_id[variable.id] = variable
+        self._position[id(variable)] = len(self._variables) - 1
         self._parents[id(variable)] = []
         self._children[id(variable)] = []
         return variable
@@ -138,8 +140,17 @@ class CausalGraph:
             )
         edge = kind(cause, effect)
         self._check_kind(edge, effect)
+        # Both lists are kept in VARIABLE-POSITION order, not edge-insertion
+        # order. Parent order is semantically load-bearing -- it is the nesting
+        # order of a table's rows and the key order of a positional dict -- so
+        # leaving it dependent on the sequence the edges happened to be added in
+        # made the same graph serialise two ways. Position order is a function of
+        # the graph. Both variables are already in the graph here, so their
+        # positions are fixed and this sort is stable for the life of the edge.
         self._parents[id(effect)].append(cause)
+        self._parents[id(effect)].sort(key=self._position_of)
         self._children[id(cause)].append(effect)
+        self._children[id(cause)].sort(key=self._position_of)
         self._edges[(id(cause), id(effect))] = edge
         return edge
 
@@ -251,15 +262,13 @@ class CausalGraph:
                     f"that CPD is for {cpd.child.name!r}, not {variable.name!r}"
                 )
             if tuple(cpd.parents) != parents:
-                raise ValueError(
-                    f"CPD for {variable.name!r} conditions on "
-                    f"({', '.join(p.name for p in cpd.parents) or 'nothing'}) but its "
-                    f"causes are ({', '.join(p.name for p in parents) or 'none'}); a "
-                    "CPD object must condition on exactly the variable's parents, in "
-                    "that order. (A ready-made CPD is taken as given -- it is "
-                    "CPT(causes=[...], table=...) that names its own order and gets "
-                    "permuted for you.)"
-                )
+                # Same set, different order: permute it, exactly as
+                # CPT(causes=[...], table=...) is permuted. Every CPD class here
+                # names its own parents, so the order it was authored in is not
+                # an input. Parent order is the graph's (variable position), and
+                # asking an author to match it would be a puzzle with no answer
+                # in the model. See CPD.reorder.
+                cpd = cpd.reorder(parents)
             cpd.validate()
         else:
             cpd = Table(variable, parents, cpd_or_rows)
@@ -417,6 +426,10 @@ class CausalGraph:
         self._by_name.pop(variable._name, None)
         self._by_name[new] = variable
         variable._name = new
+
+    def _position_of(self, variable: Variable) -> int:
+        """Where a variable sits in insertion order -- the graph's own ordering."""
+        return self._position[id(variable)]
 
     def parents(self, variable: Variable) -> "tuple[Variable, ...]":
         self._require(variable)

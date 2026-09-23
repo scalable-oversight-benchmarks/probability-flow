@@ -144,11 +144,6 @@
   ],
   "edges": [
     {
-      "source": "v6",
-      "target": "v13",
-      "kind": "causal"
-    },
-    {
       "source": "v2",
       "target": "v4",
       "kind": "causal"
@@ -169,12 +164,12 @@
       "kind": "constitutive"
     },
     {
-      "source": "v5",
+      "source": "v4",
       "target": "v6",
       "kind": "causal"
     },
     {
-      "source": "v4",
+      "source": "v5",
       "target": "v6",
       "kind": "causal"
     },
@@ -189,6 +184,11 @@
       "kind": "causal"
     },
     {
+      "source": "v12",
+      "target": "v9",
+      "kind": "causal"
+    },
+    {
       "source": "v10",
       "target": "v12",
       "kind": "causal"
@@ -199,8 +199,8 @@
       "kind": "causal"
     },
     {
-      "source": "v12",
-      "target": "v9",
+      "source": "v6",
+      "target": "v13",
       "kind": "causal"
     }
   ],
@@ -342,13 +342,13 @@
       "cpd": {
         "type": "independent_evidence",
         "parents": [
-          "v5",
-          "v4"
+          "v4",
+          "v5"
         ],
         "baseline": 0.02,
         "weights": {
-          "v5": 6.0,
-          "v4": 3.5
+          "v4": 3.5,
+          "v5": 6.0
         }
       }
     },

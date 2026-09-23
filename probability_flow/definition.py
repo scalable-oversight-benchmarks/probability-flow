@@ -229,6 +229,16 @@ class Definition(CPD):
         # Exactly 0.0 when leak is 0.0 -- structurally, not by validation.
         return (1.0 - self.leak, self.leak)
 
+    def reorder(self, parents):
+        order = self._permutation(parents)
+        out = Definition.__new__(Definition)
+        out.child = self.child
+        out.operator = self.operator
+        out.leak = self.leak
+        out.parents = tuple(parents)
+        out._satisfying = tuple(self._satisfying[i] for i in order)
+        return out
+
     def satisfying_states(self, parent):
         """The states of `parent` that satisfy it, as values rather than indices."""
         i = self.parents.index(parent)

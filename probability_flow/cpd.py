@@ -88,6 +88,34 @@ class CPD(ABC):
         )
         return f"({inner})"
 
+    def reorder(self, parents) -> "CPD":
+        """Return this CPD with its conditioning set written in `parents` order.
+
+        **Order is not an input where the form names its own.** A `CPT(causes=...)`
+        is permuted on the way in, and every class here names its parents too --
+        so requiring the author to match the graph's internal order would be a
+        puzzle with no answer in the model. Subclasses that can be permuted do
+        so; one that cannot says so rather than returning something subtly wrong.
+        """
+        raise ValueError(
+            f"{type(self).__name__} cannot be reordered, so it must be built in "
+            "the graph's own parent order: "
+            f"({', '.join(q.name for q in parents)})"
+        )
+
+    def _permutation(self, parents):
+        """Indices into `self.parents` that put them in `parents` order."""
+        mine = {id(q): i for i, q in enumerate(self.parents)}
+        if set(mine) != {id(q) for q in parents}:
+            raise ValueError(
+                f"CPD for {self.child.name!r} conditions on "
+                f"({', '.join(q.name for q in self.parents) or 'nothing'}) but "
+                f"its causes are "
+                f"({', '.join(q.name for q in parents) or 'none'}); a CPD must "
+                "condition on exactly the variable's parents."
+            )
+        return [mine[id(q)] for q in parents]
+
     def as_table(self) -> "Table":
         """Materialise to an explicit `Table`.
 
@@ -312,6 +340,12 @@ class Table(CPD):
                 f"{shown}{more}. Every combination of the causes needs a row."
             )
         self.validate()
+
+    def reorder(self, parents) -> "Table":
+        order = self._permutation(parents)
+        rows = {tuple(key[i] for i in order): value
+                for key, value in self._rows.items()}
+        return Table(self.child, tuple(parents), rows, _keys_are_indices=True)
 
     @classmethod
     def prior(cls, child, value) -> "Table":

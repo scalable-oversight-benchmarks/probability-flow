@@ -131,6 +131,26 @@ def _rows_json(cpd, parents, variable):
     return build([])
 
 
+def _canonical_edges(graph):
+    """Edges ordered by variable POSITION, target first, then source.
+
+    Not insertion order, and that is the whole point. `add_evidence` builds a
+    node and its edge in one call, and the reader does all of those *before* it
+    replays the document's edge list -- so an edge added late came back early and
+    `to_json(from_json(doc))` differed from `doc` in the edge ordering alone.
+    Both shipped examples happened to be built evidence-first and so round-tripped
+    byte-identically, which is how a false general claim stayed green.
+
+    Ordering by position makes the emission a function of the graph rather than of
+    how the graph was assembled. Target-major because it then reads in the same
+    order as `cpds`, where each entry lists its `parents` -- the edges into a node
+    appear together, next to the CPD written for them.
+    """
+    at = graph._position
+    return sorted(graph.edges(),
+                  key=lambda e: (at[id(e.target)], at[id(e.source)]))
+
+
 def _check_constitutive_zeros(graph) -> None:
     """A constitutive node's impossible cells must be exactly 0.0.
 
@@ -202,7 +222,7 @@ def to_json(graph, *, indent: int = 2) -> str:
         "edges": [
             {"source": node_ref(e.source), "target": node_ref(e.target),
              "kind": e.kind}
-            for e in graph.edges()
+            for e in _canonical_edges(graph)
         ],
         "cpds": [
             {"variable": node_ref(v), "cpd": _cpd_json(graph, v)}

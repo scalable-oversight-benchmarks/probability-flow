@@ -175,6 +175,15 @@ class IndependentEvidence(CPD):
         p_true = 1.0 / (1.0 + math.exp(-log_odds))
         return (1.0 - p_true, p_true)
 
+    def reorder(self, parents):
+        """Only the parent tuple moves: weights are keyed by identity and the
+        gate names its parents by object, so nothing else carries an order."""
+        self._permutation(parents)                 # validates the set matches
+        out = IndependentEvidence.__new__(IndependentEvidence)
+        out.__dict__.update(self.__dict__)
+        out.parents = tuple(parents)
+        return out
+
     def likelihood_ratio(self, parent) -> float:
         """The LR this parent's edge carries when the gate is absent."""
         return self.weights[id(parent)]

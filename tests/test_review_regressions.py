@@ -382,7 +382,15 @@ def test_duplicate_states_explains_the_bool_collision():
         Variable("X", states=(True, 1))
 
 
-def test_a_cpd_object_must_match_parent_order_and_the_error_says_why():
+def test_a_ready_made_cpd_is_permuted_rather_than_refused():
+    """This test used to assert the opposite, and the opposite was wrong.
+
+    A ready-made CPD naming its parents in a different order used to raise,
+    on the reasoning that only `CPT(causes=..., table=...)` names its own order.
+    But every CPD class here names its own parents, and parent order is now the
+    graph's (variable position) rather than edge-insertion order -- so matching
+    it by hand would be a puzzle with no answer in the model. It is permuted.
+    """
     from probability_flow import Table
 
     g = CausalGraph()
@@ -391,8 +399,27 @@ def test_a_cpd_object_must_match_parent_order_and_the_error_says_why():
     y.causes(z)
     rows = {(True, True): 0.9, (True, False): 0.5,
             (False, True): 0.5, (False, False): 0.1}
-    with pytest.raises(ValueError, match="names its own order and gets permuted"):
-        g.set_cpd(z, Table(z, [y, x], rows))
+
+    g.set_cpd(z, Table(z, [y, x], rows))               # reversed
+    got = dict(g.cpd(z).rows())
+    assert g.parents(z) == (x, y)
+    assert got[(1, 0)] == pytest.approx((0.5, 0.5))     # x=True, y=False
+    assert got[(0, 1)] == pytest.approx((0.5, 0.5))
+    assert got[(1, 1)] == pytest.approx((0.1, 0.9))
+    assert got[(0, 0)] == pytest.approx((0.9, 0.1))
+
+
+def test_a_cpd_over_the_wrong_parents_is_still_refused():
+    """Permuting is not the same as accepting anything."""
+    from probability_flow import Table
+
+    g = CausalGraph()
+    x, y, z = (g.add_variable(n) for n in "XYZ")
+    x.causes(z)
+    rows = {(True, True): 0.9, (True, False): 0.5,
+            (False, True): 0.5, (False, False): 0.1}
+    with pytest.raises(ValueError, match="condition on exactly the variable's parents"):
+        g.set_cpd(z, Table(z, [x, y], rows))
 
 
 # -- second review of the storage question: a live underflow bug ---------

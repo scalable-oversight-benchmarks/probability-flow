@@ -43,7 +43,7 @@ The question: *was there an intrusion on the file server last night?*
 
 py("""
 from probability_flow import (
-    CPT, CausalGraph, Definition, Gate, IndependentEvidence, Variable,
+    CPT, CausalGraph, Definition, Gate, IndependentEvidence, Table, Variable,
     all_of, any_of, at_least, at_most, exactly, marginals, posterior,
     render, to_json, from_json, to_text,
 )
@@ -802,46 +802,71 @@ next(c["cpd"] for c in parsed["cpds"] if c["cpd"]["type"] == "definition")
 """)
 
 md("""
-The **semantics** round-trip exactly — every number, every operator, every gate:
+A round trip is a **textual no-op** — re-emitting a document you just read gives
+back the same bytes, which is stronger than "equivalent":
 """)
 
 py("""
 back = from_json(doc)
-print(float(posterior(back, back.by_name(intrusion.name), {back.by_name(alert.name): True})))
-print(float(posterior(g, intrusion, {alert: True})))
+print("byte-identical:", to_json(back) == doc)
+print("same answer:   ",
+      float(posterior(back, back.by_name(intrusion.name),
+                      {back.by_name(alert.name): True})),
+      float(posterior(g, intrusion, {alert: True})))
 """)
 
 md("""
-The **bytes** are a stronger claim, and one this graph does not satisfy:
+That property is newer than it looks, and **this notebook is what found it
+missing.** Until it was fixed, `add_evidence` called *after* any other edge broke
+it: the reader builds evidence nodes and the edge each one needs before it
+replays the document's edge list, so an edge added late came back early and the
+two documents differed in edge order alone. Both shipped examples happened to be
+built evidence-first, so the test pinning the no-op stayed green over a claim
+that was false in general.
+
+The fix is that **emission is a function of the graph, not of the order it was
+assembled in** — edges are emitted in variable-position order, and a node's
+parents are kept in that order too. Which is the stronger property, and the one
+that actually makes the no-op hold:
 """)
 
 py("""
-import difflib
-again = to_json(back)
-print("byte-identical:", again == doc)
-for line in list(difflib.unified_diff(doc.splitlines(), again.splitlines(),
-                                      lineterm="", n=0))[:9]:
-    print(line)
+def build(evidence_first):
+    h = CausalGraph("order")
+    a, b = h.add_variable("a"), h.add_variable("b")
+    a.set_prior(0.3); b.set_prior(0.4)
+    c = h.add_variable("c")
+    if evidence_first:
+        a.add_evidence("w", p_if=0.9, p_if_not=0.2); a.causes(c); b.causes(c)
+    else:
+        a.causes(c); b.causes(c); a.add_evidence("w", p_if=0.9, p_if_not=0.2)
+    c.set_cpd(CPT(causes=[a, b], table=[[0.1, 0.2], [0.3, 0.4]]))
+    return h
+
+for first in (True, False):
+    d = to_json(build(first))
+    print(f"evidence-{'first' if first else 'last '}: round-trips  "
+          f"{to_json(from_json(d)) == d}")
+print("the two build orders emit the same document:",
+      to_json(build(True)) == to_json(build(False)))
 """)
 
 md("""
-**This is a live defect, and the notebook found it.** Only the *order of the
-edge list* differs — no value moved. The cause: the reader builds evidence nodes
-(and the edge each one needs) *before* it replays the document's edge list, so on
-reload the evidence edge lands first no matter where it was originally. Here
-`add_evidence` was called in §9, after the alert edges; on reload it comes back
-first.
+Because parent order is the graph's rather than yours, a ready-made CPD naming
+its parents in some other order is **permuted** rather than refused — the same
+rule `CPT(causes=[...], table=...)` already followed:
+""")
 
-    a.add_evidence(...) BEFORE the other edges  ->  byte-identical
-    a.add_evidence(...) AFTER  the other edges  ->  not
-
-Both shipped example documents round-trip byte-identically, and there is a test
-pinning that — but they do it **by luck of the order they were built in**, not by
-design. The fix is for the emitter to sort edges canonically instead of by
-insertion, so the property stops depending on how the graph was assembled.
-
-Until then, read the guarantee as: *semantics* round-trip exactly, and *bytes*
-round-trip for documents built evidence-first.
+py("""
+perm = CausalGraph("permute")
+pa, pb = perm.add_variable("a"), perm.add_variable("b")
+pa.set_prior(0.5); pb.set_prior(0.5)
+pc = perm.add_variable("c")
+pa.causes(pc); pb.causes(pc)
+perm.set_cpd(pc, Table(pc, [pb, pa], {(True, True): 0.9, (True, False): 0.5,
+                                      (False, True): 0.2, (False, False): 0.1}))
+print("graph parent order:", [v.name for v in perm.parents(pc)])
+print("P(c | a=True, b=False) =", float(posterior(perm, pc, {pa: True, pb: False})))
 """)
 
 md("""

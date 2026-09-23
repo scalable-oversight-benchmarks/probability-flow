@@ -271,3 +271,72 @@ def test_by_id_is_the_consumer_entry_point_for_the_id_scheme():
 
     with pytest.raises(KeyError, match="no variable with id 'nope'"):
         g.by_id("nope")
+
+
+# -- emission is a function of the GRAPH, not of how it was built ------------
+
+
+def _two_ways(evidence_first):
+    """The same graph, assembled in two orders."""
+    from probability_flow import CPT
+
+    g = CausalGraph("order")
+    a, b = g.add_variable("a"), g.add_variable("b")
+    a.set_prior(0.3)
+    b.set_prior(0.4)
+    c = g.add_variable("c")
+    if evidence_first:
+        a.add_evidence("w", p_if=0.9, p_if_not=0.2)
+        a.causes(c)
+        b.causes(c)
+    else:
+        a.causes(c)
+        b.causes(c)
+        a.add_evidence("w", p_if=0.9, p_if_not=0.2)
+    c.set_cpd(CPT(causes=[a, b], table=[[0.1, 0.2], [0.3, 0.4]]))
+    return g
+
+
+@pytest.mark.parametrize("evidence_first", [True, False],
+                         ids=["evidence-first", "evidence-LAST"])
+def test_a_document_round_trips_whichever_order_it_was_built_in(evidence_first):
+    """The defect: `add_evidence` after any other edge broke the textual no-op.
+
+    The reader builds evidence nodes and their edges BEFORE replaying the
+    document's edge list, so an edge added late came back early. Both shipped
+    examples happen to be built evidence-first, so the test that only saw them
+    stayed green over a false general claim -- which is why this one is
+    parametrised on the order rather than picking one.
+    """
+    doc = _two_ways(evidence_first).to_json()
+    assert CausalGraph.from_json(doc).to_json() == doc
+
+
+def test_the_build_order_does_not_reach_the_document_at_all():
+    """Stronger than the no-op, and the property that makes it hold: emission
+    is a function of the graph, not of the sequence it was assembled in."""
+    assert _two_ways(True).to_json() == _two_ways(False).to_json()
+
+
+def test_edges_are_emitted_in_variable_position_order():
+    doc = json.loads(_two_ways(False).to_json())
+    at = {v["id"]: i for i, v in enumerate(doc["variables"])}
+    keys = [(at[e["target"]], at[e["source"]]) for e in doc["edges"]]
+    assert keys == sorted(keys)
+
+
+def test_parent_order_follows_variable_position_not_edge_insertion():
+    from probability_flow import CPT
+
+    g = CausalGraph("parents")
+    first, second = g.add_variable("first"), g.add_variable("second")
+    kid = g.add_variable("kid")
+    first.set_prior(0.5)
+    second.set_prior(0.5)
+    second.causes(kid)                     # the LATER variable, edged first
+    first.causes(kid)
+    assert g.parents(kid) == (first, second)
+
+    # and a CPD naming the other order is permuted rather than refused
+    kid.set_cpd(CPT(causes=[second, first], table=[[0.1, 0.2], [0.3, 0.4]]))
+    assert dict(g.cpd(kid).rows())[(1, 0)] == pytest.approx((0.8, 0.2))

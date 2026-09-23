@@ -175,6 +175,25 @@ Note both endpoints are **ids**, never names.
 `kind` is `"causal"` or `"constitutive"`. The set is open by design — **reject an
 unknown kind rather than assuming it is causal.**
 
+### Ordering is canonical, and a reader may rely on it
+
+**Edges are emitted in variable-position order, target first then source** — the
+edges into a node appear together, in the same order as `cpds`, where each entry
+lists its `parents`. **`parents` follows the same order.**
+
+This is a property of the writer, not a courtesy: it makes emission **a function
+of the graph rather than of the order the graph was assembled in**, which is what
+makes the round trip below a textual no-op. It was not always so. Edges were
+emitted in insertion order, and because a reader must build an evidence node and
+its edge together — before it can replay the document's edge list — an edge added
+late came back early. The two shipped examples happened to be built
+evidence-first and so round-tripped byte-identically, which kept a false general
+claim green. A document built evidence-last did not.
+
+A reader does **not** have to preserve this order internally, and nothing checks
+that it did; it has to re-emit in it. Ordering carries no meaning beyond `parents`
+indexing `rows`.
+
 ### The constitutive invariant
 
 A node's incoming edges are **either all constitutive or none are**. A
@@ -227,8 +246,10 @@ One per variable, as a **tagged union**:
 then `v3` (hour: 9/13/17). Every reference is an **id**.
 
 - `parents` is **declared here**, in the order `rows` is indexed, and must equal
-  the variable's incoming edge sources. Declaring it in the same object is what
-  makes row order unambiguous without depending on edge order.
+  the variable's incoming edge sources as a **set**. Declaring it in the same
+  object is what makes row order unambiguous without depending on edge order — a
+  reader that holds parents in a different order permutes the rows rather than
+  refusing the document. The writer emits them in variable-position order.
 - `rows` is nested by parent in `parents` order, `len(states)` deep. The leaf is
   a **full distribution over the child's states** in `states` order, summing to 1
   within `1e-6`. Rows are taken **as given**, not renormalised.
