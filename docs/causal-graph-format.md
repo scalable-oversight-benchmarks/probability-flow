@@ -76,6 +76,18 @@ context as the `description`. Identity is untouched by decoration, so
 Renaming every node in a document breaks nothing — there is a test for exactly
 that.
 
+*That claim was true of references inside a document and false of the library's
+in-memory name index for longer than anyone checked: the index was built when a
+variable was added and never updated, so after a rename a lookup by the current
+name failed while the obsolete name still resolved. It is fixed and tested. Worth
+stating because "non-destructive by construction" was said more than once while
+the one operation the first consumer performs was quietly broken — the guarantee
+was about the format, and it was being heard as a guarantee about the library.*
+
+In the library, the id is also the subscript key: `g["v0"]` takes an id and
+`g.by_name(...)` takes a display name, so the canonical in-memory accessor uses
+the same key the document does.
+
 **Edges are never referenced at all.** Nothing points at an edge: a gate names
 the *parent* whose weight it selects, and the edge is implicit in (that parent →
 this child). Pairs identify edges uniquely because a node cannot be both an

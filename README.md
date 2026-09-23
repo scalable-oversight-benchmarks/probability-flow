@@ -72,6 +72,13 @@ Everything has a graph-level spelling too (`g.add_edge`, `g.set_cpd`,
 `posterior(g, v, observations)`); the variable-level ones are the same calls with the
 graph filled in.
 
+**Looking a variable back up: `g["v0"]` takes the stable id**, and `g.by_name(...)`
+takes the display name. The subscript uses the id because that is the key that
+survives what a consumer does to a document — `name` is content a decorator
+rewrites. Renaming is safe and moves the name index with it: `v.name = "..."` is
+the supported spelling, ids never move, and a name that is already taken is
+refused exactly as `add` refuses it.
+
 `to_text(g)` prints the structure, every CPD row and the current beliefs, with no
 dependencies. `render(g)` draws it with matplotlib, causes above
 effects and observed variables highlighted.

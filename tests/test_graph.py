@@ -104,9 +104,9 @@ def test_check_names_what_is_missing():
 
 def test_lookup_by_name():
     g, a, b = chain()
-    assert g["A"] is a
+    assert g.by_name("A") is a
     with pytest.raises(KeyError, match="no variable named"):
-        g["Nope"]
+        g.by_name("Nope")
 
 
 def test_the_graph_stores_no_hypothesis():
@@ -128,3 +128,113 @@ def test_a_cycle_is_reported_as_a_cycle_even_when_the_node_has_a_cpd():
     y.causes(z)
     with pytest.raises(ValueError, match="would close a cycle"):
         z.causes(x)
+
+
+# -- renaming, and the two indexes that have to move with it -----------------
+
+def test_renaming_moves_the_name_index_with_it():
+    """The bug: the index was built on add and never updated.
+
+    After a rename the subscript FAILED on the current name and silently
+    SUCCEEDED on the obsolete one -- returning the right object under a key that
+    no longer described it. Renaming is the NL wrapper's entire job.
+    """
+    g = CausalGraph("rename")
+    v = g.add_variable("placeholder A")
+
+    v.name = "Alice took the key"
+
+    assert g.by_name("Alice took the key") is v
+    with pytest.raises(KeyError, match="no variable named 'placeholder A'"):
+        g.by_name("placeholder A")
+    assert "placeholder A" not in g._by_name
+
+
+def test_renaming_leaves_the_id_alone():
+    """Both keys, as asked: the id is what survives the rename."""
+    g = CausalGraph("rename")
+    v = g.add_variable("placeholder A")
+    ident = v.id
+
+    v.name = "Alice took the key"
+
+    assert g[ident] is v
+    assert g.by_id(ident) is v
+    assert g.by_name(v.name) is v
+    assert v.id == ident
+
+
+def test_renaming_to_a_taken_name_is_refused():
+    """`add` refuses a duplicate; a rename that could do what add forbids would
+    leave the name index unable to represent the result."""
+    g = CausalGraph("rename")
+    a, b = g.add_variable("A"), g.add_variable("B")
+    with pytest.raises(ValueError, match="a variable with that name is already here"):
+        b.name = "A"
+    assert g.by_name("A") is a and g.by_name("B") is b
+
+
+def test_renaming_to_its_own_name_is_a_no_op():
+    g = CausalGraph("rename")
+    a = g.add_variable("A")
+    a.name = "A"
+    assert g.by_name("A") is a
+
+
+def test_a_variable_can_be_renamed_before_it_joins_a_graph():
+    from probability_flow import Variable
+
+    v = Variable("draft")
+    v.name = "final"
+    g = CausalGraph("rename")
+    g.add(v)
+    assert g.by_name("final") is v
+
+
+def test_the_subscript_takes_ids_and_says_so_when_given_a_name():
+    g = CausalGraph("subscript")
+    a = g.add_variable("Rain")
+    assert g["v0"] is a
+    with pytest.raises(KeyError, match="is a NAME, not an id"):
+        g["Rain"]
+    with pytest.raises(KeyError, match="no variable with id 'v9'"):
+        g["v9"]
+
+
+def test_by_name_says_so_when_given_an_id():
+    g = CausalGraph("subscript")
+    g.add_variable("Rain")
+    with pytest.raises(KeyError, match="is an ID, not a name"):
+        g.by_name("v0")
+
+
+def test_an_id_cannot_be_rewritten_once_the_variable_is_in_a_graph():
+    g = CausalGraph("ident")
+    a = g.add_variable("Rain")
+    with pytest.raises(ValueError, match="ids are stable by construction"):
+        a.id = "v99"
+    assert a.id == "v0" and g["v0"] is a
+
+
+def test_an_id_may_be_set_before_joining_a_graph():
+    from probability_flow import Variable
+
+    v = Variable("Rain")
+    v.id = "mine"
+    CausalGraph("ident").add(v)
+    assert v.id == "mine"
+
+
+def test_the_reader_leaves_no_phantom_id_behind():
+    """`add_evidence` inserts with an auto id, then the reader restores the
+    document's. The old key must GO, not merely be joined by the new one."""
+    g = CausalGraph("ev")
+    x = g.add_variable("X")
+    x.set_prior(0.3)
+    x.add_evidence("witness", p_if=0.9, p_if_not=0.2)
+
+    back = CausalGraph.from_json(g.to_json())
+    assert sorted(back._by_id) == [v.id for v in back.variables]
+    assert len(back._by_id) == len(back.variables)
+    for v in back.variables:
+        assert back[v.id] is v

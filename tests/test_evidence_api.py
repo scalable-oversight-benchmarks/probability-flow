@@ -139,7 +139,7 @@ def test_an_observation_propagates_through_the_graph():
 
 def test_the_node_is_addressable_by_name_after_the_fact():
     g, x, w = one()
-    assert g["X:witness"] is w
+    assert g.by_name("X:witness") is w
     assert x.evidence is w
     assert w.about is x
     assert w.label == "witness"
@@ -150,7 +150,7 @@ def test_only_one_virtual_evidence_node_per_variable():
     x = g.add_variable("X")
     x.set_prior(0.5)
     a = x.add_evidence("a", p_if=0.9, p_if_not=0.1)
-    assert x.evidence is a and g["X:a"] is a
+    assert x.evidence is a and g.by_name("X:a") is a
     with pytest.raises(ValueError, match="already has virtual evidence"):
         x.add_evidence("b", p_if=0.8, p_if_not=0.2)
 

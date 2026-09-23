@@ -313,7 +313,7 @@ class CausalGraph:
         return isinstance(variable, Variable) and id(variable) in self._parents
 
     def by_id(self, id: str) -> Variable:
-        """Look a variable up by its stable id."""
+        """Look a variable up by its stable id.  `g[id]` is the same call."""
         try:
             return self._by_id[id]
         except KeyError:
@@ -322,14 +322,101 @@ class CausalGraph:
                 f"{sorted(self._by_id) or 'none'}"
             ) from None
 
-    def __getitem__(self, name: str) -> Variable:
+    def by_name(self, name: str) -> Variable:
+        """Look a variable up by its display name.
+
+        Names are decorator-written content and they move; `by_name` is therefore
+        the lookup that can go stale *for the caller* even though the index behind
+        it is correct. Reach for `g[id]` when you have somewhere to keep an id.
+        """
         try:
             return self._by_name[name]
         except KeyError:
+            pass
+        if name in self._by_id:
             raise KeyError(
-                f"no variable named {name!r}; this graph has "
-                f"{', '.join(sorted(self._by_name)) or 'none'}"
+                f"{name!r} is an ID, not a name. Use g[{name!r}] or "
+                f"by_id({name!r}) -- it is {self._by_id[name].name!r}."
             ) from None
+        raise KeyError(
+            f"no variable named {name!r}; this graph has "
+            f"{', '.join(sorted(self._by_name)) or 'none'}"
+        ) from None
+
+    def __getitem__(self, ident: str) -> Variable:
+        """`g["v0"]` -- look a variable up by its stable id.
+
+        **The subscript takes ids, not names.** The canonical accessor uses the
+        canonical key: an id is the only thing that survives what a consumer does
+        to a document, while a name is content a decorator rewrites. Name lookup
+        is still here, spelled `by_name`.
+
+        A key that means either would have to resolve a collision silently, and
+        one key with two meanings and no error raised is the `type: "root"`
+        mistake and the `lr`-meaning-an-odds-ratio mistake. Two of those is
+        enough.
+        """
+        try:
+            return self._by_id[ident]
+        except KeyError:
+            pass
+        if ident in self._by_name:
+            raise KeyError(
+                f"{ident!r} is a NAME, not an id -- the subscript takes ids. "
+                f"Use by_name({ident!r}), or g[{self._by_name[ident].id!r}]."
+            ) from None
+        raise KeyError(
+            f"no variable with id {ident!r}; this graph has "
+            f"{', '.join(sorted(self._by_id)) or 'none'}"
+        ) from None
+
+    def _reassign_id(self, variable: Variable, new: str) -> None:
+        """Move a variable's id, and its key in the index, together.
+
+        Module-internal and used by exactly one caller: the reader, restoring an
+        evidence node's id from the document. `add_evidence` builds and inserts in
+        one call, so the node is already in the graph with an auto-assigned id by
+        the time the document's id is known.
+
+        The reader used to write `node.id = vid` and then `g._by_id[vid] = node`
+        by hand, which **left the auto-assigned key behind** pointing at the same
+        node -- an id index with a phantom entry, the same shape as the stale name
+        key. It went unnoticed because the auto id usually happens to equal the
+        document's.
+        """
+        if new != variable._id:
+            clash = self._by_id.get(new)
+            if clash is not None and clash is not variable:
+                raise ValueError(
+                    f"cannot give {variable.name!r} the id {new!r}: it belongs to "
+                    f"{clash.name!r}"
+                )
+            self._by_id.pop(variable._id, None)
+            variable._id = new
+        self._by_id[new] = variable
+
+    def _rename(self, variable: Variable, new: str) -> None:
+        """Move a variable's name, and its key in the index, together.
+
+        Called by `Variable.name`'s setter, which is the only supported way to
+        rename. Keeping the index write here rather than in `Variable` is
+        deliberate: the graph owns the index, so there is one place that can
+        leave it inconsistent.
+        """
+        if new == variable._name:
+            return
+        clash = self._by_name.get(new)
+        if clash is not None and clash is not variable:
+            raise ValueError(
+                f"cannot rename {variable._name!r} to {new!r}: a variable with "
+                f"that name is already here (id {clash.id!r}). Names are unique "
+                "within a graph -- `add` refuses a duplicate, and a rename that "
+                "could do what `add` forbids would leave the name index unable to "
+                "represent the result."
+            )
+        self._by_name.pop(variable._name, None)
+        self._by_name[new] = variable
+        variable._name = new
 
     def parents(self, variable: Variable) -> "tuple[Variable, ...]":
         self._require(variable)

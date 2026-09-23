@@ -19,10 +19,10 @@ def the_example():
     document Alex reads is the document that is verified."""
     from examples.build_example import build
     g = build()
-    return (g, [g["Dara was in the house"], g["Ines was in the house"]],
-            g["Exactly one person was in the house"],
-            g["Weather that afternoon"], g["Hour the drawer was last seen shut"],
-            g["The side door was unlocked"], g["The key was taken from the drawer"])
+    return (g, [g.by_name("Dara was in the house"), g.by_name("Ines was in the house")],
+            g.by_name("Exactly one person was in the house"),
+            g.by_name("Weather that afternoon"), g.by_name("Hour the drawer was last seen shut"),
+            g.by_name("The side door was unlocked"), g.by_name("The key was taken from the drawer"))
 
 
 def _structure(g):
@@ -41,7 +41,7 @@ def test_the_example_round_trips_on_structure_and_cpd_type():
     assert _structure(back) == _structure(g)
     for v in g.variables:
         if v not in g.missing_cpds():
-            assert type(back.cpd(back[v.name])) is type(g.cpd(v))
+            assert type(back.cpd(back.by_name(v.name))) is type(g.cpd(v))
 
 
 def test_the_example_round_trips_on_every_posterior():
@@ -49,7 +49,7 @@ def test_the_example_round_trips_on_every_posterior():
     g, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
     for v in g.variables:
-        assert back[v.name].posterior().probabilities == pytest.approx(
+        assert back.by_name(v.name).posterior().probabilities == pytest.approx(
             v.posterior().probabilities
         )
 
@@ -57,18 +57,19 @@ def test_the_example_round_trips_on_every_posterior():
 @pytest.mark.parametrize("state", ["no marks", "fresh scratches", None])
 def test_all_three_observation_states_survive(state):
     g, _s, someone, *_ = the_example()
-    taken = g["The key was taken from the drawer"]
+    taken = g.by_name("The key was taken from the drawer")
     taken.evidence.observe(state)
     before = float(g.posterior(taken))
     back = CausalGraph.from_json(g.to_json())
-    assert back["The key was taken from the drawer:locksmith"].observed == state
-    assert float(back.posterior(back["The key was taken from the drawer"])) == pytest.approx(before)
+    assert back.by_name("The key was taken from the drawer:locksmith").observed == state
+    taken_back = back.by_name("The key was taken from the drawer")
+    assert float(back.posterior(taken_back)) == pytest.approx(before)
 
 
 def test_the_definitional_zeros_are_still_exact_after_a_round_trip():
     g, _s, someone, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    rows = dict(back.cpd(back["Exactly one person was in the house"]).rows())
+    rows = dict(back.cpd(back.by_name("Exactly one person was in the house")).rows())
     assert rows[(0, 0)][1] == 0.0           # exactly, not nearly
     assert rows[(1, 1)][1] == 0.0
     assert rows[(1, 0)][1] == 1.0
@@ -83,26 +84,26 @@ def test_declared_cause_order_survives():
     assert entry["cpd"]["parents"] == [ids["Weather that afternoon"],
                                        ids["Hour the drawer was last seen shut"]]
     back = CausalGraph.from_json(g.to_json())
-    assert [p.name for p in back.parents(back["The side door was unlocked"])] == [
+    assert [p.name for p in back.parents(back.by_name("The side door was unlocked"))] == [
         "Weather that afternoon", "Hour the drawer was last seen shut"]
 
 
 def test_kinds_and_node_classes_survive():
     g, _s, someone, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    assert isinstance(back["Exactly one person was in the house"], Definitional)
-    assert isinstance(back["The key was taken from the drawer:locksmith"], Evidence)
-    assert isinstance(back.edge(back["Dara was in the house"],
-                                back["Exactly one person was in the house"]),
+    assert isinstance(back.by_name("Exactly one person was in the house"), Definitional)
+    assert isinstance(back.by_name("The key was taken from the drawer:locksmith"), Evidence)
+    assert isinstance(back.edge(back.by_name("Dara was in the house"),
+                                back.by_name("Exactly one person was in the house")),
                       Constitutive)
 
 
 def test_numeric_and_string_states_survive_as_themselves():
     g, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    assert back["Hour the drawer was last seen shut"].states == (9, 13, 17)
-    assert back["Weather that afternoon"].states == ("clear", "rain", "storm")
-    assert back["Dara was in the house"].states == (False, True)
+    assert back.by_name("Hour the drawer was last seen shut").states == (9, 13, 17)
+    assert back.by_name("Weather that afternoon").states == ("clear", "rain", "storm")
+    assert back.by_name("Dara was in the house").states == (False, True)
 
 
 # -- the emitter's own guarantees ----------------------------------------
@@ -176,10 +177,10 @@ def test_renaming_a_node_in_the_document_breaks_nothing():
     g, *_ = the_example()
     renamed = g.to_json().replace('"Weather that afternoon"', '"Sky"')
     back = CausalGraph.from_json(renamed)
-    assert back["Sky"].states == ("clear", "rain", "storm")
+    assert back.by_name("Sky").states == ("clear", "rain", "storm")
     for v in g.variables:
         if v.name != "Weather that afternoon":
-            assert back[v.name].posterior().probabilities == pytest.approx(
+            assert back.by_name(v.name).posterior().probabilities == pytest.approx(
                 v.posterior().probabilities
             )
 
@@ -211,7 +212,7 @@ def test_no_prior_field_and_no_node_types_are_emitted():
 def test_the_gated_cpd_round_trips_with_its_gate_intact():
     g, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    cpd = back.cpd(back["The drawer was open before anyone arrived"])
+    cpd = back.cpd(back.by_name("The drawer was open before anyone arrived"))
     assert type(cpd).__name__ == "IndependentEvidence"
     assert cpd.gate is not None
     assert cpd.gate.source.name == "Dara owes the family money"
@@ -219,16 +220,16 @@ def test_the_gated_cpd_round_trips_with_its_gate_intact():
     assert cpd.gate.weight == 1.0
     assert cpd.baseline == pytest.approx(0.15)
     assert cpd.likelihood_ratio(
-        back["Dara says the drawer was already open"]) == 9.0
+        back.by_name("Dara says the drawer was already open")) == 9.0
 
 
 def test_the_gate_still_gates_after_a_round_trip():
     """Structure surviving is not enough -- the multiplexing has to work."""
     g, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    c = back["The drawer was open before anyone arrived"]
-    says = back["Dara says the drawer was already open"]
-    owes = back["Dara owes the family money"]
+    c = back.by_name("The drawer was open before anyone arrived")
+    says = back.by_name("Dara says the drawer was already open")
+    owes = back.by_name("Dara owes the family money")
 
     ungated = float(back.posterior(c, observations={says: True, owes: False}))
     gated = float(back.posterior(c, observations={says: True, owes: True}))

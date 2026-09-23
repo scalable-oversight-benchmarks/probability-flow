@@ -139,7 +139,7 @@ def test_enumeration_refuses_graphs_it_cannot_size():
         v = g.add_variable(f"V{i}")
         g.set_prior(v, 0.5)
     with pytest.raises(ValueError, match="joint states"):
-        posterior(g, g["V0"])
+        posterior(g, g.by_name("V0"))
 
 
 def test_results_report_exactness():

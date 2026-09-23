@@ -2,7 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # `causal-graphs` is here because it is a shared reference branch: Chatrik
+    # pulls it, and the matrix covers 3.11/3.12/3.13 while local work runs one
+    # of those -- so version-specific breakage would otherwise be invisible to
+    # everyone. Drop it back to main-only when it stops being shared.
+    branches: [main, causal-graphs]
   pull_request:
     branches: [main]
 

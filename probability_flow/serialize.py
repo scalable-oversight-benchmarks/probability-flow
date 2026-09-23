@@ -310,8 +310,7 @@ def from_json(text: str):
         table = cpd_spec["cpd"]["rows"]
         node = parent.add_evidence(spec.get("label", "evidence"),
                                    outcomes=tuple(spec["states"]), table=table)
-        node.id = vid
-        g._by_id[vid] = node
+        g._reassign_id(node, vid)
         node.description = spec.get("description")
         if spec.get("name") and node.name != spec["name"]:
             raise ValueError(

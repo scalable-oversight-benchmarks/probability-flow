@@ -38,7 +38,7 @@ class Variable:
     have something stable to key on.
     """
 
-    __slots__ = ("name", "states", "id", "description", "_graph", "_observed")
+    __slots__ = ("_name", "states", "_id", "description", "_graph", "_observed")
 
     def __init__(self, name: str, states=BINARY, *, id=None, description=None):
         if not isinstance(name, str) or not name.strip():
@@ -72,18 +72,80 @@ class Variable:
                 "indistinguishable from nobody having looked. Every other value is "
                 "fine -- use a string, a number, or anything else that reads well."
             )
-        self.name = name
+        # The private slots directly: `name` and `id` are properties whose
+        # setters talk to the graph, and there is no graph yet.
+        self._graph = None
+        self._name = name
         self.states = states
         #: Stable opaque identity. Assigned by the graph if not given, and never
         #: rewritten. `name` and `description` are decorator-written content, so
         #: keeping identity separate is what makes decoration NON-DESTRUCTIVE by
         #: construction rather than loudly-failing.
-        self.id = id
+        self._id = id
         #: Free text about this variable. Like `name`, this is content a
         #: decorator writes; nothing in the library interprets it.
         self.description = description
-        self._graph = None
         self._observed = None
+
+    # -- identity ----------------------------------------------------------
+
+    @property
+    def name(self) -> str:
+        """Display name.  Decorator-written content, and safe to reassign.
+
+            v.name = "Alice took the key"
+
+        Assigning goes through the graph, which **moves the name index with it**.
+        It did not always: the index was built once on `add` and never updated, so
+        after a rename the subscript failed on the current name and silently
+        succeeded on the obsolete one -- returning the right object under a key
+        that no longer described it. Renaming is the NL wrapper's entire job, so
+        that was broken in the one workflow the first consumer performs, and
+        broken in the direction that answers rather than raises.
+
+        A property rather than a `graph.rename()` method, because `v.name = x` is
+        the spelling that already existed and is the one a decorator reaches for.
+        Moving the operation onto the graph would have left that spelling in place
+        and still broken; closing it would have meant making `name` read-only,
+        which is a larger break and removes the natural verb. A setter makes the
+        correct thing the only thing, which is the same move as everywhere else
+        here.
+
+        Names stay unique within a graph, exactly as `add` requires -- a rename
+        that could do what `add` forbids would leave the index unable to represent
+        the result.
+        """
+        return self._name
+
+    @name.setter
+    def name(self, new: str) -> None:
+        if self._graph is None:
+            self._name = new
+        else:
+            self._graph._rename(self, new)
+
+    @property
+    def id(self) -> str:
+        """Stable opaque identity.  Read-only once the variable is in a graph.
+
+        The graph assigns it on insert and the document format references it, so
+        rewriting it would strand every reference *and* the graph's own index --
+        the same failure `name` used to have, in the one field whose whole purpose
+        is not to move. Before a variable joins a graph it can still be set, which
+        is how a caller supplies an id of its own.
+        """
+        return self._id
+
+    @id.setter
+    def id(self, new: str) -> None:
+        if self._graph is not None:
+            raise ValueError(
+                f"{self._name!r} already has id {self._id!r} and belongs to a "
+                "graph; ids are stable by construction. That stability is what "
+                "lets a consumer rename and describe nodes without invalidating "
+                "references -- set `name` or `description` instead."
+            )
+        self._id = new
 
     # -- states ------------------------------------------------------------
 
