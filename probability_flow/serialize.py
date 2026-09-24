@@ -401,17 +401,15 @@ def from_json(text: str):
         cpd = spec["cpd"]
         if cpd.get("type") in ("noisy_and", "noisy_or"):
             from . import noisy
-            over, activations = [], {}
+            activations = {}
             for c in cpd["inputs"]:
                 node = _resolve(by_id, c["node"], "noisy CPD inputs")
-                over.append((node, tuple(c["when"])) if "when" in c else node)
-                if "activation" in c:
-                    activations[node] = float(c["activation"])
+                key = (node, tuple(c["when"])) if "when" in c else node
+                activations[key] = float(c["activation"])
             if cpd["type"] == "noisy_and":
-                built = noisy.And(v, over, activations)
+                built = noisy.And(activations)
             else:
-                built = noisy.Or(v, over, activations,
-                                 float(cpd.get("leak", 0.0)))
+                built = noisy.Or(activations, float(cpd.get("leak", 0.0)))
             g.set_cpd(v, built)
             continue
         if cpd.get("type") == "logical":
@@ -447,8 +445,7 @@ def from_json(text: str):
                      float(gs.get("likelihood_ratio_when_gated", 1.0)))
                 for gs in cpd.get("gates", [])
             ]
-            g.set_cpd(v, IndependentEvidence(v, tuple(parents), cpd["baseline"],
-                                             ratios, gates))
+            g.set_cpd(v, IndependentEvidence(cpd["baseline"], ratios, gates))
             continue
         if cpd.get("type") != "table":
             raise ValueError(

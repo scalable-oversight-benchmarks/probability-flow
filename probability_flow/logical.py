@@ -353,11 +353,11 @@ def _satisfying_indices(variable, when):
 
 
 def _bind(cpd, child, parents):
-    """Bind an unbound CPD to `child`, constituents permuted into `parents` order.
+    """Bind an unbound CPD to `child`, its inputs permuted into `parents` order.
 
-    Shared by Definition, NoisyAnd and NoisyOr: every form written before the
-    node exists, because the node is the thing it defines. Each names its own
-    order, so the order it was authored in is not an input.
+    Shared by every form written before the node exists, because the node is the
+    thing it describes: logical.*, noisy.* and IndependentEvidence. Each names
+    its own inputs, so the order it was authored in is not an input.
     """
     declared = {id(p) for p in cpd.parents}
     actual = {id(p) for p in parents}
@@ -366,13 +366,10 @@ def _bind(cpd, child, parents):
         extra = [p.name for p in cpd.parents if id(p) not in actual]
         raise ValueError(
             f"the {type(cpd).__name__} for {child.name!r} is over "
-            f"[{', '.join(p.name for p in cpd.parents)}] but its constituents "
+            f"[{', '.join(p.name for p in cpd.parents)}] but its inputs "
             f"are [{', '.join(p.name for p in parents)}]"
             + (f"; missing {missing}" if missing else "")
-            + (f"; not a constituent: {extra}" if extra else "")
-            + ". Every constituent edge must appear, and only those."
+            + (f"; not an input: {extra}" if extra else "")
+            + ". Every input edge must appear, and only those."
         )
-    order = [cpd.parents.index(p) for p in parents]
-    cpd.parents = tuple(parents)
-    cpd._satisfying = tuple(cpd._satisfying[i] for i in order)
-    return cpd.for_child(child)
+    return cpd.reorder(parents).for_child(child)

@@ -98,8 +98,7 @@ def build() -> CausalGraph:
     C.causes(R)
     base = R_GIVEN_VC[0]
     lr_c = _odds(R_GIVEN_VC[1]) / _odds(base)
-    R.set_cpd(IndependentEvidence(
-        R, (V, C), baseline=base,
+    R.set_cpd(IndependentEvidence(baseline=base,
         likelihood_ratios={V: _odds(R_GIVEN_VC[2]) / _odds(base), C: lr_c},
         gates=[Gate(C, modulates=V,
                     likelihood_ratio_when_gated=_odds(R_GIVEN_VC[3]) / _odds(base) / lr_c)],

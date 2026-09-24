@@ -92,15 +92,15 @@ class IndependentEvidence(CPD):
     """Additive log-odds over independent parents, with optional gates.
 
         IndependentEvidence(
-            alarm, [burglary, quake, calibrated],
             baseline=0.001,
             likelihood_ratios={burglary: 940.0, quake: 290.0},
             gates=[Gate(calibrated, modulates=burglary)],
         )
 
-    `baseline` is P(child) with every parent absent. A parent absent from
-    `likelihood_ratios` has LR 1 and contributes nothing on its own, which is
-    the usual case for a pure gate.
+    `calibrated` never appears in `likelihood_ratios`: a gate source is added as
+    a parent automatically, with LR 1.0, which is what "contributes no evidence
+    of its own, gating only" means. The inputs are the dict's keys plus the gate
+    sources, so there is no separate parent list to keep in step.
 
     Binary child only: log-odds is a two-state notion and a three-state child has
     no single odds. Binary gate only for now; the multiplexer generalises to one
@@ -117,54 +117,53 @@ class IndependentEvidence(CPD):
     arithmetic one. Compound conditions go through an upstream OR-node.
     """
 
-    def __init__(self, child, parents, baseline, likelihood_ratios=None,
-                 gates=()):
-        if not child.is_binary:
-            raise ValueError(
-                f"{child.name!r} has states {child.states}; independent evidence is "
-                "additive in LOG-ODDS, which is a two-state notion -- a child with "
-                "more states has no single odds to add to. Use a Table."
-            )
+    def __init__(self, baseline, likelihood_ratios, gates=()):
+        """The inputs are the keys of `likelihood_ratios`, plus any gate source.
+
+        A gate source is a parent topologically, but that is a fact about the
+        representation rather than something an author should have to restate:
+        it is added automatically with LR 1.0, which is what "contributes no
+        evidence of its own, gating only" means. Writing it into
+        `likelihood_ratios` yourself is still legal and says the same thing.
+
+        `baseline` is P(child) with every input absent.
+        """
         if not 0.0 < baseline < 1.0:
             raise ValueError(
-                f"baseline must be strictly between 0 and 1 (got {baseline}); it is "
-                "P(child) with every parent absent, and an additive form cannot "
-                "start from certainty."
+                f"baseline must be strictly between 0 and 1 (got {baseline}); it "
+                "is P(child) with every parent absent, and an additive form "
+                "cannot start from certainty."
             )
-        self.child = child
-        self.parents = tuple(parents)
-        self.baseline = float(baseline)
-
-        given = dict(likelihood_ratios or {})
-        for p in given:
-            if p not in self.parents:
-                raise ValueError(
-                    f"a likelihood ratio was given for {p.name!r}, which is not a "
-                    f"parent of "
-                    f"{child.name!r}"
-                )
-        for p, lr in given.items():
+        ratios = dict(likelihood_ratios)
+        for variable, lr in ratios.items():
             if not lr > 0.0:
                 raise ValueError(
-                    f"likelihood ratio for {p.name!r} must be > 0 (got {lr})"
+                    f"likelihood ratio for {variable.name!r} must be > 0 (got {lr})"
                 )
-        self.likelihood_ratios = {id(p): float(given.get(p, 1.0))
-                                  for p in self.parents}
 
         gates = [gates] if isinstance(gates, Gate) else list(gates)
+        parents = list(ratios)
+        for gate in gates:
+            for v in (gate.source, gate.modulates):
+                if v not in parents:
+                    parents.append(v)     # a gate source joins with LR 1.0
+        if not parents:
+            raise ValueError(
+                "IndependentEvidence needs at least one input; one over nothing "
+                "is a constant"
+            )
+
         modulated = set()
         for gate in gates:
-            for role, v in (("gate source", gate.source),
-                            ("gated edge source", gate.modulates)):
-                if v not in self.parents:
-                    raise ValueError(
-                        f"{role} {v.name!r} is not a parent of {child.name!r}. A "
-                        "gate is an ordinary parent edge into the child; what makes "
-                        "it a gate is which edge it modulates."
-                    )
             if gate.source is gate.modulates:
                 raise ValueError(
                     f"{gate.source.name!r} cannot gate its own edge")
+            if gate.modulates not in ratios:
+                raise ValueError(
+                    f"{gate.modulates.name!r} is gated but carries no likelihood "
+                    "ratio, so there is nothing for the gate to select. Give it "
+                    "one, or gate a different input."
+                )
             if not gate.source.is_binary:
                 raise ValueError(
                     f"gate {gate.source.name!r} has states {gate.source.states}; "
@@ -173,21 +172,36 @@ class IndependentEvidence(CPD):
                 )
             if id(gate.modulates) in modulated:
                 raise ValueError(
-                    f"two gates both modulate the {gate.modulates.name!r} -> "
-                    f"{child.name!r} edge. One gate per EDGE: two on one edge would "
-                    "need a rule for combining them, and that is a modelling "
-                    "decision rather than an arithmetic one. Put the compound "
-                    "condition in an upstream OR-node and gate on that."
+                    f"two gates both modulate the {gate.modulates.name!r} edge. "
+                    "One gate per EDGE: two on one edge would need a rule for "
+                    "combining them, and that is a modelling decision rather "
+                    "than an arithmetic one. Put the compound condition in an "
+                    "upstream OR-node and gate on that."
                 )
             modulated.add(id(gate.modulates))
-        self.gates = tuple(gates)
 
-        # log-LR is the natural form for a ratio; taken once, here.
+        self.child = None                 # bound by set_cpd
+        self.parents = tuple(parents)
+        self.baseline = float(baseline)
+        self.gates = tuple(gates)
+        self.likelihood_ratios = {id(p): float(ratios.get(p, 1.0)) for p in parents}
+
         self._log_baseline = math.log(self.baseline / (1.0 - self.baseline))
         self._log_w = {k: math.log(v) for k, v in self.likelihood_ratios.items()}
         #: id of a modulated edge's source -> (gate source, log of the gated LR)
         self._gated = {id(g.modulates): (g.source, math.log(g.likelihood_ratio_when_gated))
                        for g in self.gates}
+
+    def for_child(self, child):
+        """Bind to `child`. Written before the node exists, like the others."""
+        if not child.is_binary:
+            raise ValueError(
+                f"{child.name!r} has states {child.states}; independent evidence "
+                "is additive in LOG-ODDS, which is a two-state notion, so a child "
+                "with more states has no single odds to add to. Use a Table."
+            )
+        self.child = child
+        return self
 
     def distribution(self, assignment):
         log_odds = self._log_baseline

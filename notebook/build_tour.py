@@ -188,7 +188,7 @@ d1, d2 = demo_ext.add_variable("d1"), demo_ext.add_variable("d2")
 d1.set_prior(0.3); d2.set_prior(0.4)
 kid = demo_ext.add_variable("kid")
 d1.causes(kid)
-kid.set_cpd(IndependentEvidence(kid, [d1], baseline=0.05, likelihood_ratios={d1: 9.0}))
+kid.set_cpd(IndependentEvidence(baseline=0.05, likelihood_ratios={d1: 9.0}))
 before = float(posterior(demo_ext, kid))
 
 with warnings.catch_warnings(record=True) as caught:
@@ -506,18 +506,19 @@ for v in (intrusion, maintenance, calibrated):
     v.causes(alert)                           # ALL the parents, before any numbers
 
 alert.set_cpd(IndependentEvidence(
-    alert, [intrusion, maintenance, calibrated],
     baseline=0.02,                            # P(alert) with none of them
-    likelihood_ratios={intrusion: 60.0, maintenance: 4.0},
+    likelihood_ratios={intrusion: 60.0, maintenance: 4.0, calibrated: 1.0},
 ))
 for assignment, dist in g.cpd(alert).as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
 """)
 
 md("""
-`calibrated` is a parent with **no weight**, which means `LR = 1.0`: it
-contributes nothing on its own. That is the usual shape for a parent that exists
-to *gate* another edge, and it gets its job in §8.
+`calibrated` carries `LR = 1.0`, which means it contributes nothing on its own.
+That is the usual shape for a parent that exists to *gate* another edge, and it
+gets its job in §8. **The inputs are the keys of `likelihood_ratios`**, so an
+input that does nothing has to be written down rather than omitted — an absent
+key is an absent input, not a silent default.
 
 It did not have to be declared here. Because `alert` carries an additive CPD, it
 could have been added later and the CPD would have extended to meet it — §3. It
@@ -570,8 +571,7 @@ works = gates.add_variable("the plan works")
 for v in (permit, inspection, bond):
     v.causes(works)
 
-works.set_cpd(noisy.And(works, [permit, inspection, bond],
-                       activations={permit: 0.95, inspection: 0.9, bond: 0.99}))
+works.set_cpd(noisy.And({permit: 0.95, inspection: 0.9, bond: 0.99}))
 for assignment, dist in gates.cpd(works).as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
 """)
@@ -592,8 +592,7 @@ burg.set_prior(0.001); quake.set_prior(0.002)
 ring = alarm_g.add_variable("the alarm rings")
 burg.causes(ring); quake.causes(ring)
 
-ring.set_cpd(noisy.Or(ring, [burg, quake],
-                     activations={burg: 0.9, quake: 0.3}, leak=0.001))
+ring.set_cpd(noisy.Or({burg: 0.9, quake: 0.3}, leak=0.001))
 for assignment, dist in alarm_g.cpd(ring).as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
 """)
@@ -616,13 +615,13 @@ def rows_of(cpd_for, definitional):
     else:
         node = h.add_variable("node")
         p.causes(node); q.causes(node)
-    node.set_cpd(cpd_for(node, [p, q]))
+    node.set_cpd(cpd_for([p, q]))
     return dict(h.cpd(node).as_table().rows())
 
-same_and = rows_of(lambda n, ps: noisy.And(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
-det_and = rows_of(lambda n, ps: logical.And(over=ps), True)
-same_or = rows_of(lambda n, ps: noisy.Or(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
-det_or = rows_of(lambda n, ps: logical.Or(over=ps), True)
+same_and = rows_of(lambda ps: noisy.And({ps[0]: 1.0, ps[1]: 1.0}), False)
+det_and = rows_of(lambda ps: logical.And(over=ps), True)
+same_or = rows_of(lambda ps: noisy.Or({ps[0]: 1.0, ps[1]: 1.0}), False)
+det_or = rows_of(lambda ps: logical.Or(over=ps), True)
 print("noisy.And(1.0) == logical.And :", same_and == det_and)
 print("noisy.Or(1.0)  == logical.Or :", same_or == det_or)
 """)
@@ -649,7 +648,7 @@ for v in (c1, c2, c3):
 eff = many.add_variable("effect")
 for v in (c1, c2, c3):
     v.causes(eff)
-eff.set_cpd(noisy.Or(eff, [c1, c2, c3], {c1: 0.6, c2: 0.5, c3: 0.4}))
+eff.set_cpd(noisy.Or({c1: 0.6, c2: 0.5, c3: 0.4}))
 print(f"noisy.Or,  cause 1 satisfied: {float(posterior(many, eff, {c1: True})):.6f}"
       f"   (>= its activation 0.6, but not settled)")
 
@@ -686,8 +685,7 @@ with warnings.catch_warnings(record=True) as caught:
     audit.causes(works)
 print(caught[0].message)
 print()
-works.set_cpd(noisy.And(works, [permit, inspection, bond, audit],
-                       activations={permit: 0.95, inspection: 0.9,
+works.set_cpd(noisy.And(activations={permit: 0.95, inspection: 0.9,
                                     bond: 0.99, audit: 1.0}))
 after = dict(gates.cpd(works).as_table().rows())
 print(f"all four satisfied:      {after[(1, 1, 1, 1)][1]:.6f}  (was {before:.6f})")
@@ -712,8 +710,7 @@ for v in (intr, maint, calib):
     v.causes(al)
 
 def alert_cpd(gate_weight):
-    return IndependentEvidence(
-        al, [intr, maint, calib], baseline=0.02,
+    return IndependentEvidence(baseline=0.02,
         likelihood_ratios={intr: 3.0, maint: 4.0},       # uncalibrated strength
         gates=[Gate(calib, modulates=intr, likelihood_ratio_when_gated=gate_weight)],
     )
@@ -765,7 +762,7 @@ claim about the ontology:
 
 py("""
 try:
-    IndependentEvidence(al, [intr, maint, calib], baseline=0.02,
+    IndependentEvidence(baseline=0.02,
                         likelihood_ratios={intr: 3.0},
                         gates=[Gate(calib, modulates=calib, likelihood_ratio_when_gated=2.0)])
 except ValueError as e:
@@ -777,8 +774,7 @@ Put the real gated CPD on the main graph:
 """)
 
 py("""
-alert.set_cpd(IndependentEvidence(
-    alert, [intrusion, maintenance, calibrated], baseline=0.02,
+alert.set_cpd(IndependentEvidence(baseline=0.02,
     likelihood_ratios={intrusion: 3.0, maintenance: 4.0},
     gates=[Gate(calibrated, modulates=intrusion, likelihood_ratio_when_gated=60.0)],
 ))
@@ -1190,7 +1186,7 @@ either.set_cpd(logical.Or(over=[U1, U2]))
 
 H = idiom.add_variable("H")
 A.causes(H); either.causes(H)
-H.set_cpd(IndependentEvidence(H, [A, either], baseline=0.05,
+H.set_cpd(IndependentEvidence(baseline=0.05,
                               likelihood_ratios={A: 8.0},
                               gates=[Gate(either, modulates=A, likelihood_ratio_when_gated=1.0)]))
 
@@ -1214,7 +1210,7 @@ for v in (a2, b2, u1, u2):
 h2 = direct.add_variable("H")
 for v in (a2, b2, u1, u2):
     v.causes(h2)
-h2.set_cpd(IndependentEvidence(h2, [a2, b2, u1, u2], baseline=0.05,
+h2.set_cpd(IndependentEvidence(baseline=0.05,
                                likelihood_ratios={a2: 8.0, b2: 6.0},
                                gates=[Gate(u1, modulates=a2, likelihood_ratio_when_gated=1.0),
                                       Gate(u2, modulates=b2, likelihood_ratio_when_gated=1.0)]))
@@ -1300,7 +1296,7 @@ siem = loop.add_variable("SIEM alert")
 net = loop.add_variable("outbound traffic is high")
 for child, base, w_i, w_m in ((siem, 0.02, 40.0, 5.0), (net, 0.05, 12.0, 9.0)):
     intr2.causes(child); maint2.causes(child)
-    child.set_cpd(IndependentEvidence(child, [intr2, maint2], baseline=base,
+    child.set_cpd(IndependentEvidence(baseline=base,
                                       likelihood_ratios={intr2: w_i, maint2: w_m}))
 
 print("the DAG is acyclic, but undirected it is a 4-cycle:")

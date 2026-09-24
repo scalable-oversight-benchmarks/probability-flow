@@ -244,7 +244,7 @@ def test_refuses_a_definition_over_the_wrong_constituents():
     a, b = g.add_variable('a'), g.add_variable('b')
     d = g.add_definitional('d')
     a.constitutes(d)
-    with pytest.raises(ValueError, match="Every constituent edge must appear"):
+    with pytest.raises(ValueError, match="Every input edge must appear"):
         d.set_cpd(logical.And(over=[a, b]))
 
 
@@ -431,7 +431,7 @@ def test_the_asymmetry_with_an_unrevealed_CAUSE():
     x.set_prior(0.5)
     y = cg.add_variable("Y")
     x.causes(y)
-    y.set_cpd(IndependentEvidence(y, [x], baseline=shifted,
+    y.set_cpd(IndependentEvidence(baseline=shifted,
                                   likelihood_ratios={x: 4.0}))
     assert float(posterior(cg, y, {x: False})) == pytest.approx(shifted)
 

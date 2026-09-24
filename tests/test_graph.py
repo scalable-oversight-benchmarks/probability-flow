@@ -87,7 +87,7 @@ def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
     a.set_prior(0.3)
     b.set_prior(0.4)
     g.add_edge(a, c)
-    g.set_cpd(c, IndependentEvidence(c, [a], baseline=0.05, likelihood_ratios={a: 9.0}))
+    g.set_cpd(c, IndependentEvidence(baseline=0.05, likelihood_ratios={a: 9.0}))
     before = float(posterior(g, c))
 
     with pytest.warns(UserWarning, match="was EXTENDED"):

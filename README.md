@@ -295,9 +295,9 @@ probability exactly while destroying the structure.
 
 ```python
 g.set_cpd(alarm, IndependentEvidence(
-    alarm, [burglary, quake, grudge], baseline=0.001,
+    baseline=0.001,
     likelihood_ratios={burglary: 940.0, quake: 290.0},
-    gate=Gate(grudge, modulates=burglary, likelihood_ratio_when_gated=1.0),
+    gates=[Gate(grudge, modulates=burglary)],
 ))
 ```
 
@@ -333,17 +333,21 @@ OR-node.
 misfire.
 
 ```python
-plan_works.set_cpd(noisy.And(plan_works, [permit, inspection, bond],
-                            activations={permit: 0.95, inspection: 0.9,
-                                         bond: 0.99}))
+plan_works.set_cpd(noisy.And({permit: 0.95, inspection: 0.9, bond: 0.99}))
 
-alarm.set_cpd(noisy.Or(alarm, [burglary, quake],
-                      activations={burglary: 0.9, quake: 0.3}, leak=0.001))
+alarm.set_cpd(noisy.Or({burglary: 0.9, quake: 0.3}, leak=0.001))
 ```
 
 An **activation** is `P(this input does its job | this input is satisfied)`, and
 it is attached to a *named* input — which is what makes it a claim someone can
-argue with.
+argue with. **The keys are the inputs**: there is no separate list and no
+default, so every input carries a number. A key may also be a
+`(variable, when)` pair, where `when` must be hashable — a tuple, not a set.
+
+`IndependentEvidence` keeps its parent list implicit too: the inputs are the
+keys of `likelihood_ratios` plus any gate source, and a gate source joins
+automatically with `LR 1.0`, which is what "contributes no evidence of its own,
+gating only" means.
 
 **These are not `logical` with a leak.** A `logical` is deterministic over a
 predicate on a count; these are probabilistic over per-input activations.

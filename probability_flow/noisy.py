@@ -1,11 +1,8 @@
 """Noisy conjunction and disjunction: logical forms allowed to misfire.
 
-    plan_works.set_cpd(noisy.And(plan_works, [permit, inspection, bond],
-                                activations={permit: 0.95, inspection: 0.9,
-                                             bond: 0.99}))
+    plan_works.set_cpd(noisy.And({permit: 0.95, inspection: 0.9, bond: 0.99}))
 
-    alarm.set_cpd(noisy.Or(alarm, [burglary, quake],
-                          activations={burglary: 0.9, quake: 0.3}, leak=0.001))
+    alarm.set_cpd(noisy.Or({burglary: 0.9, quake: 0.3}, leak=0.001))
 
 An activation is P(this input does its job | this input is satisfied).
 
@@ -55,46 +52,51 @@ class _NoisyCPD(CPD):
 
     __slots__ = ("child", "parents", "activations", "_satisfying")
 
-    def __init__(self, child, over, activations=None):
-        over = list(over)
-        if not over:
+    def __init__(self, activations):
+        """`activations` maps each input to P(it does its job | it is satisfied).
+
+        Its keys ARE the inputs: there is no separate list, and no default, so
+        every input has to carry a number. That is deliberate. When the list and
+        the dict were separate, an omitted key silently took a default meaning
+        something DIFFERENT in each class -- inert in Or, and still-required in
+        And -- which is correct arithmetic and an invitation to a typo.
+
+        A key is a variable, or a (variable, when) pair naming the states that
+        satisfy it. `when` must be HASHABLE there, so a tuple rather than a set:
+        `(temp, ("warm", "hot"))`. That is the one cost of keying by the input --
+        `logical.*` takes `over=[...]` and accepts a set quite happily -- and it
+        is worth knowing because the failure is a bare `TypeError: unhashable
+        type: 'set'` raised by the dict literal, before this class sees anything.
+        """
+        activations = dict(activations)
+        if not activations:
             raise ValueError(
-                f"{type(self).__name__} needs at least one input; one over nothing is "
-                "a constant"
+                f"{type(self).__name__} needs at least one input; one over "
+                "nothing is a constant"
             )
-        parents, satisfying = [], []
-        for entry in over:
+        parents, satisfying, values = [], [], []
+        for entry, activation in activations.items():
             variable, when = entry if isinstance(entry, tuple) else (entry, _REQUIRED)
             parents.append(variable)
             satisfying.append(_satisfying_indices(variable, when))
+            values.append(float(activation))
         if len({id(p) for p in parents}) != len(parents):
             raise ValueError(
                 "an input appears twice; a node has one edge per parent, so a "
                 "repeat would apply its activation twice"
             )
-
-        self.child = None
-        self.parents = tuple(parents)
-        self._satisfying = tuple(satisfying)
-
-        given = dict(activations or {})
-        for p in given:
-            if p not in self.parents:
-                raise ValueError(
-                    f"an activation was given for {p.name!r}, which is not an "
-                    f"input to this {type(self).__name__}"
-                )
-        self.activations = {
-            id(p): float(given.get(p, self.DEFAULT_ACTIVATION)) for p in self.parents
-        }
-        for p in self.parents:
-            a = self.activations[id(p)]
+        for variable, a in zip(parents, values):
             if not 0.0 <= a <= 1.0:
                 raise ValueError(
-                    f"the activation for {p.name!r} must be a probability in "
-                    f"[0, 1] (got {a}); it is P(this input does its job | it is "
-                    "satisfied)"
+                    f"the activation for {variable.name!r} must be a probability "
+                    f"in [0, 1] (got {a}); it is P(this input does its job | it "
+                    "is satisfied)"
                 )
+
+        self.child = None                 # bound by set_cpd
+        self.parents = tuple(parents)
+        self._satisfying = tuple(satisfying)
+        self.activations = {id(p): a for p, a in zip(parents, values)}
 
     def for_child(self, child):
         if not child.is_binary:
@@ -159,7 +161,6 @@ class And(_NoisyCPD):
     """
 
     __slots__ = ()
-    DEFAULT_ACTIVATION = 1.0
 
     def distribution(self, assignment):
         p = 1.0
@@ -193,10 +194,9 @@ class Or(_NoisyCPD):
     """
 
     __slots__ = ("leak",)
-    DEFAULT_ACTIVATION = 0.0
 
-    def __init__(self, child, over, activations=None, leak: float = 0.0):
-        super().__init__(child, over, activations)
+    def __init__(self, activations, leak: float = 0.0):
+        super().__init__(activations)
         if not 0.0 <= leak < 1.0:
             raise ValueError(
                 f"leak must be in [0, 1) (got {leak}); it is P(child) with no "
