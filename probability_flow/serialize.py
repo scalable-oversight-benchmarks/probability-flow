@@ -177,8 +177,14 @@ def _check_constitutive_zeros(graph) -> None:
     from .noisy import _NoisyCPD
     from .variable import Definitional
 
+    incomplete = {id(v) for v in graph.missing_cpds()}
     for v in graph.variables:
         if not isinstance(v, Definitional):
+            continue
+        if id(v) in incomplete:
+            # A skeleton is a legal document, and a definitional node in one has
+            # no cells to check. Without this, emitting any partial graph that
+            # contains a definitional node raised KeyError from graph.cpd().
             continue
         if not all(isinstance(graph.edge(p, v), Constitutive) for p in graph.parents(v)):
             continue
@@ -212,6 +218,7 @@ def to_json(graph, *, indent: int = 2) -> str:
     the numbers exist is a legitimate thing to want.
     """
     from .evidence import Evidence
+    from .variable import Definitional
 
     _check_constitutive_zeros(graph)
 
@@ -222,6 +229,8 @@ def to_json(graph, *, indent: int = 2) -> str:
             entry["description"] = v.description
         if v.is_observed:
             entry["observed"] = v.observed
+        if isinstance(v, Definitional):
+            entry["definitional"] = True
         if isinstance(v, Evidence):
             entry["evidence_for"] = node_ref(v.about)
             entry["label"] = v.label
@@ -328,7 +337,17 @@ def from_json(text: str):
         if "evidence_for" in spec:
             evidence_specs[vid] = spec
             continue
-        cls = Definitional if vid in definitional else Variable
+        derived = vid in definitional
+        labelled = bool(spec.get("definitional", False))
+        if "definitional" in spec and labelled != derived:
+            raise ValueError(
+                f"variable {vid!r} ({name!r}) is labelled "
+                f"definitional={labelled}, but its incoming edges say "
+                f"{derived}. THE EDGES ARE AUTHORITATIVE and the label is "
+                "redundant: a label that disagrees with the structure is a "
+                "malformed document, exactly like a dangling reference."
+            )
+        cls = Definitional if derived or labelled else Variable
         v = cls(name, states, id=vid, description=spec.get("description"))
         by_id[vid] = g.add(v)
 

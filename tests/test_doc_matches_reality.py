@@ -339,3 +339,21 @@ def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
             f"(a rename left it behind) or it belongs in this test's not_fields "
             f"list. Fields actually present: {sorted(real)}"
         )
+
+
+def test_the_label_and_the_edges_agree_in_EVERY_document(shipped):
+    """The two encodings of one fact, cross-checked on both artifacts.
+
+    Deliberately NOT a three-way check against `type: "definition"`. That tag
+    says the CPD is a predicate on a count, which is a different claim from the
+    node being definitional, and the two are independent in both directions: a
+    causal node may carry a `definition` CPD, and a definitional node may carry
+    a `table`. Asserting all three agree would encode a false invariant and fail
+    on legal documents. Both happen to coincide on what we ship, which is
+    exactly why it would pass here and mislead later.
+    """
+    for doc in shipped:
+        edges = {e["target"] for e in doc["edges"] if e["kind"] == "constitutive"}
+        label = {v["id"] for v in doc["variables"] if v.get("definitional")}
+        assert label == edges, f"{sorted(label)} labelled, {sorted(edges)} by edges"
+        assert edges, "expected a definitional node in each shipped document"

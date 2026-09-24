@@ -107,6 +107,8 @@ changed.
 - `id` is stable and opaque. Never rewrite it; never derive meaning from it.
 - `name` and `description` are decorator-written content. `description` is
   optional.
+- `definitional` is `true` on a definitional node and omitted otherwise. It is
+  redundant and validated — see *The `definitional` label*.
 
 - `states` is an **ordered array of literals** — booleans, strings or numbers.
   Order is meaningful: it indexes CPD rows and orders every distribution.

@@ -86,7 +86,7 @@ def test_one_source_may_gate_two_different_edges():
 
 
 def test_a_gate_can_strengthen_and_can_reverse_an_edge():
-    """`weight` REPLACES the edge's LR, so gating generalises undercutting."""
+    """`likelihood_ratio_when_gated` REPLACES the edge's LR, so gating generalises undercutting."""
     from probability_flow import Gate, IndependentEvidence
 
     def with_gate(gate_lr):

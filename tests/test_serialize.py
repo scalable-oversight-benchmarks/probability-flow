@@ -341,3 +341,72 @@ def test_parent_order_follows_variable_position_not_edge_insertion():
     # and a CPD naming the other order is permuted rather than refused
     kid.set_cpd(CPT(causes=[second, first], table=[[0.1, 0.2], [0.3, 0.4]]))
     assert dict(g.cpd(kid).rows())[(1, 0)] == pytest.approx((0.8, 0.2))
+
+
+# -- the definitional label: redundant, and validated ------------------------
+
+
+def _labelled_example():
+    g, *_ = the_example()
+    return g, json.loads(g.to_json())
+
+
+def test_a_definitional_node_carries_an_explicit_label():
+    """It lifts an ordering constraint the format used to impose on every
+    reader: the edge list had to be scanned before any node could be created."""
+    _, doc = _labelled_example()
+    constitutive = {e["target"] for e in doc["edges"] if e["kind"] == "constitutive"}
+    labelled = {v["id"] for v in doc["variables"] if v.get("definitional")}
+    assert labelled == constitutive
+    assert labelled, "expected the example to have a definitional node"
+
+
+def test_an_ordinary_node_carries_no_label_at_all():
+    """Omitted rather than false, like every other defaulted field."""
+    _, doc = _labelled_example()
+    constitutive = {e["target"] for e in doc["edges"] if e["kind"] == "constitutive"}
+    for v in doc["variables"]:
+        if v["id"] not in constitutive:
+            assert "definitional" not in v
+
+
+@pytest.mark.parametrize("flip", ["label a plain node", "unlabel a definitional one"])
+def test_a_label_that_disagrees_with_the_edges_is_REJECTED(flip):
+    """The edges are authoritative. A mismatch is a malformed document, not a
+    preference to resolve and not a warning."""
+    g, doc = _labelled_example()
+    constitutive = {e["target"] for e in doc["edges"] if e["kind"] == "constitutive"}
+    for v in doc["variables"]:
+        if flip == "label a plain node" and v["id"] not in constitutive \
+                and "evidence_for" not in v:
+            v["definitional"] = True
+            break
+        if flip == "unlabel a definitional one" and v["id"] in constitutive:
+            v["definitional"] = False
+            break
+    with pytest.raises(ValueError, match="EDGES ARE AUTHORITATIVE"):
+        CausalGraph.from_json(json.dumps(doc))
+
+
+def test_a_document_with_no_labels_at_all_still_loads():
+    """The label is redundant, so a document that predates it is still legal."""
+    g, doc = _labelled_example()
+    for v in doc["variables"]:
+        v.pop("definitional", None)
+    back = CausalGraph.from_json(json.dumps(doc))
+    assert isinstance(back.by_name("Exactly one person was in the house"), Definitional)
+
+
+def test_the_label_survives_a_skeleton_with_no_CPDs():
+    """The case the CPD tag cannot cover: a skeleton has no CPDs, so a per-node
+    answer does not exist without the label."""
+    g = CausalGraph("skeleton")
+    a, b = g.add_variable("A"), g.add_variable("B")
+    d = g.add_definitional("D")
+    a.constitutes(d)
+    b.constitutes(d)
+    doc = json.loads(g.to_json())
+    assert doc["cpds"] == []
+    assert [v["id"] for v in doc["variables"] if v.get("definitional")] == [d.id]
+    back = CausalGraph.from_json(g.to_json())
+    assert isinstance(back.by_name("D"), Definitional)
