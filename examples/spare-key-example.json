@@ -308,33 +308,17 @@
     {
       "variable": "v5",
       "cpd": {
-        "type": "table",
-        "parents": [
-          "v0",
-          "v1"
+        "type": "definition",
+        "operator": "exactly",
+        "constituents": [
+          {
+            "node": "v0"
+          },
+          {
+            "node": "v1"
+          }
         ],
-        "rows": [
-          [
-            [
-              1.0,
-              0.0
-            ],
-            [
-              0.0,
-              1.0
-            ]
-          ],
-          [
-            [
-              0.0,
-              1.0
-            ],
-            [
-              1.0,
-              0.0
-            ]
-          ]
-        ]
+        "k": 1
       }
     },
     {

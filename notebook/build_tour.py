@@ -1170,36 +1170,59 @@ attacked — which for a debate benchmark is the point, not a side effect.
 """)
 
 md("""
-**(a) A second undercutter.** `IndependentEvidence` carries one gate, so
-"A supports H but is undercut by U1; B supports H but is undercut by U2" does
-not fit. Give one of them its own node:
+**(a) Two conditions gating ONE edge.** A gate is one-per-*edge*, so several can
+sit on a node — but two on the *same* edge would need a rule for combining them,
+and that is a modelling decision rather than an arithmetic one. Put the compound
+condition upstream:
 """)
 
 py("""
-idiom = CausalGraph("two undercutters")
-A = idiom.add_variable("A"); B = idiom.add_variable("B")
+idiom = CausalGraph("compound gate")
+A = idiom.add_variable("A")
 U1 = idiom.add_variable("U1"); U2 = idiom.add_variable("U2")
-for v in (A, B, U1, U2):
+for v in (A, U1, U2):
     v.set_prior(0.5)
 
-A_prime = idiom.add_variable("A', the surviving force of A")
-A.causes(A_prime); U1.causes(A_prime)
-A_prime.set_cpd(IndependentEvidence(A_prime, [A, U1], baseline=0.02,
-                                    weights={A: 50.0},
-                                    gates=[Gate(U1, modulates=A, weight=1.0)]))
+either = idiom.add_definitional("U1 or U2")
+U1.constitutes(either); U2.constitutes(either)
+either.set_cpd(Definition(any_of, over=[U1, U2]))
 
 H = idiom.add_variable("H")
-A_prime.causes(H); B.causes(H); U2.causes(H)
-H.set_cpd(IndependentEvidence(H, [A_prime, B, U2], baseline=0.05,
-                              weights={A_prime: 8.0, B: 6.0},
-                              gates=[Gate(U2, modulates=B, weight=1.0)]))
+A.causes(H); either.causes(H)
+H.set_cpd(IndependentEvidence(H, [A, either], baseline=0.05,
+                              weights={A: 8.0},
+                              gates=[Gate(either, modulates=A, weight=1.0)]))
 
-for label, u1, u2 in (("neither undercutter fires", False, False),
-                      ("U1 fires (A removed)     ", True,  False),
-                      ("U2 fires (B removed)     ", False, True),
-                      ("both fire                ", True,  True)):
-    obs = {A: True, B: True, U1: u1, U2: u2}
-    print(f"{label}: {float(posterior(idiom, H, obs)):.4f}")
+for u1, u2 in ((False, False), (True, False), (False, True), (True, True)):
+    obs = {A: True, U1: u1, U2: u2}
+    print(f"U1={u1!s:5} U2={u2!s:5} -> {float(posterior(idiom, H, obs)):.4f}")
+""")
+
+md("""
+*A second undercutter on a **different** edge used to be the example here, and it
+is not any more — `gates` takes a list, so `A` gated by `U1` and `B` gated by `U2`
+on the same conclusion is written directly:*
+""")
+
+py("""
+direct = CausalGraph("two undercutters, directly")
+a2, b2 = direct.add_variable("A"), direct.add_variable("B")
+u1, u2 = direct.add_variable("U1"), direct.add_variable("U2")
+for v in (a2, b2, u1, u2):
+    v.set_prior(0.5)
+h2 = direct.add_variable("H")
+for v in (a2, b2, u1, u2):
+    v.causes(h2)
+h2.set_cpd(IndependentEvidence(h2, [a2, b2, u1, u2], baseline=0.05,
+                               weights={a2: 8.0, b2: 6.0},
+                               gates=[Gate(u1, modulates=a2, weight=1.0),
+                                      Gate(u2, modulates=b2, weight=1.0)]))
+for label, s1, s2 in (("neither fires", False, False),
+                      ("U1 fires     ", True, False),
+                      ("U2 fires     ", False, True),
+                      ("both fire    ", True, True)):
+    obs = {a2: True, b2: True, u1: s1, u2: s2}
+    print(f"{label}: {float(posterior(direct, h2, obs)):.4f}")
 """)
 
 md("""

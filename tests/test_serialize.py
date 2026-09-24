@@ -239,11 +239,37 @@ def test_the_gate_still_gates_after_a_round_trip():
     assert gated == pytest.approx(0.2232, abs=1e-3)
 
 
-def test_the_document_carries_two_union_members():
+def test_the_document_carries_three_union_members():
     g, *_ = the_example()
     doc = json.loads(g.to_json())
     tags = {c["cpd"]["type"] for c in doc["cpds"]}
-    assert tags == {"table", "independent_evidence"}
+    assert tags == {"table", "definition", "independent_evidence"}
+
+
+def test_a_definitional_node_states_its_OPERATOR_rather_than_implying_it():
+    """What a consumer needs to WORD the node.
+
+    The definitional node here used to be a hand-written table, so reading it
+    meant inferring "exactly one" from the pattern of eight rows before you
+    could put the node into English. The type and the operator are now in the
+    document, and the wrapper reads them directly.
+    """
+    g, *_ = the_example()
+    doc = json.loads(g.to_json())
+    constitutive = {e["target"] for e in doc["edges"]
+                    if e["kind"] == "constitutive"}
+    assert constitutive, "expected the example to have a definitional node"
+    for spec in doc["cpds"]:
+        if spec["variable"] not in constitutive:
+            continue
+        cpd = spec["cpd"]
+        assert cpd["type"] == "definition", (
+            f"{spec['variable']} is definitional but ships as "
+            f"{cpd['type']!r}, so its kind has to be inferred from its rows"
+        )
+        assert cpd["operator"] == "exactly"
+        assert cpd["k"] == 1
+        assert [c["node"] for c in cpd["constituents"]] == ["v0", "v1"]
 
 
 def test_by_id_is_the_consumer_entry_point_for_the_id_scheme():

@@ -364,6 +364,31 @@ polynomial rather than `2^D`.
 | `exactly` | required | `count == k` |
 | `at_most` | required | `count <= k` |
 
+### Reading a definitional node's KIND
+
+**A consumer reads `type` and `operator`; it never has to infer the kind from the
+rows.** That is what this arm is for, and it is the difference between
+
+```json
+"cpd": {"type": "definition", "operator": "exactly", "k": 1, ...}
+```
+
+and eight rows of `0.0`/`1.0` from which "exactly one" has to be reconstructed
+before the node can be put into English. `spare-key-example.json` used to be the
+second and is now the first.
+
+**So a definitional node SHOULD carry a `definition` CPD.** A `table` on a
+definitional node stays legal — the emitter still checks its zeros — but it
+withholds the one fact a natural-language wrapper needs, and generated graphs are
+expected not to do it.
+
+**Benchmark 1 scopes the generator to `all` and `any`, over boolean states
+only.** All five operators are tagged and readable; `at_least`, `exactly` and
+`at_most` are simply not emitted by the first generator, because verbalising a
+`k` threshold well is harder than verbalising "all of" or "any of". That is a
+scope decision about the generator, **not** a restriction on the format, and a
+reader should accept all five.
+
 **There is no `xor`, and `exactly` with `k: 1` is what to write instead.** `xor`
 is `exactly(1)` only at `n = 2`; generalised past that it is *parity*, so over
 three suspects it calls "all three did it" true. It is a special case of an
@@ -514,7 +539,8 @@ claim was wrong for several days.
 All of this is validated by round-trip — on structure, on `type(cpd)`, and on
 every posterior:
 
-- a **definitional** node with **exact zeros** (exactly-one over three suspects)
+- a **definitional** node with **exact zeros**, carrying a `definition` CPD so
+  its operator is readable (`exactly`, `k: 1`) rather than inferred
 - a **categorical** variable with non-boolean literal states (`clear/rain/storm`)
 - a variable whose states are **numbers** (`9/13/17`)
 - an **evidence node**, itself categorical, exercised in **all three observation

@@ -6,9 +6,15 @@ postdates this example -- the definitional node here is an explicit table, which
 stays legal. See "Specified but NOT EMITTED" in docs/causal-graph-format.md.
 """
 
-import itertools
 
-from probability_flow import CPT, CausalGraph, Gate, IndependentEvidence
+from probability_flow import (
+    CPT,
+    CausalGraph,
+    Definition,
+    Gate,
+    IndependentEvidence,
+    exactly,
+)
 
 
 def build() -> CausalGraph:
@@ -69,7 +75,7 @@ def build() -> CausalGraph:
         [0.05, 0.10, 0.15],      # storm
     ]))
 
-    # -- a DEFINITIONAL node with EXACT ZEROS ------------------------------
+    # -- a DEFINITIONAL node, TYPE TAGGED -----------------------------------
     exactly_one = g.add_definitional("Exactly one person was in the house")
     exactly_one.description = (
         "True when precisely one of Dara or Ines was present. This is not a "
@@ -78,8 +84,10 @@ def build() -> CausalGraph:
     )
     dara.constitutes(exactly_one)
     ines.constitutes(exactly_one)
-    exactly_one.set_cpd({c: (1.0 if sum(c) == 1 else 0.0)
-                         for c in itertools.product((False, True), repeat=2)})
+    # A `Definition`, not a hand-written table. Same numbers, but the document
+    # then carries `"operator": "exactly", "k": 1` -- so a consumer reads the
+    # node's KIND instead of inferring it from eight rows in order to word it.
+    exactly_one.set_cpd(Definition(exactly(1), over=[dara, ines]))
 
     # -- INDEPENDENT_EVIDENCE WITHOUT a gate -------------------------------
     taken = var("The key was taken from the drawer",
