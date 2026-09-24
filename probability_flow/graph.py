@@ -172,9 +172,10 @@ class CausalGraph:
             self._cpds[id(effect)] = cpd.extended_to(parents)
             warnings.warn(
                 f"{effect.name!r} gained the parent {added.name!r}, and its "
-                f"{type(cpd).__name__} was EXTENDED with a weight of 1.0 -- which "
+                f"{type(cpd).__name__} was EXTENDED with a likelihood ratio of 1.0 "
+                f"-- which "
                 f"contributes nothing, so every answer is unchanged. Give "
-                f"{added.name!r} a weight if it should carry evidence.",
+                f"{added.name!r} a likelihood ratio if it should carry evidence.",
                 stacklevel=4,
             )
             return

@@ -189,7 +189,7 @@ d1, d2 = demo_ext.add_variable("d1"), demo_ext.add_variable("d2")
 d1.set_prior(0.3); d2.set_prior(0.4)
 kid = demo_ext.add_variable("kid")
 d1.causes(kid)
-kid.set_cpd(IndependentEvidence(kid, [d1], baseline=0.05, weights={d1: 9.0}))
+kid.set_cpd(IndependentEvidence(kid, [d1], baseline=0.05, likelihood_ratios={d1: 9.0}))
 before = float(posterior(demo_ext, kid))
 
 with warnings.catch_warnings(record=True) as caught:
@@ -507,7 +507,7 @@ for v in (intrusion, maintenance, calibrated):
 alert.set_cpd(IndependentEvidence(
     alert, [intrusion, maintenance, calibrated],
     baseline=0.02,                            # P(alert) with none of them
-    weights={intrusion: 60.0, maintenance: 4.0},
+    likelihood_ratios={intrusion: 60.0, maintenance: 4.0},
 ))
 for assignment, dist in g.cpd(alert).as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
@@ -713,8 +713,8 @@ for v in (intr, maint, calib):
 def alert_cpd(gate_weight):
     return IndependentEvidence(
         al, [intr, maint, calib], baseline=0.02,
-        weights={intr: 3.0, maint: 4.0},       # uncalibrated strength
-        gates=[Gate(calib, modulates=intr, weight=gate_weight)],
+        likelihood_ratios={intr: 3.0, maint: 4.0},       # uncalibrated strength
+        gates=[Gate(calib, modulates=intr, likelihood_ratio=gate_weight)],
     )
 """)
 
@@ -728,7 +728,7 @@ exist:
 
 py("""
 try:
-    Gate(calib, modulates=intr, weight=0.0)
+    Gate(calib, modulates=intr, likelihood_ratio=0.0)
 except ValueError as e:
     print(e)
 """)
@@ -765,8 +765,8 @@ claim about the ontology:
 py("""
 try:
     IndependentEvidence(al, [intr, maint, calib], baseline=0.02,
-                        weights={intr: 3.0},
-                        gates=[Gate(calib, modulates=calib, weight=2.0)])
+                        likelihood_ratios={intr: 3.0},
+                        gates=[Gate(calib, modulates=calib, likelihood_ratio=2.0)])
 except ValueError as e:
     print(e)
 """)
@@ -778,8 +778,8 @@ Put the real gated CPD on the main graph:
 py("""
 alert.set_cpd(IndependentEvidence(
     alert, [intrusion, maintenance, calibrated], baseline=0.02,
-    weights={intrusion: 3.0, maintenance: 4.0},
-    gates=[Gate(calibrated, modulates=intrusion, weight=60.0)],
+    likelihood_ratios={intrusion: 3.0, maintenance: 4.0},
+    gates=[Gate(calibrated, modulates=intrusion, likelihood_ratio=60.0)],
 ))
 float(posterior(g, intrusion, {alert: True, calibrated: True}))
 """)
@@ -1190,8 +1190,8 @@ either.set_cpd(Definition(any_of, over=[U1, U2]))
 H = idiom.add_variable("H")
 A.causes(H); either.causes(H)
 H.set_cpd(IndependentEvidence(H, [A, either], baseline=0.05,
-                              weights={A: 8.0},
-                              gates=[Gate(either, modulates=A, weight=1.0)]))
+                              likelihood_ratios={A: 8.0},
+                              gates=[Gate(either, modulates=A, likelihood_ratio=1.0)]))
 
 for u1, u2 in ((False, False), (True, False), (False, True), (True, True)):
     obs = {A: True, U1: u1, U2: u2}
@@ -1214,9 +1214,9 @@ h2 = direct.add_variable("H")
 for v in (a2, b2, u1, u2):
     v.causes(h2)
 h2.set_cpd(IndependentEvidence(h2, [a2, b2, u1, u2], baseline=0.05,
-                               weights={a2: 8.0, b2: 6.0},
-                               gates=[Gate(u1, modulates=a2, weight=1.0),
-                                      Gate(u2, modulates=b2, weight=1.0)]))
+                               likelihood_ratios={a2: 8.0, b2: 6.0},
+                               gates=[Gate(u1, modulates=a2, likelihood_ratio=1.0),
+                                      Gate(u2, modulates=b2, likelihood_ratio=1.0)]))
 for label, s1, s2 in (("neither fires", False, False),
                       ("U1 fires     ", True, False),
                       ("U2 fires     ", False, True),
@@ -1300,7 +1300,7 @@ net = loop.add_variable("outbound traffic is high")
 for child, base, w_i, w_m in ((siem, 0.02, 40.0, 5.0), (net, 0.05, 12.0, 9.0)):
     intr2.causes(child); maint2.causes(child)
     child.set_cpd(IndependentEvidence(child, [intr2, maint2], baseline=base,
-                                      weights={intr2: w_i, maint2: w_m}))
+                                      likelihood_ratios={intr2: w_i, maint2: w_m}))
 
 print("the DAG is acyclic, but undirected it is a 4-cycle:")
 print("   intrusion -> SIEM  <- maintenance -> traffic <- intrusion")

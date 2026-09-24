@@ -247,7 +247,7 @@
           "v3"
         ],
         "baseline": 0.02,
-        "weights": {
+        "likelihood_ratios": {
           "v2": 1.5154639175257731,
           "v3": 1.0
         },
@@ -255,7 +255,7 @@
           {
             "source": "v3",
             "modulates": "v2",
-            "weight": 441.00000000000006
+            "likelihood_ratio": 441.00000000000006
           }
         ]
       }

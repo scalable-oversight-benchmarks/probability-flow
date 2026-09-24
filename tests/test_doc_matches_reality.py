@@ -264,3 +264,78 @@ def test_the_doc_tells_a_reader_it_may_not_IGNORE_gates(shipped):
         "the format document has to say that a reader which does not implement "
         "`gates` REJECTS the CPD rather than ignoring the field"
     )
+
+
+def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
+    """The third instance of one gap: a renamed thing surviving in prose.
+
+    First it was a CPD tag in the doc (`gated_evidence`), then a tag in a code
+    docstring, and then `weights` when the field became `likelihood_ratios`.
+    Each time the checks in place looked at a narrower thing than the rename
+    touched. Tags and dotted references are covered above; FIELD NAMES were not.
+
+    Every quoted-and-backticked lower_snake_case token in the doc has to be a key
+    that occurs somewhere in a shipped document -- or be listed as a non-field
+    below, because the doc legitimately backticks words that are not fields.
+    """
+    def tokens(node, out):
+        """Every key AND every string value -- `exactly` is an operator VALUE,
+        not a key, and the doc backticks it exactly as it backticks a field."""
+        if isinstance(node, dict):
+            for k, v in node.items():
+                out.add(k)
+                tokens(v, out)
+        elif isinstance(node, list):
+            for v in node:
+                tokens(v, out)
+        elif isinstance(node, str):
+            out.add(node)
+        return out
+
+    real = set()
+    for doc in shipped:
+        tokens(doc, real)
+
+    # ANY backticked lowercase token, not only multi-word snake_case. The
+    # first version of this check required an underscore -- so it would not
+    # have caught `weights`, the very rename that prompted it. Verified by
+    # reintroducing `weights` and watching it stay green.
+    prose = set(re.findall(r"`([a-z][a-z0-9_]{2,})`", DOC.read_text()))
+    # ...and the keys inside the doc's own JSON snippets, which are the most
+    # authoritative part of it and where a stale key would be worst. These are
+    # not backticked, so the prose pattern above misses them entirely.
+    for block in _snippets():
+        prose |= set(re.findall(r'"([a-z][a-z0-9_]{2,})":', block))
+    not_fields = {
+        # --- Python names the doc backticks, not document fields ---
+        "add_evidence", "as_table", "set_cpd", "set_prior", "by_name", "by_id",
+        "node_ref", "edge_ref", "from_json", "to_json", "is_observed",
+        "likelihood_ratio", "all_false_probability", "clear_cpd", "at_least",
+        "at_most", "remove_edge", "remove_variable", "joint_size",
+        "max_joint_states",
+        # --- ordinary prose that happens to be backticked ---
+        "any", "true", "false", "null", "nan", "inf", "int", "str", "float",
+        "bool", "root", "schema", "serialization", "xor",
+        # "a prior IS the zero-parent CPD" -- pointedly not a field, and that
+        # absence is the design decision rather than an oversight
+        "prior",
+        # --- REAL fields that are absent from both documents, for reasons the
+        # format states. Each is disclosed in the doc and tested elsewhere. ---
+        # of `noisy_and` / `noisy_or`, which "Specified but NOT EMITTED" says
+        # appear in neither example
+        "inputs", "activation",
+        # omitted when it takes its default: `leak` when 0.0, `when` when the
+        # binary `[true]`. Neither example needs either.
+        "leak", "when",
+        # --- proposed future tags, named in the doc as hypotheticals ---
+        "noisy_or", "noisy_and", "multi_gated_evidence", "correlated_evidence",
+        "independent_evidence", "graph_schema", "causal_graph", "spare_key",
+        "very_hot",
+    }
+    for token in sorted(prose - not_fields):
+        assert token in real, (
+            f"the format document backticks `{token}` as if it were a document "
+            f"field, but no shipped document has that key. Either it is stale "
+            f"(a rename left it behind) or it belongs in this test's not_fields "
+            f"list. Fields actually present: {sorted(real)}"
+        )

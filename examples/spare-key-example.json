@@ -330,7 +330,7 @@
           "v5"
         ],
         "baseline": 0.02,
-        "weights": {
+        "likelihood_ratios": {
           "v4": 3.5,
           "v5": 6.0
         }
@@ -368,7 +368,7 @@
           "v12"
         ],
         "baseline": 0.15,
-        "weights": {
+        "likelihood_ratios": {
           "v7": 9.0,
           "v8": 1.0,
           "v12": 5.0
@@ -377,7 +377,7 @@
           {
             "source": "v8",
             "modulates": "v7",
-            "weight": 1.0
+            "likelihood_ratio": 1.0
           }
         ]
       }
@@ -413,7 +413,7 @@
           "v11"
         ],
         "baseline": 0.1,
-        "weights": {
+        "likelihood_ratios": {
           "v10": 8.0,
           "v11": 1.0
         },
@@ -421,7 +421,7 @@
           {
             "source": "v11",
             "modulates": "v10",
-            "weight": 1.0
+            "likelihood_ratio": 1.0
           }
         ]
       }

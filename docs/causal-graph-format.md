@@ -89,7 +89,7 @@ In the library, the id is also the subscript key: `g["v0"]` takes an id and
 the same key the document does.
 
 **Edges are never referenced at all.** Nothing points at an edge: a gate names
-the *parent* whose weight it selects, and the edge is implicit in (that parent →
+the *parent* whose likelihood ratio it selects, and the edge is implicit in (that parent →
 this child). Pairs identify edges uniquely because a node cannot be both an
 ordinary parent and a gate for another parent of the same child — that is not
 allowed, and it is the condition that would force edge ids later if it ever
@@ -262,15 +262,15 @@ then `v3` (hour: 9/13/17). Every reference is an **id**.
  "cpd": {"type": "independent_evidence",
          "parents": ["v2", "v3"],
          "baseline": 0.02,
-         "weights": {"v2": 1.5154639175257731, "v3": 1.0},
-         "gate": {"source": "v3", "modulates": "v2",
-                  "weight": 441.00000000000006}}}
+         "likelihood_ratios": {"v2": 1.5154639175257731, "v3": 1.0},
+         "gates": [{"source": "v3", "modulates": "v2",
+                    "likelihood_ratio": 441.00000000000006}]}}
 ```
 
 Verbatim from the speeding-camera document: `v5` is *the camera recorded a
 violation*, `v2` the car's speed, `v3` the camera's calibration. The calibration
 gates the speed edge — a miscalibrated camera records much the same thing
-whatever the car was doing. The long weights are **derived odds ratios**, not
+whatever the car was doing. The long ratios are **derived odds ratios**, not
 rounding artifacts.
 
 Additive in log-odds, with one edge multiplexed by a gate:
@@ -281,49 +281,65 @@ logit P(child) = logit(baseline) + SUM_i s_i log LR_i
 ```
 
 - `baseline` is P(child) with every parent absent. Strictly between 0 and 1.
-- `weights` maps each parent to its **likelihood ratio**. A parent with weight
+
+  > **`baseline` keeps its name, and `all_false_probability` would be worse.** It
+  > *is* P(child | every parent absent) — but under the reveal game's log-odds
+  > interpolation it **also absorbs the contributions of unrevealed parents**, so
+  > naming it after the all-false corner would name only half of what it does. The
+  > word is accurate precisely because it is not only that. Note this is specific
+  > to **this** parameterisation: do not carry the meaning to `baseline` elsewhere.
+- `likelihood_ratios` maps each parent to its **likelihood ratio**. A parent with
   `1.0` contributes nothing on its own, which is the usual case for a pure gate.
 
-  > **`weights` are RATIOS; `baseline` and `leak` are PROBABILITIES**, and they
+  > **`likelihood_ratios` are RATIOS; `baseline` and `leak` are PROBABILITIES**, and they
   > sit in the same object with nothing in the field names to say so. A ratio
   > above `1` gives itself away — the speeding-camera document carries `441.0` —
-  > but a node whose weights all happen to fall in `(0, 1]` reads exactly like a
+  > but a node whose ratios all happen to fall in `(0, 1]` reads exactly like a
   > node of probabilities, and `1.0` is the worst case: *no effect* as a ratio,
   > *certainty* as a probability. Every gate in both shipped documents carries
-  > `1.0` in `weights`. **Renaming the field to `likelihood_ratios` is the
+  > `1.0` in `likelihood_ratios`. **Renaming the field to `likelihood_ratios` is the
   > obvious fix and is proposed, not adopted** — it is a breaking change and
   > there is a consumer mid-build.
 - **The gate is an ordinary parent edge.** What makes it a gate is `modulates`,
-  naming the edge whose weight it selects. That annotation is **not derivable
+  naming the edge whose ratio it selects. That annotation is **not derivable
   from the numbers** — "G gates A" and "A is irrelevant" produce identical
   tables — so it is stored.
-- **Hard gating is `weight: 1.0`, not `0`.** The gated edge then contributes
-  nothing, which is what removing a reason means. A weight of `0` is refused: it
+- **Hard gating is `likelihood_ratio: 1.0`, not `0`.** The gated edge then contributes
+  nothing, which is what removing a reason means. A value of `0` is refused: it
   would mean `log 0`, and a `-inf` meeting a `+inf` from another edge is `nan`.
 - Binary child and binary gate.
 
-The `gate` field is **optional** — an ungated additive CPD is the same tag
+The `gates` field is **optional** — an ungated additive CPD is the same tag
 without it.
 
 **A gate node appears three times, and that is correct.** It is in `edges` as an
 ordinary causal edge into the child, in this CPD's `parents`, and again inside
-`gate`. Read cold that looks like duplication; it is not. The gate *is* an
-ordinary parent — that is the whole topological claim — and the `gate` object
-only adds the annotation saying which other edge it modulates. **A weight of
-`1.0` in `weights` means "no independent effect, gating only"**: the gate
-contributes nothing on its own and exists solely to select the other edge's
-weight.
+`gates`. Read cold that looks like duplication; it is not. The gate *is* an
+ordinary parent — that is the whole topological claim — and the gate entry
+only adds the annotation saying which other edge it modulates. **An LR of
+`1.0` in `likelihood_ratios` means "no independent effect, gating only"**: the
+gate contributes nothing on its own and exists solely to select the other edge's
+ratio.
+
+> **Why a gate source appears in `parents` at all, with an LR of `1.0`.** It
+> reads oddly and it is deliberate: **a gate IS a parent, topologically.** That is
+> the whole claim that gating is not a new kind of edge — there is no `"kind":
+> "gating"` and there does not need to be, because the topology is ordinary and
+> only the annotation is new. `1.0` is how such a parent says *"I contribute no
+> evidence of my own; I am here to select another edge's ratio."* A reader should
+> not treat a `1.0` entry as redundant or drop it.
 
 **One gate per EDGE, not per node.** `gates` is an array, and a node may carry
 several so long as no two name the same `modulates`. So "A supports H but is
 undercut by U1; B supports H but is undercut by U2" is written directly:
 
 ```json
-"gates": [{"source": "v4", "modulates": "v2", "weight": 1.0},
-          {"source": "v5", "modulates": "v3", "weight": 1.0}]
+"gates": [{"source": "v4", "modulates": "v2", "likelihood_ratio": 1.0},
+          {"source": "v5", "modulates": "v3", "likelihood_ratio": 1.0}]
 ```
 
-*This relaxes an earlier rule.* The field was a single `gate` object, and that
+*This relaxes an earlier rule.* The field was a single gate object (singular,
+not an array), and that
 shape had to be encoded by interposing a node. It no longer does, and
 *interposing a node* below is one row shorter as a result. Several gates may
 share a `source` — one node gating two edges — but an edge takes at most one,
@@ -340,7 +356,7 @@ is rejected outright. **Both shipped documents contain gates**, so this is not
 hypothetical: ignoring the field silently discards an undercutter in the
 spare-key graph and the calibration multiplexer in the externally-validated one.
 
-**A gate is a multiplexer, not an attenuator.** `weight` *replaces* the edge's
+**A gate is a multiplexer, not an attenuator.** `likelihood_ratio` *replaces* the edge's
 likelihood ratio rather than scaling it, so gating **generalises undercutting**:
 
 ```
@@ -351,7 +367,7 @@ LR' < 1 < LR     REVERSED -- a reason becomes a reason against
 ```
 
 The speeding-camera document uses the strengthening case: calibration raises the
-speed edge from `LR 1.52` to `LR 441`. The only constraint is `weight > 0`, and
+speed edge from `LR 1.52` to `LR 441`. The only constraint is `likelihood_ratio > 0`, and
 that is about `log 0` rather than about direction.
 
 ### `definition`
@@ -437,7 +453,7 @@ rejected, and the reader names this case specifically.
   `A and (B or C)` is not expressible and is not meant to be — interpose a node.
 - A definitional node's arithmetic is exact and takes **no logarithm**, which is
   load-bearing rather than incidental: putting it into an additive log-odds form
-  would make a weight of zero `log 0`, and a `-inf` meeting a `+inf` is `nan`.
+  would make a ratio of zero `log 0`, and a `-inf` meeting a `+inf` is `nan`.
 
 ### `noisy_and` and `noisy_or`
 
@@ -543,13 +559,13 @@ definitional nodes as explicit tables, which remains legal. So the arms are
 exercised by the suite and not by the shipped documents. Treat them as
 supported; treat the examples as not yet updated.
 
-Gating was the other hole and it is closed: `independent_evidence` with a `gate`
+Gating was the other hole and it is closed: `independent_evidence` with `gates`
 is implemented, emitted, and exercised by the round-trip in both example graphs.
 Earlier drafts of this document said otherwise.
 
 **Anything the example graphs do not contain** is unexercised by the round-trip
 even where the format above describes it. Notably: a gate whose source also
-carries its own evidence weight, and any graph larger than the examples. Soft
+carries its own evidence LR, and any graph larger than the examples. Soft
 gates *are* covered — see *Not yet exercised* under Reservations, where that
 claim was wrong for several days.
 
@@ -674,14 +690,14 @@ probability-flow's own arithmetic.
 
 ### Not yet exercised
 
-A gate whose source **also carries its own evidence weight** — every gate in both
-documents has weight `1.0` in `weights`, i.e. is a pure gate — and any graph
+A gate whose source **also carries its own evidence LR** — every gate in both
+documents has `1.0` in `likelihood_ratios`, i.e. is a pure gate — and any graph
 larger than the examples.
 
 *Soft gates used to be on this list and should not have been.* The
-speeding-camera gate carries `weight: 441.0`, and it is not merely soft but
+speeding-camera gate carries `likelihood_ratio: 441.0`, and it is not merely soft but
 **enabling**: calibration raises the speed edge from `LR 1.52` to `LR 441`
 instead of removing it. That is the externally-validated document, so it is the
 best-evidenced behaviour in the repository, and the doc was calling it untested.
-The spare-key document covers the hard case, `weight: 1.0`, twice. Both
+The spare-key document covers the hard case, `likelihood_ratio: 1.0`, twice. Both
 directions of the multiplexer are exercised.

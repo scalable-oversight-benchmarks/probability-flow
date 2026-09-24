@@ -288,25 +288,25 @@ probability exactly while destroying the structure.
 ```python
 g.set_cpd(alarm, IndependentEvidence(
     alarm, [burglary, quake, grudge], baseline=0.001,
-    weights={burglary: 940.0, quake: 290.0},
-    gate=Gate(grudge, modulates=burglary, weight=1.0),
+    likelihood_ratios={burglary: 940.0, quake: 290.0},
+    gate=Gate(grudge, modulates=burglary, likelihood_ratio=1.0),
 ))
 ```
 
-Additive in log-odds, with one edge's weight selected by a gate:
+Additive in log-odds, with one edge's likelihood ratio selected by a gate:
 
 ```
 logit P(child) = logit(baseline) + SUM_i s_i log LR_i
                                  + s_A log( gate ? LR'_A : LR_A )
 ```
 
-**Hard gating is `weight=1.0`, not `0`.** The gated edge contributes nothing,
+**Hard gating is `likelihood_ratio=1.0`, not `0`.** The gated edge contributes nothing,
 which is what removing a reason means — an undercutter does not make a conclusion
 impossible. `0` is refused: it would mean `log 0`, and a `-inf` meeting a `+inf`
 from another edge is `nan`. The form never needs a zero, so that path does not
 exist here.
 
-**A gate is a multiplexer, not an attenuator.** `weight` *replaces* the edge's
+**A gate is a multiplexer, not an attenuator.** `likelihood_ratio` *replaces* the edge's
 LR rather than scaling it, so `LR' > LR` **strengthens** the edge and
 `LR' < 1 < LR` **reverses** it. Gating generalises undercutting rather than only
 weakening it.

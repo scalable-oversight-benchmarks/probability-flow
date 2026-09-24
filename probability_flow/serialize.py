@@ -43,7 +43,7 @@ VERSION = "1.0"
 # decoration. That makes a decorator NON-DESTRUCTIVE BY CONSTRUCTION rather
 # than loudly-failing, which is the property actually wanted.
 # EDGES ARE NEVER REFERENCED. Nothing in the format points at an edge: a gate
-# names the PARENT whose weight it selects, and the edge is implicit in
+# names the PARENT whose likelihood ratio it selects, and the edge is implicit in
 # (that parent -> this child). So no edge identity scheme is needed, and one
 # should not be invented until something needs it.
 #
@@ -104,13 +104,14 @@ def _cpd_json(graph, variable) -> dict:
             "type": "independent_evidence",
             "parents": [node_ref(p) for p in cpd.parents],
             "baseline": cpd.baseline,
-            "weights": {node_ref(p): cpd.likelihood_ratio(p) for p in cpd.parents},
+            "likelihood_ratios": {node_ref(p): cpd.likelihood_ratio(p)
+                                  for p in cpd.parents},
         }
         if cpd.gates:
             out["gates"] = [
                 {"source": node_ref(g.source),
                  "modulates": node_ref(g.modulates),
-                 "weight": g.weight}
+                 "likelihood_ratio": g.likelihood_ratio}
                 for g in cpd.gates
             ]
         return out
@@ -405,18 +406,18 @@ def from_json(text: str):
         if cpd.get("type") == "independent_evidence":
             from .independent import Gate, IndependentEvidence
             parents = [_resolve(by_id, p, "cpd parents") for p in cpd["parents"]]
-            weights = {
-                _resolve(by_id, n, "cpd weights"): float(w)
-                for n, w in cpd.get("weights", {}).items()
+            ratios = {
+                _resolve(by_id, n, "cpd likelihood_ratios"): float(w)
+                for n, w in cpd.get("likelihood_ratios", {}).items()
             }
             gates = [
                 Gate(_resolve(by_id, gs["source"], "gate source"),
                      _resolve(by_id, gs["modulates"], "gate modulates"),
-                     float(gs.get("weight", 1.0)))
+                     float(gs.get("likelihood_ratio", 1.0)))
                 for gs in cpd.get("gates", [])
             ]
             g.set_cpd(v, IndependentEvidence(v, tuple(parents), cpd["baseline"],
-                                             weights, gates))
+                                             ratios, gates))
             continue
         if cpd.get("type") != "table":
             raise ValueError(
