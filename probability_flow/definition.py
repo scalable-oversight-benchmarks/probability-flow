@@ -291,29 +291,31 @@ def _satisfying_indices(variable, when):
     return tuple(sorted(indices))
 
 
-def _bind(definition, child, parents):
-    """Bind to `child` and permute the constituents into `parents` order.
+def _bind(cpd, child, parents):
+    """Bind an unbound CPD to `child`, constituents permuted into `parents` order.
 
-    A `Definition` **names its own order** -- every constituent is written with
-    the variable it is about -- so the order it was authored in is not an input,
-    exactly as it is not for `CPT(causes=[...], table=...)`. Requiring the author
-    to match the order the edges happened to be added in would be a puzzle with
-    no answer in the model.
+    Shared by `Definition`, `NoisyAnd` and `NoisyOr` -- every form written before
+    the node exists, because the node is the thing it defines.
+
+    Each of them **names its own order**: every constituent is written with the
+    variable it is about. So the order it was authored in is not an input, exactly
+    as it is not for `CPT(causes=[...], table=...)`. Requiring the author to match
+    the graph's own parent order would be a puzzle with no answer in the model.
     """
-    declared = {id(p) for p in definition.parents}
+    declared = {id(p) for p in cpd.parents}
     actual = {id(p) for p in parents}
     if declared != actual:
         missing = [p.name for p in parents if id(p) not in declared]
-        extra = [p.name for p in definition.parents if id(p) not in actual]
+        extra = [p.name for p in cpd.parents if id(p) not in actual]
         raise ValueError(
-            f"the definition of {child.name!r} is over "
-            f"[{', '.join(p.name for p in definition.parents)}] but its "
+            f"the {type(cpd).__name__} for {child.name!r} is over "
+            f"[{', '.join(p.name for p in cpd.parents)}] but its "
             f"constituents are [{', '.join(p.name for p in parents)}]"
             + (f"; missing {missing}" if missing else "")
             + (f"; not a constituent: {extra}" if extra else "")
             + ". Every constituent edge must appear, and only those."
         )
-    order = [definition.parents.index(p) for p in parents]
-    definition.parents = tuple(parents)
-    definition._satisfying = tuple(definition._satisfying[i] for i in order)
-    return definition.for_child(child)
+    order = [cpd.parents.index(p) for p in parents]
+    cpd.parents = tuple(parents)
+    cpd._satisfying = tuple(cpd._satisfying[i] for i in order)
+    return cpd.for_child(child)

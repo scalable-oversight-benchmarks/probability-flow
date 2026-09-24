@@ -75,8 +75,19 @@ def _cpd_json(graph, variable) -> dict:
     from .cpd import Table
     from .definition import Definition
     from .independent import IndependentEvidence
+    from .noisy import NoisyAnd, _NoisyGate
 
     cpd = graph.cpd(variable)
+    if isinstance(cpd, _NoisyGate):
+        out = {
+            "type": "noisy_and" if isinstance(cpd, NoisyAnd) else "noisy_or",
+            "inputs": [dict(_constituent_json(cpd, p),
+                            activation=cpd.activation(p))
+                       for p in cpd.parents],
+        }
+        if getattr(cpd, "leak", 0.0):
+            out["leak"] = cpd.leak
+        return out
     if isinstance(cpd, Definition):
         out = {
             "type": "definition",
@@ -161,6 +172,7 @@ def _check_constitutive_zeros(graph) -> None:
     """
     from .definition import Definition
     from .edges import Constitutive
+    from .noisy import _NoisyGate
     from .variable import Definitional
 
     for v in graph.variables:
@@ -168,7 +180,7 @@ def _check_constitutive_zeros(graph) -> None:
             continue
         if not all(isinstance(graph.edge(p, v), Constitutive) for p in graph.parents(v)):
             continue
-        if isinstance(graph.cpd(v), Definition):
+        if isinstance(graph.cpd(v), (Definition, _NoisyGate)):
             # A Definition does not author cells: its zeros are exact by
             # construction, and any non-zero there is a DECLARED leak, which is
             # the one case this check must not fire on. The check remains for
@@ -358,6 +370,20 @@ def from_json(text: str):
         if isinstance(v, Evidence):
             continue                      # set by add_evidence
         cpd = spec["cpd"]
+        if cpd.get("type") in ("noisy_and", "noisy_or"):
+            from .noisy import NoisyAnd, NoisyOr
+            over, activations = [], {}
+            for c in cpd["inputs"]:
+                node = _resolve(by_id, c["node"], "noisy gate inputs")
+                over.append((node, tuple(c["when"])) if "when" in c else node)
+                if "activation" in c:
+                    activations[node] = float(c["activation"])
+            if cpd["type"] == "noisy_and":
+                built = NoisyAnd(v, over, activations)
+            else:
+                built = NoisyOr(v, over, activations, float(cpd.get("leak", 0.0)))
+            g.set_cpd(v, built)
+            continue
         if cpd.get("type") == "definition":
             from .definition import OPERATORS, Definition
             name = cpd["operator"]
@@ -396,7 +422,8 @@ def from_json(text: str):
         if cpd.get("type") != "table":
             raise ValueError(
                 f"CPD for {spec['variable']!r} has type {cpd.get('type')!r}; this "
-                "reader knows 'table', 'definition' and 'independent_evidence'. The "
+                "reader knows 'table', 'definition', 'noisy_and', 'noisy_or' and "
+                "'independent_evidence'. The "
                 "field is a "
                 "tagged union and an unknown tag is rejected rather than guessed at."
             )

@@ -277,8 +277,8 @@ debater can attack.
 reservations written down.
 
 Two properties worth knowing here. The CPD field is a **tagged union** —
-`table`, `definition` and `independent_evidence`, one per concrete CPD class —
-and an unknown tag is rejected rather than guessed at. And **`"type": "table"` means authored as a table, never
+`table`, `definition`, `noisy_and`, `noisy_or` and `independent_evidence`, one
+per concrete CPD class — and an unknown tag is rejected rather than guessed at. And **`"type": "table"` means authored as a table, never
 compiled to one**: the writer never calls `as_table()`, and a CPD class with no
 tag is refused outright rather than flattened, because flattening preserves every
 probability exactly while destroying the structure.
@@ -311,13 +311,46 @@ claim about the ontology. For two undercutters on one conclusion, interpose a
 node: `A → A' → H` with the gate on `A → A'`, leaving `H` free to carry the
 other. That is the idiom, not a workaround.
 
+## Noisy gates
+
+`NoisyAnd` and `NoisyOr`: a conjunction and a disjunction that are allowed to
+misfire.
+
+```python
+plan_works.set_cpd(NoisyAnd(plan_works, [permit, inspection, bond],
+                            activations={permit: 0.95, inspection: 0.9,
+                                         bond: 0.99}))
+
+alarm.set_cpd(NoisyOr(alarm, [burglary, quake],
+                      activations={burglary: 0.9, quake: 0.3}, leak=0.001))
+```
+
+An **activation** is `P(this input does its job | this input is satisfied)`, and
+it is attached to a *named* input — which is what makes it a claim someone can
+argue with.
+
+**These are not `Definition` with a leak.** A `Definition` is deterministic over a
+predicate on a count; a noisy gate is probabilistic over per-input activations.
+They agree in exactly one corner — every activation `1.0`, no leak — and differ
+everywhere else.
+
+**Necessity in `NoisyAnd` is hard at every activation**, so a revealed
+unsatisfied conjunct refutes exactly, whatever is hidden. `NoisyOr` does *not*
+mirror that: a satisfied input gives only a lower bound, because unseen inputs
+could also be firing. **Noise costs the disjunction its exactness and costs the
+conjunction nothing.**
+
+`NoisyAnd` has no `leak`. The only leak a conjunction can carry without losing
+necessity is a downward one — the inputs hold and the conclusion fails anyway —
+which is the anonymous exception parameter kept out of `Definition`, for a reason
+that applies here unchanged.
+
 ## Not here yet
 
-A scalable exact engine, and any CPD form that is neither additive nor symmetric
-— an asymmetric multi-parent causal node still writes a full table. Conjunctive
-forms **are** here: see *Definitional nodes* above. Every compact form
-materialises to the same explicit rows, so each one is tested against the table
-it claims to abbreviate.
+A scalable exact engine, and any CPD form that is neither additive, symmetric nor
+a noisy gate — an asymmetric multi-parent causal node still writes a full table.
+Every compact form materialises to the same explicit rows, so each one is tested
+against the table it claims to abbreviate.
 
 One constraint on whatever fast engine lands next: **evidence has to be an axis
 of it from the start.** A batched engine whose only per-row lever is "is this

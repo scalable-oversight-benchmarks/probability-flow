@@ -374,8 +374,59 @@ rejected, and the reader names this case specifically.
   load-bearing rather than incidental: putting it into an additive log-odds form
   would make a weight of zero `log 0`, and a `-inf` meeting a `+inf` is `nan`.
 
-**The union has three members, because `Table`, `Definition` and
-`IndependentEvidence` are the CPD classes that exist.**
+### `noisy_and` and `noisy_or`
+
+```json
+{"variable": "v9",
+ "cpd": {"type": "noisy_and",
+         "inputs": [{"node": "v3", "activation": 0.95},
+                    {"node": "v4", "when": [false], "activation": 0.9},
+                    {"node": "v7", "when": ["warm", "hot"], "activation": 0.8}]}}
+```
+
+```json
+{"variable": "v5",
+ "cpd": {"type": "noisy_or",
+         "inputs": [{"node": "v1", "activation": 0.9},
+                    {"node": "v2", "activation": 0.3}],
+         "leak": 0.001}}
+```
+
+A conjunction and a disjunction that are allowed to misfire.
+
+```
+noisy_and:  P(child) = 0                     if any input is unsatisfied
+                     = PROD_i activation_i   otherwise
+
+noisy_or:   P(child false) = (1 - leak) * PROD over satisfied i (1 - activation_i)
+```
+
+- An **`activation`** is `P(this input does its job | this input is satisfied)`.
+  It is attached to a **named input**, which is what makes it a claim a reader —
+  or a debater — can attack.
+- `inputs` uses the same constituent notion as `definition`: a node plus the
+  states that *satisfy* it, `when` omitted for the binary default `[true]`.
+- **`noisy_and` has no `leak`, deliberately.** The only leak a conjunction can
+  carry without losing necessity is a *downward* one — all inputs hold and the
+  conclusion fails anyway — which is the anonymous exception parameter ruled out
+  of `definition` for a reason that applies here unchanged. `noisy_or`'s `leak`
+  is the opposite object, an upward background cause, and is fine.
+- **Necessity in `noisy_and` is hard at every activation**: any unsatisfied input
+  gives exactly `0.0`, so a revealed unsatisfied conjunct refutes exactly. A
+  `noisy_or` does **not** mirror that — a satisfied input gives only a lower
+  bound, since unseen inputs could also be firing. Noise costs the disjunction
+  its exactness and costs the conjunction nothing.
+
+**These are not `definition` with a leak, and folding them together loses
+information.** A `definition` is *deterministic* over a predicate on a **count**.
+A noisy gate is *probabilistic* over **per-input activations**. They agree in
+exactly one corner — every activation `1.0` and no leak reproduces `all` / `any` —
+and differ everywhere else: a `definition` can say `exactly(1)`, which no noisy
+gate can; a noisy gate can say "B is required but delivers only 90% of the time",
+which no `definition` can.
+
+**The union has five members, because `Table`, `Definition`, `NoisyAnd`,
+`NoisyOr` and `IndependentEvidence` are the CPD classes that exist.**
 That is complete, not provisional: a placeholder is a field whose *meaning* might
 change; this is a field whose *set of values* might grow. Adding
 `{"type": "noisy_or"}` later invalidates nothing already written. **Reject an
@@ -422,11 +473,12 @@ Emitting a skeleton before the numbers exist is supported.
 
 Read this before assuming absence means "not supported".
 
-**`definition`.** It is implemented, emitted, reader-supported and covered by 30
-round-trip and semantic tests, but **neither example graph contains one** — both
-predate it and write their definitional nodes as explicit tables, which remains
-legal. So the arm is exercised by the suite and not by the shipped documents.
-Treat it as supported; treat the examples as not yet updated.
+**`definition`, `noisy_and` and `noisy_or`.** All three are implemented,
+emitted, reader-supported and covered by round-trip and semantic tests, but
+**neither example graph contains one** — both predate them and write their
+definitional nodes as explicit tables, which remains legal. So the arms are
+exercised by the suite and not by the shipped documents. Treat them as
+supported; treat the examples as not yet updated.
 
 Gating was the other hole and it is closed: `independent_evidence` with a `gate`
 is implemented, emitted, and exercised by the round-trip in both example graphs.
@@ -509,8 +561,9 @@ child's name stale.
 
 A `table` CPD writes every row. A binary child with ten parents is 1024 rows,
 and the format has no compression. Avoiding that is precisely what structured
-CPDs are for, and there are now two: `independent_evidence` for the additive
-case and `definition` for the symmetric/count case. Between them they cover the
+CPDs are for, and there are now four: `independent_evidence` for the additive
+case, `definition` for the deterministic count case, and `noisy_and` /
+`noisy_or` for their probabilistic counterparts. Between them they cover the
 node shapes we actually build, but **anything else still falls back to a table**
 — an asymmetric multi-parent causal node most of all. A table-heavy corpus will
 be large, and nothing warns you.

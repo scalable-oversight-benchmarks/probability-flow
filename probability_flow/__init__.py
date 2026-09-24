@@ -41,6 +41,7 @@ from .evidence import Evidence
 from .graph import CausalGraph
 from .independent import Gate, IndependentEvidence
 from .inference import Distribution, marginals, posterior
+from .noisy import NoisyAnd, NoisyOr
 from .serialize import FORMAT, VERSION, from_json, to_json
 from .variable import BINARY, Definitional, Variable
 from .viz import render, to_text
@@ -67,6 +68,8 @@ __all__ = [
     "at_most",
     "exactly",
     "IndependentEvidence",
+    "NoisyAnd",
+    "NoisyOr",
     "Gate",
     "Evidence",
     "posterior",

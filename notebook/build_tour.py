@@ -43,7 +43,8 @@ The question: *was there an intrusion on the file server last night?*
 
 py("""
 from probability_flow import (
-    CPT, CausalGraph, Definition, Gate, IndependentEvidence, Table, Variable,
+    CPT, CausalGraph, Definition, Gate, IndependentEvidence, NoisyAnd,
+    NoisyOr, Table, Variable,
     all_of, any_of, at_least, at_most, exactly, marginals, posterior,
     render, to_json, from_json, to_text,
 )
@@ -546,6 +547,150 @@ lo = lambda q: math.log(q / (1 - q))
 interaction = (lo(rows[(1, 1, 0)][1]) - lo(rows[(1, 0, 0)][1])
                - lo(rows[(0, 1, 0)][1]) + lo(rows[(0, 0, 0)][1]))
 print(f"log-odds interaction term: {interaction:.2e}   (identically zero, by construction)")
+""")
+
+md("""
+## 7a. Noisy gates: a conjunction and a disjunction that can misfire
+
+`Definition` is *deterministic*: it asks how many constituents are satisfied and
+returns 0 or 1. Often that is too strong. Three requirements all met, but each
+only *usually* delivers; several causes any of which *might* set off an alarm.
+
+An **activation** is `P(this input does its job | this input is satisfied)`.
+""")
+
+py("""
+gates = CausalGraph("gates")
+permit, inspection, bond = (gates.add_variable(n)
+                            for n in ("permit", "inspection", "bond"))
+for v in (permit, inspection, bond):
+    v.set_prior(0.8)
+works = gates.add_variable("the plan works")
+for v in (permit, inspection, bond):
+    v.causes(works)
+
+works.set_cpd(NoisyAnd(works, [permit, inspection, bond],
+                       activations={permit: 0.95, inspection: 0.9, bond: 0.99}))
+for assignment, dist in gates.cpd(works).as_table().rows():
+    print(assignment, "->", f"{dist[1]:.6f}")
+""")
+
+md("""
+**Necessity is hard at every activation.** Any unsatisfied input gives exactly
+`0.0`, and that is what makes a conjunction a conjunction — it is not softened by
+the activations, which only say how well a *present* requirement delivers.
+
+`NoisyOr` is the other side: each satisfied cause independently may bring the
+child about, plus a `leak` for the background.
+""")
+
+py("""
+alarm_g = CausalGraph("alarm")
+burg, quake = alarm_g.add_variable("burglary"), alarm_g.add_variable("quake")
+burg.set_prior(0.001); quake.set_prior(0.002)
+ring = alarm_g.add_variable("the alarm rings")
+burg.causes(ring); quake.causes(ring)
+
+ring.set_cpd(NoisyOr(ring, [burg, quake],
+                     activations={burg: 0.9, quake: 0.3}, leak=0.001))
+for assignment, dist in alarm_g.cpd(ring).as_table().rows():
+    print(assignment, "->", f"{dist[1]:.6f}")
+""")
+
+md("""
+### They are not `Definition` with a leak
+
+They agree in exactly one corner and differ everywhere else. With every
+activation at `1.0` and no leak, a noisy gate **is** its deterministic sibling:
+""")
+
+py("""
+def rows_of(cpd_for, definitional):
+    h = CausalGraph("corner")
+    p, q = h.add_variable("p"), h.add_variable("q")
+    p.set_prior(0.5); q.set_prior(0.5)
+    if definitional:
+        node = h.add_definitional("node")
+        p.constitutes(node); q.constitutes(node)
+    else:
+        node = h.add_variable("node")
+        p.causes(node); q.causes(node)
+    node.set_cpd(cpd_for(node, [p, q]))
+    return dict(h.cpd(node).as_table().rows())
+
+same_and = rows_of(lambda n, ps: NoisyAnd(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
+det_and = rows_of(lambda n, ps: Definition(all_of, over=ps), True)
+same_or = rows_of(lambda n, ps: NoisyOr(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
+det_or = rows_of(lambda n, ps: Definition(any_of, over=ps), True)
+print("NoisyAnd(1.0) == all_of :", same_and == det_and)
+print("NoisyOr(1.0)  == any_of :", same_or == det_or)
+""")
+
+md("""
+But a `Definition` can say `exactly(1)`, which no noisy gate can, and a noisy
+gate can say "B is required but delivers only 90% of the time", which no
+`Definition` can. Two objects that meet at a point.
+
+### The asymmetry worth knowing
+
+A deterministic `any_of` is **settled** by one satisfied constituent. A `NoisyOr`
+is not: a satisfied input gives only a *lower bound*, because unseen inputs could
+also be firing. Meanwhile a `NoisyAnd` keeps the refutation half exactly.
+
+**Noise costs the disjunction its exactness and costs the conjunction nothing.**
+""")
+
+py("""
+many = CausalGraph("many")
+c1, c2, c3 = (many.add_variable(f"cause {i}") for i in (1, 2, 3))
+for v in (c1, c2, c3):
+    v.set_prior(0.5)
+eff = many.add_variable("effect")
+for v in (c1, c2, c3):
+    v.causes(eff)
+eff.set_cpd(NoisyOr(eff, [c1, c2, c3], {c1: 0.6, c2: 0.5, c3: 0.4}))
+print(f"NoisyOr,  cause 1 satisfied: {float(posterior(many, eff, {c1: True})):.6f}"
+      f"   (>= its activation 0.6, but not settled)")
+
+det = CausalGraph("det")
+d1, d2, d3 = (det.add_variable(f"cause {i}") for i in (1, 2, 3))
+for v in (d1, d2, d3):
+    v.set_prior(0.5)
+deff = det.add_definitional("effect")
+for v in (d1, d2, d3):
+    v.constitutes(deff)
+deff.set_cpd(Definition(any_of, over=[d1, d2, d3]))
+print(f"any_of,   cause 1 satisfied: {float(posterior(det, deff, {d1: True})):.6f}"
+      f"   (settled, whatever else is hidden)")
+print(f"NoisyAnd, one input refuted: {float(posterior(gates, works, {permit: False})):.6f}"
+      f"   (settled, whatever else is hidden)")
+""")
+
+md("""
+### And they differ on §3's question
+
+`NoisyOr` **extends** when a parent is added — an activation of `0.0` contributes
+a factor of `1 - 0 = 1`, the identity. `NoisyAnd` **clears**, and that is the same
+rule rather than an exception: an activation of `1.0` is *not* the identity,
+because the new input still refutes when it is unsatisfied. **Hard necessity is
+precisely what destroys the neutral element.**
+""")
+
+py("""
+before = dict(gates.cpd(works).as_table().rows())[(1, 1, 1)][1]
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    audit = gates.add_variable("audit passed")
+    audit.set_prior(0.8)
+    audit.causes(works)
+print(caught[0].message)
+print()
+works.set_cpd(NoisyAnd(works, [permit, inspection, bond, audit],
+                       activations={permit: 0.95, inspection: 0.9,
+                                    bond: 0.99, audit: 1.0}))
+after = dict(gates.cpd(works).as_table().rows())
+print(f"all four satisfied:      {after[(1, 1, 1, 1)][1]:.6f}  (was {before:.6f})")
+print(f"the newcomer unsatisfied: {after[(1, 1, 1, 0)][1]:.6f}  <- not the identity")
 """)
 
 md("""
@@ -1195,11 +1340,10 @@ is sometimes "not decided yet".
   not independent, and there is no CPD that says so. Today you model the shared
   source as a node — which is the interpose idiom again, and it works — but
   nothing *checks* that you did.
-- **No noisy-OR.** `IndependentEvidence` is additive in log-odds, which is the
-  logistic form, not the noisy-OR form. They are different claims.
+- **No asymmetric structured CPD** beyond the ones in §7a — see below.
 - **No asymmetric structured CPD.** A multi-parent causal node that is neither
-  additive nor a symmetric predicate still writes a full table, and the document
-  grows as `2**k` with nothing warning you.
+  additive, a symmetric predicate, nor a noisy gate still writes a full table,
+  and the document grows as `2**k` with nothing warning you.
 - **No fast inference.** No belief propagation, no junction tree, no sampling.
   The ceiling above is the whole story, and loopy BP would have to contend with
   exactly the cycles in §16.
