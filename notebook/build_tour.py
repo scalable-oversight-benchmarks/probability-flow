@@ -550,7 +550,7 @@ print(f"log-odds interaction term: {interaction:.2e}   (identically zero, by con
 """)
 
 md("""
-## 7a. Noisy gates: a conjunction and a disjunction that can misfire
+## 7a. Noisy conjunction and disjunction: forms that can misfire
 
 `Definition` is *deterministic*: it asks how many constituents are satisfied and
 returns 0 or 1. Often that is too strong. Three requirements all met, but each
@@ -601,7 +601,7 @@ md("""
 ### They are not `Definition` with a leak
 
 They agree in exactly one corner and differ everywhere else. With every
-activation at `1.0` and no leak, a noisy gate **is** its deterministic sibling:
+activation at `1.0` and no leak, each **is** its deterministic sibling:
 """)
 
 py("""
@@ -627,8 +627,8 @@ print("NoisyOr(1.0)  == any_of :", same_or == det_or)
 """)
 
 md("""
-But a `Definition` can say `exactly(1)`, which no noisy gate can, and a noisy
-gate can say "B is required but delivers only 90% of the time", which no
+But a `Definition` can say `exactly(1)`, which neither of these can, and they
+can say "B is required but delivers only 90% of the time", which no
 `Definition` can. Two objects that meet at a point.
 
 ### The asymmetry worth knowing
@@ -1365,7 +1365,7 @@ is sometimes "not decided yet".
   nothing *checks* that you did.
 - **No asymmetric structured CPD** beyond the ones in §7a — see below.
 - **No asymmetric structured CPD.** A multi-parent causal node that is neither
-  additive, a symmetric predicate, nor a noisy gate still writes a full table,
+  additive, a symmetric predicate, nor a noisy CPD still writes a full table,
   and the document grows as `2**k` with nothing warning you.
 - **No fast inference.** No belief propagation, no junction tree, no sampling.
   The ceiling above is the whole story, and loopy BP would have to contend with

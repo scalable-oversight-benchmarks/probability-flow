@@ -531,10 +531,10 @@ noisy_or:   P(child false) = (1 - leak) * PROD over satisfied i (1 - activation_
 
 **These are not `definition` with a leak, and folding them together loses
 information.** A `definition` is *deterministic* over a predicate on a **count**.
-A noisy gate is *probabilistic* over **per-input activations**. They agree in
+A noisy CPD is *probabilistic* over **per-input activations**. They agree in
 exactly one corner — every activation `1.0` and no leak reproduces `all` / `any` —
 and differ everywhere else: a `definition` can say `exactly(1)`, which no noisy
-gate can; a noisy gate can say "B is required but delivers only 90% of the time",
+gate can; a noisy CPD can say "B is required but delivers only 90% of the time",
 which no `definition` can.
 
 **The union has five members, because `Table`, `Definition`, `NoisyAnd`,

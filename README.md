@@ -327,7 +327,7 @@ source; an edge takes at most one, because combining two is a modelling decision
 rather than an arithmetic one. Compound conditions go through an upstream
 OR-node.
 
-## Noisy gates
+## Noisy conjunction and disjunction
 
 `NoisyAnd` and `NoisyOr`: a conjunction and a disjunction that are allowed to
 misfire.
@@ -346,7 +346,7 @@ it is attached to a *named* input — which is what makes it a claim someone can
 argue with.
 
 **These are not `Definition` with a leak.** A `Definition` is deterministic over a
-predicate on a count; a noisy gate is probabilistic over per-input activations.
+predicate on a count; these are probabilistic over per-input activations.
 They agree in exactly one corner — every activation `1.0`, no leak — and differ
 everywhere else.
 
@@ -364,7 +364,7 @@ that applies here unchanged.
 ## Not here yet
 
 A scalable exact engine, and any CPD form that is neither additive, symmetric nor
-a noisy gate — an asymmetric multi-parent causal node still writes a full table.
+a noisy CPD — an asymmetric multi-parent causal node still writes a full table.
 Every compact form materialises to the same explicit rows, so each one is tested
 against the table it claims to abbreviate.
 

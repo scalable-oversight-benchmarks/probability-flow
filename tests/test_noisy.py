@@ -1,4 +1,4 @@
-"""Noisy gates: what they force that a Table does not, and the asymmetry."""
+"""NoisyAnd and NoisyOr: what they force that a Table does not, and the asymmetry."""
 
 import json
 
@@ -53,7 +53,7 @@ def test_noisy_or_is_one_minus_the_product_of_failures():
 
 
 def test_all_activations_one_reproduces_the_deterministic_operator():
-    """The one corner where a noisy gate and a Definition agree."""
+    """The one corner where a noisy CPD and a Definition agree."""
     for noisy, op in ((NoisyAnd, all_of), (NoisyOr, any_of)):
         g = CausalGraph("corner")
         a, b = g.add_variable("A"), g.add_variable("B")

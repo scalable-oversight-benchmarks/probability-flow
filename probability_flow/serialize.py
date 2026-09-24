@@ -75,10 +75,10 @@ def _cpd_json(graph, variable) -> dict:
     from .cpd import Table
     from .definition import Definition
     from .independent import IndependentEvidence
-    from .noisy import NoisyAnd, _NoisyGate
+    from .noisy import NoisyAnd, _NoisyCPD
 
     cpd = graph.cpd(variable)
-    if isinstance(cpd, _NoisyGate):
+    if isinstance(cpd, _NoisyCPD):
         out = {
             "type": "noisy_and" if isinstance(cpd, NoisyAnd) else "noisy_or",
             "inputs": [dict(_constituent_json(cpd, p),
@@ -174,7 +174,7 @@ def _check_constitutive_zeros(graph) -> None:
     """
     from .definition import Definition
     from .edges import Constitutive
-    from .noisy import _NoisyGate
+    from .noisy import _NoisyCPD
     from .variable import Definitional
 
     for v in graph.variables:
@@ -182,7 +182,7 @@ def _check_constitutive_zeros(graph) -> None:
             continue
         if not all(isinstance(graph.edge(p, v), Constitutive) for p in graph.parents(v)):
             continue
-        if isinstance(graph.cpd(v), (Definition, _NoisyGate)):
+        if isinstance(graph.cpd(v), (Definition, _NoisyCPD)):
             # A Definition does not author cells: its zeros are exact by
             # construction, and any non-zero there is a DECLARED leak, which is
             # the one case this check must not fire on. The check remains for
@@ -376,7 +376,7 @@ def from_json(text: str):
             from .noisy import NoisyAnd, NoisyOr
             over, activations = [], {}
             for c in cpd["inputs"]:
-                node = _resolve(by_id, c["node"], "noisy gate inputs")
+                node = _resolve(by_id, c["node"], "noisy CPD inputs")
                 over.append((node, tuple(c["when"])) if "when" in c else node)
                 if "activation" in c:
                     activations[node] = float(c["activation"])

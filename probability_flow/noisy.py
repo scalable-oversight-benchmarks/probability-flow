@@ -1,4 +1,4 @@
-"""Noisy gates: a conjunction and a disjunction that are allowed to misfire.
+"""Noisy conjunction and noisy disjunction: forms that are allowed to misfire.
 
     plan_works.set_cpd(NoisyAnd(plan_works, [permit, inspection, bond],
                                 activations={permit: 0.95, inspection: 0.9,
@@ -33,7 +33,7 @@ consequence for partial reveal: **a revealed unsatisfied conjunct refutes
 exactly**, whatever the activations are and whatever else is hidden. `NoisyOr`
 does *not* keep the mirror-image property -- see `NoisyOr` below.
 
-**Both are binary-child.** A noisy gate is a true/false mechanism; a multi-state
+**Both are binary-child.** Each is a true/false mechanism; a multi-state
 child has no "did its job".
 """
 
@@ -43,8 +43,21 @@ from .cpd import CPD
 from .definition import _REQUIRED, _satisfying_indices
 
 
-class _NoisyGate(CPD):
-    """Shared machinery: named inputs, satisfying states, and one activation each."""
+class _NoisyCPD(CPD):
+    """Shared machinery: named inputs, satisfying states, and one activation each.
+
+    **Not called a gate, deliberately.** The literature says "noisy-OR gate" in
+    the logic-circuit sense -- an AND gate, an OR gate -- and this class was
+    briefly `_NoisyGate` for that reason. But `Gate` already means something
+    else in this package and the two are unrelated: a `Gate` is an *annotation
+    on an edge* that selects which likelihood ratio another edge uses, and it
+    produces no probability of its own. This is a CPD; it gates nothing.
+
+    The sharp test: remove a `Gate` and the node still has a working CPD, minus
+    one modulation. Remove one of these and the node has no CPD at all.
+
+    `NoisyAnd` and `NoisyOr` keep their literature names, which are unambiguous.
+    """
 
     __slots__ = ("child", "parents", "activations", "_satisfying")
 
@@ -52,8 +65,8 @@ class _NoisyGate(CPD):
         over = list(over)
         if not over:
             raise ValueError(
-                f"{type(self).__name__} needs at least one input; a gate over "
-                "nothing is a constant"
+                f"{type(self).__name__} needs at least one input; one over nothing is "
+                "a constant"
             )
         parents, satisfying = [], []
         for entry in over:
@@ -92,7 +105,7 @@ class _NoisyGate(CPD):
     def for_child(self, child):
         if not child.is_binary:
             raise ValueError(
-                f"{child.name!r} has states {child.states}; a noisy gate is a "
+                f"{child.name!r} has states {child.states}; {type(self).__name__} is a "
                 "true/false mechanism, so a multi-state child has no 'did its "
                 "job'. Use a Table."
             )
@@ -133,7 +146,7 @@ class _NoisyGate(CPD):
         return ""
 
 
-class NoisyAnd(_NoisyGate):
+class NoisyAnd(_NoisyCPD):
     """Every input must be satisfied, and each must then do its job.
 
         P(child | inputs) = 0                      if any input is unsatisfied
@@ -173,7 +186,7 @@ class NoisyAnd(_NoisyGate):
         return (1.0 - p, p)
 
 
-class NoisyOr(_NoisyGate):
+class NoisyOr(_NoisyCPD):
     """Any satisfied input may bring the child about, independently.
 
         P(child is false | inputs) = (1 - leak) * prod over satisfied i of
