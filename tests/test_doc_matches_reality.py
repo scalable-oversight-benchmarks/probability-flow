@@ -36,6 +36,8 @@ import re
 
 import pytest
 
+from probability_flow import logical
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "causal-graph-format.md"
 EXAMPLES = [ROOT / "examples" / "spare-key-example.json",
@@ -104,15 +106,15 @@ def test_every_cpd_tag_the_doc_names_is_one_the_emitter_produces(shipped):
 
 def test_a_disclaimed_tag_is_still_one_the_emitter_can_produce():
     """"Not in the examples" must not quietly become "not implemented"."""
-    from probability_flow import AllOf, CausalGraph, to_json
+    from probability_flow import CausalGraph, to_json
 
     g = CausalGraph("t")
     a, b = g.add_variable("a"), g.add_variable("b")
     a.set_prior(0.5), b.set_prior(0.5)
     d = g.add_definitional("d")
     a.constitutes(d), b.constitutes(d)
-    d.set_cpd(AllOf(over=[a, b]))
-    assert '"type": "definition"' in to_json(g)
+    d.set_cpd(logical.And(over=[a, b]))
+    assert '"type": "logical"' in to_json(g)
 
 
 def test_every_edge_kind_the_doc_names_is_one_the_emitter_produces(shipped):
@@ -203,7 +205,7 @@ def test_every_class_name_the_doc_backticks_is_importable():
 def test_no_stale_tag_name_anywhere(shipped):
     """The gated_evidence case: a renamed tag surviving in a code docstring."""
     source = _package_source()
-    real = {c["cpd"]["type"] for d in shipped for c in d["cpds"]} | {"definition"}
+    real = {c["cpd"]["type"] for d in shipped for c in d["cpds"]} | {"logical"}
     # ...or a real Python name: `add_evidence` is a method, not a tag. What
     # `gated_evidence` was is neither, which is exactly the shape to catch.
     defined = {m for text in source.values()
@@ -242,12 +244,12 @@ def test_every_definitional_node_in_EVERY_document_states_its_operator(shipped):
                 continue
             found += 1
             cpd = spec["cpd"]
-            assert cpd["type"] == "definition", (
+            assert cpd["type"] == "logical", (
                 f"{names[spec['variable']]!r} is definitional but ships as "
                 f"{cpd['type']!r}, so a consumer has to infer its operator from "
                 "the rows before it can word the node"
             )
-            assert cpd["operator"] in ("all", "any", "at_least", "exactly", "at_most")
+            assert cpd["operator"] in ("and", "or", "at_least", "exactly", "at_most")
             if cpd["operator"] in ("at_least", "exactly", "at_most"):
                 assert "k" in cpd
     assert found >= 2, "expected a definitional node in each shipped document"
@@ -344,7 +346,7 @@ def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
 def test_the_label_and_the_edges_agree_in_EVERY_document(shipped):
     """The two encodings of one fact, cross-checked on both artifacts.
 
-    Deliberately NOT a three-way check against `type: "definition"`. That tag
+    Deliberately NOT a three-way check against `type: "logical"`. That tag
     says the CPD is a predicate on a count, which is a different claim from the
     node being definitional, and the two are independent in both directions: a
     causal node may carry a `definition` CPD, and a definitional node may carry

@@ -23,7 +23,7 @@ from probability_flow import CPD, CausalGraph, Table, Variable
 
 
 class Doubling(CPD):
-    """A stand-in for a structured CPD (NoisyOr and friends, when they land).
+    """A stand-in for a structured CPD (noisy.Or and friends, when they land).
 
     It is parameterised rather than tabulated -- one number, whatever the fan-in
     -- which is exactly the structure a serialiser must not throw away.

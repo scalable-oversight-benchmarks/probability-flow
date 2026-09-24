@@ -26,21 +26,14 @@ graph: being "the hypothesis" is a fact about the question, not about the causal
 structure.
 """
 
+from . import logical, noisy
 from .cpd import CPD, CPT, Table
-from .definition import (
-    AllOf,
-    AnyOf,
-    AtLeast,
-    AtMost,
-    Definition,
-    Exactly,
-)
 from .edges import Causal, Constitutive, Edge
 from .evidence import Evidence
 from .graph import CausalGraph
 from .independent import Gate, IndependentEvidence
 from .inference import Distribution, marginals, posterior
-from .noisy import NoisyAnd, NoisyOr
+from .logical import Logical
 from .serialize import FORMAT, VERSION, from_json, to_json
 from .variable import BINARY, Definitional, Variable
 from .viz import render, to_text
@@ -59,20 +52,10 @@ __all__ = [
     "CPD",
     "CPT",
     "Table",
-    "Definition",
-    "AllOf",
-    "AnyOf",
-    "AtLeast",
-    "AtMost",
-    "Exactly",
-    "AllOf",
-    "AnyOf",
-    "AtLeast",
-    "AtMost",
-    "Exactly",
+    "logical",
+    "noisy",
+    "Logical",
     "IndependentEvidence",
-    "NoisyAnd",
-    "NoisyOr",
     "Gate",
     "Evidence",
     "posterior",

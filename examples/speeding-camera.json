@@ -227,8 +227,8 @@
     {
       "variable": "v4",
       "cpd": {
-        "type": "definition",
-        "operator": "all",
+        "type": "logical",
+        "operator": "and",
         "constituents": [
           {
             "node": "v1"

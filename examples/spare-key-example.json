@@ -309,7 +309,7 @@
     {
       "variable": "v5",
       "cpd": {
-        "type": "definition",
+        "type": "logical",
         "operator": "exactly",
         "constituents": [
           {

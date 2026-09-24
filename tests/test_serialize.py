@@ -243,7 +243,7 @@ def test_the_document_carries_three_union_members():
     g, *_ = the_example()
     doc = json.loads(g.to_json())
     tags = {c["cpd"]["type"] for c in doc["cpds"]}
-    assert tags == {"table", "definition", "independent_evidence"}
+    assert tags == {"table", "logical", "independent_evidence"}
 
 
 def test_by_id_is_the_consumer_entry_point_for_the_id_scheme():

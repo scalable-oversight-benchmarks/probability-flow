@@ -1,35 +1,42 @@
-"""Definitional CPDs: a node that is a predicate over its constituents.
+"""Logical CPDs: a deterministic function of how many parents are satisfied.
 
     theft = g.add_definitional("someone_took_it")
     for s in (alice, bob, carol):
         s.constitutes(theft)
-    theft.set_cpd(Exactly(1, over=[alice, bob, carol]))
+    theft.set_cpd(logical.Exactly(1, over=[alice, bob, carol]))
 
-Every operator here is a predicate on the number of satisfied constituents, so
-one base class holds the shared machinery and each subclass supplies only the
-predicate.
+    logical.And        every constituent      logical.AtLeast(k)   at least k
+    logical.Or         at least one           logical.Exactly(k)   exactly k
+                                              logical.AtMost(k)    at most k
 
-    AllOf     every constituent          AtLeast(k)   at least k
-    AnyOf     at least one               Exactly(k)   exactly k
-                                         AtMost(k)    at most k
+`noisy.And` and `noisy.Or` are the probabilistic counterparts: same shapes, with
+each input allowed to misfire.
+
+LOGICAL IS NOT THE SAME CLAIM AS DEFINITIONAL, and the two used to share a name.
+Definitional is a property of a NODE: its parents constitute it rather than cause
+it, which the constitutive edge kinds and the `definitional` label encode. Logical
+is a property of a CPD: the numbers are a deterministic function of a count. They
+travel together often and are independent in both directions. A definitional node
+may carry a hand-written table, and a node with purely causal parents may carry a
+logical CPD, which is just a noiseless mechanism.
 
 There is no Xor. It is Exactly(1) at two constituents; past two it is parity,
 which would call "all three suspects did it" true.
 
 Why a class rather than a hand-written table: a table lets you write 1e-6 into a
-cell the definition makes impossible, and that near-zero is a different object
-from a zero. Here you do not author cells, so the zeros are exact by
-construction. It also names the operator, which a table cannot, so a consumer
-can word the node without reconstructing its kind from the rows.
+cell the operator makes impossible, and that near-zero is a different object from
+a zero. Here you do not author cells, so the zeros are exact by construction. It
+also names the operator, which a table cannot, so a consumer can word the node
+without reconstructing its kind from the rows.
 
-`leak` is P(node | the definition is NOT satisfied): a background route to the
-conclusion that does not pass through the definition. What makes a leak safe is
-not that it is small but that it is small relative to the definition firing. For
-C = A AND B at prior p the behaviour depends on leak / p**2, so the same 1e-6 is
-harmless at p = 0.5 and fatal at p = 0.001. Default 0.0, and exactly
-representable: the strength of a completed deduction caps at log2(prior / leak).
+`leak` is P(node | the operator does NOT hold): a background route to the
+conclusion that does not pass through it. What makes a leak safe is not that it
+is small but that it is small relative to the operator firing. For C = A AND B at
+prior p the behaviour depends on leak / p**2, so the same 1e-6 is harmless at
+p = 0.5 and fatal at p = 0.001. Default 0.0, and exactly representable: the
+strength of a completed deduction caps at log2(prior / leak).
 
-Exceptions, where the definition holds but the conclusion fails, are deliberately
+Exceptions, where the operator holds but the conclusion fails, are deliberately
 not a parameter. Model them as a node: D' = D AND NOT X. An anonymous exception
 probability is a claim nobody can contest; an exception node is a claim a debater
 can attack.
@@ -42,15 +49,15 @@ from .cpd import CPD
 _REQUIRED = object()
 
 
-class Definition(CPD):
-    """P(node | constituents) = 1 where the operator holds, else `leak`.
+class Logical(CPD):
+    """P(node | inputs) = 1 where the operator holds, else `leak`.
 
     A constituent is a variable together with the states that satisfy it. For a
     binary variable that defaults to True; for anything else it is required,
     since no state of a three-way variable is obviously the satisfying one. The
     same field covers negation and membership:
 
-        AllOf(over=[alice, (bob, False), (temp, {"hot", "very_hot"})])
+        And(over=[alice, (bob, False), (temp, {"hot", "very_hot"})])
 
     Only symmetric structure lives here. The operator sees a count, so
     A and (B or C) is not expressible and is not meant to be: interpose a node.
@@ -64,15 +71,15 @@ class Definition(CPD):
     #: The `operator` value in the JSON. Set by each subclass.
     operator = None
 
-    #: Whether `restricted_to` works. See its docstring for why only AllOf and
-    #: AnyOf qualify.
+    #: Whether `restricted_to` works. See its docstring for why only And and
+    #: Or qualify.
     restrictable = False
 
     def __init__(self, over, leak: float = 0.0):
         over = list(over)
         if not over:
             raise ValueError(
-                "a definition needs at least one constituent: a node defined "
+                "a logical CPD needs at least one input: a node defined "
                 "over nothing is a constant"
             )
         parents, satisfying = [], []
@@ -148,8 +155,8 @@ class Definition(CPD):
         into an additive node's baseline. An unrevealed constituent loses its
         term entirely. Two different rules.
 
-        AllOf and AnyOf only. Restricting a count predicate is not ill-scoped
-        but ill-defined: AnyOf is count >= 1 and never mentions n, and AllOf
+        And and Or only. Restricting a count predicate is not ill-scoped
+        but ill-defined: Or is count >= 1 and never mentions n, and And
         restricts to "all of the ones shown". Every k ties its meaning to a
         particular n, so Exactly(2) over three and over two are different
         claims, and the smaller one asserts the hidden constituent is
@@ -163,7 +170,7 @@ class Definition(CPD):
                 f"{self!s} cannot be restricted to a revealed subset: k counts "
                 f"against a particular number of constituents, so {self!s} over "
                 f"{len(self.parents)} and over {len(list(constituents))} are "
-                "different claims. Only AllOf and AnyOf restrict."
+                "different claims. Only And and Or restrict."
             )
         wanted = list(constituents)
         mine = {self._key(p): i for i, p in enumerate(self.parents)}
@@ -220,11 +227,11 @@ class Definition(CPD):
         return f"{self!s}({name!r} = [{who}]{leak})"
 
 
-class AllOf(Definition):
+class And(Logical):
     """Every constituent is satisfied."""
 
     __slots__ = ()
-    operator = "all"
+    operator = "and"
     restrictable = True
 
     def holds(self, count, n):
@@ -232,7 +239,7 @@ class AllOf(Definition):
 
     def distribution(self, assignment):
         # Short-circuits: the first unsatisfied constituent settles it, so this
-        # never counts the rest. Only AllOf and AnyOf can do that; a k
+        # never counts the rest. Only And and Or can do that; a k
         # predicate needs the whole tally before it can answer.
         for i, a in enumerate(assignment):
             if a not in self._satisfying[i]:
@@ -240,11 +247,11 @@ class AllOf(Definition):
         return (0.0, 1.0)
 
 
-class AnyOf(Definition):
+class Or(Logical):
     """At least one constituent is satisfied."""
 
     __slots__ = ()
-    operator = "any"
+    operator = "or"
     restrictable = True
 
     def holds(self, count, n):
@@ -257,7 +264,7 @@ class AnyOf(Definition):
         return (1.0 - self.leak, self.leak)
 
 
-class _Counted(Definition):
+class _Counted(Logical):
     """A predicate on the count against a threshold `k`."""
 
     __slots__ = ("k",)
@@ -306,7 +313,7 @@ class AtMost(_Counted):
 
 #: Serialised `operator` name to class. The reader's only lookup.
 OPERATORS = {cls.operator: cls
-             for cls in (AllOf, AnyOf, AtLeast, Exactly, AtMost)}
+             for cls in (And, Or, AtLeast, Exactly, AtMost)}
 
 
 def _satisfying_indices(variable, when):

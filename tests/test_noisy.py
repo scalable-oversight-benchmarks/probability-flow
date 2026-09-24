@@ -1,16 +1,14 @@
-"""NoisyAnd and NoisyOr: what they force that a Table does not, and the asymmetry."""
+"""noisy.And and noisy.Or: what they force that a Table does not, and the asymmetry."""
 
 import json
 
 import pytest
 
 from probability_flow import (
-    AllOf,
-    AnyOf,
     CausalGraph,
-    NoisyAnd,
-    NoisyOr,
     from_json,
+    logical,
+    noisy,
     posterior,
     to_json,
 )
@@ -33,7 +31,7 @@ def three(cpd_for, priors=(0.6, 0.5, 0.4)):
 def test_noisy_and_is_the_product_over_satisfied_inputs():
     acts = {"A": 0.95, "B": 0.9, "C": 0.99}
     g, (a, b, c), h = three(
-        lambda h, ps: NoisyAnd(h, ps, {p: acts[p.name] for p in ps}))
+        lambda h, ps: noisy.And(h, ps, {p: acts[p.name] for p in ps}))
     for assignment, dist in g.cpd(h).as_table().rows():
         want = 0.0 if not all(assignment) else 0.95 * 0.9 * 0.99
         assert dist[1] == pytest.approx(want)
@@ -41,7 +39,7 @@ def test_noisy_and_is_the_product_over_satisfied_inputs():
 
 def test_noisy_or_is_one_minus_the_product_of_failures():
     g, (a, b, c), h = three(
-        lambda h, ps: NoisyOr(h, ps, {ps[0]: 0.9, ps[1]: 0.3}, leak=0.001))
+        lambda h, ps: noisy.Or(h, ps, {ps[0]: 0.9, ps[1]: 0.3}, leak=0.001))
     acts = [0.9, 0.3, 0.0]
     for assignment, dist in g.cpd(h).as_table().rows():
         q = 0.999
@@ -52,8 +50,9 @@ def test_noisy_or_is_one_minus_the_product_of_failures():
 
 
 def test_all_activations_one_reproduces_the_deterministic_operator():
-    """The one corner where a noisy CPD and a Definition agree."""
-    for noisy, definition in ((NoisyAnd, AllOf), (NoisyOr, AnyOf)):
+    """The one corner where a noisy CPD and a logical one agree."""
+    for noisy_cls, logical_cls in ((noisy.And, logical.And),
+                                   (noisy.Or, logical.Or)):
         g = CausalGraph("corner")
         a, b = g.add_variable("A"), g.add_variable("B")
         a.set_prior(0.5)
@@ -62,7 +61,7 @@ def test_all_activations_one_reproduces_the_deterministic_operator():
         a.causes(h)
         b.causes(h)
         acts = {a: 1.0, b: 1.0}
-        h.set_cpd(noisy(h, [a, b], acts))
+        h.set_cpd(noisy_cls(h, [a, b], acts))
         noisy_rows = dict(g.cpd(h).as_table().rows())
 
         d = CausalGraph("det")
@@ -72,10 +71,10 @@ def test_all_activations_one_reproduces_the_deterministic_operator():
         dh = d.add_definitional("H")
         x.constitutes(dh)
         y.constitutes(dh)
-        dh.set_cpd(definition(over=[x, y]))
+        dh.set_cpd(logical_cls(over=[x, y]))
         det_rows = dict(d.cpd(dh).as_table().rows())
 
-        assert noisy_rows == det_rows, noisy.__name__
+        assert noisy_rows == det_rows, noisy_cls.__name__
 
 
 # -- necessity, and what it buys under partial reveal ------------------------
@@ -89,7 +88,7 @@ def test_necessity_is_hard_at_every_activation(activations):
     """An unsatisfied conjunct forces exactly 0.0 -- so a revealed unsatisfied
     conjunct REFUTES EXACTLY, whatever else is hidden."""
     g, (a, b, c), h = three(
-        lambda h, ps: NoisyAnd(h, ps, {p: activations[p.name] for p in ps}))
+        lambda h, ps: noisy.And(h, ps, {p: activations[p.name] for p in ps}))
     for assignment, dist in g.cpd(h).as_table().rows():
         if not all(assignment):
             assert dist == (1.0, 0.0)
@@ -99,12 +98,12 @@ def test_necessity_is_hard_at_every_activation(activations):
 def test_a_noisy_or_is_exact_on_neither_side():
     """The asymmetry: noise costs the disjunction its half of the count rule.
 
-    A deterministic AnyOf is settled by one satisfied constituent. Here a
+    A deterministic logical.Or is settled by one satisfied constituent. Here a
     satisfied input gives only a LOWER bound, because unseen inputs could also
     be firing; and an unsatisfied input contributes a factor of 1, i.e. nothing.
     """
     g, (a, b, c), h = three(
-        lambda h, ps: NoisyOr(h, ps, {ps[0]: 0.6, ps[1]: 0.5, ps[2]: 0.4}))
+        lambda h, ps: noisy.Or(h, ps, {ps[0]: 0.6, ps[1]: 0.5, ps[2]: 0.4}))
 
     satisfied = float(posterior(g, h, {a: True}))
     assert satisfied > 0.6                     # a lower bound, not the value
@@ -118,10 +117,10 @@ def test_a_noisy_or_is_exact_on_neither_side():
     dh = d.add_definitional("H")
     for v in xs:
         v.constitutes(dh)
-    dh.set_cpd(AnyOf(over=xs))
+    dh.set_cpd(logical.Or(over=xs))
     assert float(posterior(d, dh, {xs[0]: True})) == 1.0
 
-    # and an unsatisfied input tells a NoisyOr nothing about the rest
+    # and an unsatisfied input tells a noisy.Or nothing about the rest
     unsatisfied = float(posterior(g, h, {a: False}))
     without_a = float(posterior(g, h, {a: False, b: False, c: False}))
     assert unsatisfied > without_a
@@ -136,7 +135,7 @@ def test_noisy_or_extends_because_activation_zero_is_the_identity():
     b.set_prior(0.5)
     h = g.add_variable("H")
     a.causes(h)
-    h.set_cpd(NoisyOr(h, [a], {a: 0.8}, leak=0.01))
+    h.set_cpd(noisy.Or(h, [a], {a: 0.8}, leak=0.01))
     before = float(posterior(g, h))
 
     with pytest.warns(UserWarning, match="was EXTENDED"):
@@ -158,15 +157,15 @@ def test_noisy_and_CLEARS_because_necessity_destroys_the_identity():
     h = g.add_variable("H")
     a.causes(h)
     b.causes(h)
-    h.set_cpd(NoisyAnd(h, [a, b], {a: 0.9, b: 0.95}))
+    h.set_cpd(noisy.And(h, [a, b], {a: 0.9, b: 0.95}))
     both_on = dict(g.cpd(h).as_table().rows())[(1, 1)][1]
     assert both_on == pytest.approx(0.855)
 
-    with pytest.warns(UserWarning, match="NoisyAnd was CLEARED"):
+    with pytest.warns(UserWarning, match="And was CLEARED"):
         c.causes(h)
 
     # what it WOULD have been, had it extended at activation 1.0
-    h.set_cpd(NoisyAnd(h, [a, b, c], {a: 0.9, b: 0.95, c: 1.0}))
+    h.set_cpd(noisy.And(h, [a, b, c], {a: 0.9, b: 0.95, c: 1.0}))
     rows = dict(g.cpd(h).as_table().rows())
     assert rows[(1, 1, 1)][1] == pytest.approx(0.855)     # unchanged...
     assert rows[(1, 1, 0)][1] == 0.0                      # ...but this one is not
@@ -176,8 +175,8 @@ def test_noisy_and_CLEARS_because_necessity_destroys_the_identity():
 
 def test_both_gates_round_trip_as_themselves():
     for build in (
-        lambda h, ps: NoisyAnd(h, ps, {ps[0]: 0.95, ps[1]: 0.9, ps[2]: 0.99}),
-        lambda h, ps: NoisyOr(h, ps, {ps[0]: 0.6, ps[1]: 0.5}, leak=0.02),
+        lambda h, ps: noisy.And(h, ps, {ps[0]: 0.95, ps[1]: 0.9, ps[2]: 0.99}),
+        lambda h, ps: noisy.Or(h, ps, {ps[0]: 0.6, ps[1]: 0.5}, leak=0.02),
     ):
         g, _, h = three(build)
         doc = to_json(g)
@@ -187,7 +186,7 @@ def test_both_gates_round_trip_as_themselves():
 
 
 def test_a_noisy_and_may_define_a_definitional_node_without_tripping_the_backstop():
-    """Its zeros are structural, like a Definition's."""
+    """Its zeros are structural, like a logical CPD's."""
     g = CausalGraph("def")
     a, b = g.add_variable("A"), g.add_variable("B")
     a.set_prior(0.5)
@@ -195,7 +194,7 @@ def test_a_noisy_and_may_define_a_definitional_node_without_tripping_the_backsto
     d = g.add_definitional("D")
     a.constitutes(d)
     b.constitutes(d)
-    d.set_cpd(NoisyAnd(d, [a, b], {a: 0.9, b: 0.9}))
+    d.set_cpd(noisy.And(d, [a, b], {a: 0.9, b: 0.9}))
     assert '"type": "noisy_and"' in to_json(g)
 
 
@@ -208,7 +207,7 @@ def test_negated_and_multi_state_inputs_survive():
     h = g.add_variable("H")
     a.causes(h)
     t.causes(h)
-    h.set_cpd(NoisyAnd(h, [(a, False), (t, {"warm", "hot"})], {a: 0.9, t: 0.8}))
+    h.set_cpd(noisy.And(h, [(a, False), (t, {"warm", "hot"})], {a: 0.9, t: 0.8}))
     rows = dict(g.cpd(h).as_table().rows())
     assert rows[(0, 1)][1] == pytest.approx(0.72)      # A False, T warm
     assert rows[(1, 1)][1] == 0.0                      # A True -> not satisfied
@@ -222,14 +221,14 @@ def test_an_activation_must_be_a_probability():
     g = CausalGraph("bad")
     a = g.add_variable("A")
     with pytest.raises(ValueError, match="must be a probability"):
-        NoisyAnd(None, [a], {a: 1.5})
+        noisy.And(None, [a], {a: 1.5})
 
 
 def test_a_noisy_or_leak_of_one_is_refused():
     g = CausalGraph("bad")
     a = g.add_variable("A")
     with pytest.raises(ValueError, match=r"leak must be in \[0, 1\)"):
-        NoisyOr(None, [a], {a: 0.5}, leak=1.0)
+        noisy.Or(None, [a], {a: 0.5}, leak=1.0)
 
 
 def test_a_multi_state_child_is_refused():
@@ -239,11 +238,11 @@ def test_a_multi_state_child_is_refused():
     h = g.add_variable("H", states=("lo", "mid", "hi"))
     a.causes(h)
     with pytest.raises(ValueError, match="true/false mechanism"):
-        h.set_cpd(NoisyAnd(h, [a], {a: 0.9}))
+        h.set_cpd(noisy.And(h, [a], {a: 0.9}))
 
 
 def test_a_noisy_and_has_no_leak_parameter():
     """Deliberate: the only leak a conjunction can carry without losing
-    necessity is the anonymous exception that was ruled out of Definition."""
+    necessity is the anonymous exception that was ruled out of logical."""
     with pytest.raises(TypeError):
-        NoisyAnd(None, [], {}, 0.1)
+        noisy.And(None, [], {}, 0.1)

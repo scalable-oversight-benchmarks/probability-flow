@@ -10,7 +10,7 @@ that reaches for `as_table()` looks correct on a corpus of tables, because
 `Table.as_table()` returns self, and silently flattens every structured CPD the
 day one exists.
 
-The CPD field is a tagged union, today `table`, `definition`, `noisy_and`,
+The CPD field is a tagged union, today `table`, `logical`, `noisy_and`,
 `noisy_or` and `independent_evidence`: one per concrete CPD class. That is
 complete rather than provisional. A placeholder is a field whose MEANING might
 change; this is a field whose SET OF VALUES might grow, so adding a member
@@ -72,15 +72,16 @@ def _constituent_json(cpd, parent) -> dict:
 
 def _cpd_json(graph, variable) -> dict:
     """The CPD's OWN form. Never `as_table()`."""
+    from . import noisy as _noisy
     from .cpd import Table
-    from .definition import Definition
     from .independent import IndependentEvidence
-    from .noisy import NoisyAnd, _NoisyCPD
+    from .logical import Logical
+    from .noisy import _NoisyCPD
 
     cpd = graph.cpd(variable)
     if isinstance(cpd, _NoisyCPD):
         out = {
-            "type": "noisy_and" if isinstance(cpd, NoisyAnd) else "noisy_or",
+            "type": "noisy_and" if isinstance(cpd, _noisy.And) else "noisy_or",
             "inputs": [dict(_constituent_json(cpd, p),
                             activation=cpd.activation(p))
                        for p in cpd.parents],
@@ -88,9 +89,9 @@ def _cpd_json(graph, variable) -> dict:
         if getattr(cpd, "leak", 0.0):
             out["leak"] = cpd.leak
         return out
-    if isinstance(cpd, Definition):
+    if isinstance(cpd, Logical):
         out = {
-            "type": "definition",
+            "type": "logical",
             "operator": cpd.operator,
             "constituents": [_constituent_json(cpd, p) for p in cpd.parents],
         }
@@ -172,8 +173,8 @@ def _check_constitutive_zeros(graph) -> None:
     to build such a graph: that is an ontology decision and not this module's
     to make. Without it the spec would assert a rule the writer could violate.
     """
-    from .definition import Definition
     from .edges import Constitutive
+    from .logical import Logical
     from .noisy import _NoisyCPD
     from .variable import Definitional
 
@@ -188,8 +189,8 @@ def _check_constitutive_zeros(graph) -> None:
             continue
         if not all(isinstance(graph.edge(p, v), Constitutive) for p in graph.parents(v)):
             continue
-        if isinstance(graph.cpd(v), (Definition, _NoisyCPD)):
-            # A Definition does not author cells: its zeros are exact by
+        if isinstance(graph.cpd(v), (Logical, _NoisyCPD)):
+            # A Logical CPD does not author cells: its zeros are exact by
             # construction, and any non-zero there is a DECLARED leak, which is
             # the one case this check must not fire on. The check remains for
             # hand-built tables, which is the only place the hazard now lives.
@@ -399,7 +400,7 @@ def from_json(text: str):
             continue                      # set by add_evidence
         cpd = spec["cpd"]
         if cpd.get("type") in ("noisy_and", "noisy_or"):
-            from .noisy import NoisyAnd, NoisyOr
+            from . import noisy
             over, activations = [], {}
             for c in cpd["inputs"]:
                 node = _resolve(by_id, c["node"], "noisy CPD inputs")
@@ -407,13 +408,14 @@ def from_json(text: str):
                 if "activation" in c:
                     activations[node] = float(c["activation"])
             if cpd["type"] == "noisy_and":
-                built = NoisyAnd(v, over, activations)
+                built = noisy.And(v, over, activations)
             else:
-                built = NoisyOr(v, over, activations, float(cpd.get("leak", 0.0)))
+                built = noisy.Or(v, over, activations,
+                                 float(cpd.get("leak", 0.0)))
             g.set_cpd(v, built)
             continue
-        if cpd.get("type") == "definition":
-            from .definition import OPERATORS
+        if cpd.get("type") == "logical":
+            from .logical import OPERATORS
             name = cpd["operator"]
             if name not in OPERATORS:
                 raise ValueError(
@@ -424,7 +426,7 @@ def from_json(text: str):
                 )
             over = []
             for c in cpd["constituents"]:
-                node = _resolve(by_id, c["node"], "definition constituents")
+                node = _resolve(by_id, c["node"], "logical CPD inputs")
                 over.append((node, tuple(c["when"])) if "when" in c else node)
             cls = OPERATORS[name]
             leak = float(cpd.get("leak", 0.0))
@@ -451,7 +453,7 @@ def from_json(text: str):
         if cpd.get("type") != "table":
             raise ValueError(
                 f"CPD for {spec['variable']!r} has type {cpd.get('type')!r}; this "
-                "reader knows 'table', 'definition', 'noisy_and', 'noisy_or' and "
+                "reader knows 'table', 'logical', 'noisy_and', 'noisy_or' and "
                 "'independent_evidence'. The "
                 "field is a "
                 "tagged union and an unknown tag is rejected rather than guessed at."

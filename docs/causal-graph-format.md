@@ -11,7 +11,7 @@ Two worked documents:
 
 - [`examples/spare-key-example.json`](../examples/spare-key-example.json) —
   *Did someone take the spare key?* Exercises every feature of the format
-  **except the `definition` CPD**, which postdates it — see *Specified but NOT
+  **except the `logical` CPD**, which postdates it — see *Specified but NOT
   EMITTED*. Its definitional node is written as an explicit table, which stays
   legal.
 - [`examples/speeding-camera.json`](../examples/speeding-camera.json) — the
@@ -237,7 +237,7 @@ Two reasons beyond consumer convenience:
 > count*, which is a different claim from *this node is definitional*, and the
 > two are independent in both directions:
 >
-> - a node with purely **causal** parents may carry a `definition` CPD — that is
+> - a node with purely **causal** parents may carry a `logical` CPD — that is
 >   a deterministic causal mechanism, and it is legal;
 > - a **definitional** node may carry a `table` — legal, and both shipped
 >   examples did until recently.
@@ -270,7 +270,7 @@ which depends on **`L / p²`** and on nothing else. So `1e-6` is not a safe
 number or a dangerous one — it is `0.98` at `p = 0.5` and `0.50` at `p = 0.001`.
 A *declared* leak is fine, because whoever wrote it can check it against that
 ratio; an inherited `1e-12`, a float artifact, or a cell softened by a conversion
-cannot be checked by anyone. Hence `definition` below, where you do not author
+cannot be checked by anyone. Hence `logical` below, where you do not author
 cells at all.
 
 *An earlier version of this document required the zeros to be exact with no
@@ -279,7 +279,7 @@ definition — and it is recorded here because it is the obvious rule and someon
 will propose it again.*
 
 The emitter still enforces exactness, now as a **backstop for hand-built
-tables**: a `definition` CPD is exempt, because its zeros are exact by
+tables**: a `logical` CPD is exempt, because its zeros are exact by
 construction and its only non-zero there is the declared `leak`.
 
 ## CPDs
@@ -427,11 +427,11 @@ speed edge from `LR 1.52` to `LR 441`. The only constraint is
 `likelihood_ratio_when_gated > 0`, and
 that is about `log 0` rather than about direction.
 
-### `definition`
+### `logical`
 
 ```json
 {"variable": "v9",
- "cpd": {"type": "definition",
+ "cpd": {"type": "logical",
          "operator": "exactly", "k": 1,
          "constituents": [{"node": "v3"},
                           {"node": "v4", "when": [false]},
@@ -450,8 +450,8 @@ polynomial rather than `2^D`.
 
 | `operator` | `k` | satisfied when |
 |---|---|---|
-| `all` | — | `count == n` |
-| `any` | — | `count >= 1` |
+| `and` | — | `count == n` |
+| `or` | — | `count >= 1` |
 | `at_least` | required | `count >= k` |
 | `exactly` | required | `count == k` |
 | `at_most` | required | `count <= k` |
@@ -462,19 +462,19 @@ polynomial rather than `2^D`.
 rows.** That is what this arm is for, and it is the difference between
 
 ```json
-"cpd": {"type": "definition", "operator": "exactly", "k": 1, ...}
+"cpd": {"type": "logical", "operator": "exactly", "k": 1, ...}
 ```
 
 and eight rows of `0.0`/`1.0` from which "exactly one" has to be reconstructed
 before the node can be put into English. `spare-key-example.json` used to be the
 second and is now the first.
 
-**So a definitional node SHOULD carry a `definition` CPD.** A `table` on a
+**So a definitional node SHOULD carry a `logical` CPD.** A `table` on a
 definitional node stays legal — the emitter still checks its zeros — but it
 withholds the one fact a natural-language wrapper needs, and generated graphs are
 expected not to do it.
 
-**Benchmark 1 scopes the generator to `all` and `any`, over boolean states
+**Benchmark 1 scopes the generator to `and` and `or`, over boolean states
 only.** All five operators are tagged and readable; `at_least`, `exactly` and
 `at_most` are simply not emitted by the first generator, because verbalising a
 `k` threshold well is harder than verbalising "all of" or "any of". That is a
@@ -482,7 +482,7 @@ scope decision about the generator, **not** a restriction on the format, and a
 reader should accept all five.
 
 **There is no `xor`, and `exactly` with `k: 1` is what to write instead.** `xor`
-is `Exactly(1)` only at `n = 2`; generalised past that it is *parity*, so over
+is `logical.Exactly(1)` only at `n = 2`; generalised past that it is *parity*, so over
 three suspects it calls "all three did it" true. It is a special case of an
 operator that is here, not an operator that is missing. An unknown `operator` is
 rejected, and the reader names this case specifically.
@@ -514,18 +514,18 @@ rejected, and the reader names this case specifically.
 **A partially revealed definitional node is the operator over the constituents
 that are shown, and nothing else.** Not interpolated, not bounded: *A and B and
 C, with only A and B revealed, becomes A and B.* The revealed subgraph is an
-ordinary document with an ordinary `definition` CPD over fewer `constituents` —
+ordinary document with an ordinary `logical` CPD over fewer `constituents` —
 nothing in the format marks it as partial, because nothing needs to.
 
 > **The asymmetry with an unrevealed CAUSE, stated once because a reader will
 > assume one rule generalises to the other.** An unrevealed **cause** of an
 > `independent_evidence` node **keeps its term**, folded into `baseline` by
-> log-odds interpolation. An unrevealed **constituent** of a `definition`
+> log-odds interpolation. An unrevealed **constituent** of a `logical` CPD
 > **loses its term** entirely. Two different rules, both deliberate.
 
-**Only `all` and `any` may be partially revealed**, and that is not a scope
-decision — restricting a count predicate is not well defined. `any` is
-`count >= 1`, which never mentions `n`. `all` is `count == n`, which restricts to
+**Only `and` and `or` may be partially revealed**, and that is not a scope
+decision — restricting a count predicate is not well defined. `or` is
+`count >= 1`, which never mentions `n`. `and` is `count == n`, which restricts to
 *all of the ones shown*, the honest weakening. But every `k`-predicate ties its
 meaning to a particular `n`: `exactly` with `k: 2` over three constituents and
 over two are **different claims**, and the smaller one asserts the hidden
@@ -533,7 +533,7 @@ constituent is unsatisfied, which nobody said. The library refuses it rather tha
 returning a plausible number that means something else.
 
 Note this is consistent with, but narrower than, the generator scope: Benchmark 1
-emits only `all` and `any` anyway. These two are the only ones that *could* be
+emits only `and` and `or` anyway. These two are the only ones that *could* be
 partially revealed even if the generator emitted the rest.
 - A definitional node's arithmetic is exact and takes **no logarithm**, which is
   load-bearing rather than incidental: putting it into an additive log-odds form
@@ -569,12 +569,12 @@ noisy_or:   P(child false) = (1 - leak) * PROD over satisfied i (1 - activation_
 - An **`activation`** is `P(this input does its job | this input is satisfied)`.
   It is attached to a **named input**, which is what makes it a claim a reader —
   or a debater — can attack.
-- `inputs` uses the same constituent notion as `definition`: a node plus the
+- `inputs` uses the same constituent notion as `logical`: a node plus the
   states that *satisfy* it, `when` omitted for the binary default `[true]`.
 - **`noisy_and` has no `leak`, deliberately.** The only leak a conjunction can
   carry without losing necessity is a *downward* one — all inputs hold and the
   conclusion fails anyway — which is the anonymous exception parameter ruled out
-  of `definition` for a reason that applies here unchanged. `noisy_or`'s `leak`
+  of `logical` for a reason that applies here unchanged. `noisy_or`'s `leak`
   is the opposite object, an upward background cause, and is fine.
 - **Necessity in `noisy_and` is hard at every activation**: any unsatisfied input
   gives exactly `0.0`, so a revealed unsatisfied conjunct refutes exactly. A
@@ -582,16 +582,16 @@ noisy_or:   P(child false) = (1 - leak) * PROD over satisfied i (1 - activation_
   bound, since unseen inputs could also be firing. Noise costs the disjunction
   its exactness and costs the conjunction nothing.
 
-**These are not `definition` with a leak, and folding them together loses
-information.** A `definition` is *deterministic* over a predicate on a **count**.
+**These are not `logical` with a leak, and folding them together loses
+information.** A `logical` is *deterministic* over a predicate on a **count**.
 A noisy CPD is *probabilistic* over **per-input activations**. They agree in
-exactly one corner — every activation `1.0` and no leak reproduces `all` / `any` —
-and differ everywhere else: a `definition` can say `Exactly(1)`, which no noisy
+exactly one corner — every activation `1.0` and no leak reproduces `and` / `or` —
+and differ everywhere else: a `logical` CPD can say `logical.Exactly(1)`, which no noisy
 gate can; a noisy CPD can say "B is required but delivers only 90% of the time",
-which no `definition` can.
+which no `logical` can.
 
-**The union has five members, because `Table`, `Definition`, `NoisyAnd`,
-`NoisyOr` and `IndependentEvidence` are the CPD classes that exist.**
+**The union has five members, because `Table`, `logical`, `noisy.And`,
+`noisy.Or` and `IndependentEvidence` are the CPD classes that exist.**
 That is complete, not provisional: a placeholder is a field whose *meaning* might
 change; this is a field whose *set of values* might grow. Adding
 `{"type": "noisy_or"}` later invalidates nothing already written. **Reject an
@@ -611,8 +611,8 @@ each would invent its own answer.
 
 | the shape | why the CPD cannot hold it | the encoding |
 |---|---|---|
-| an exception to a definition | `definition` has no exception parameter, deliberately | `D' = D AND NOT X`, with `D` the pure conjunction |
-| nested structure, `A and (B or C)` | a `definition` operator sees a count, not a tree | one `definition` per level |
+| an exception to a definition | `logical` has no exception parameter, deliberately | `D' = D AND NOT X`, with `D` the pure conjunction |
+| nested structure, `A and (B or C)` | a `logical` CPD operator sees a count, not a tree | one `logical` per level |
 | two conditions gating **one** edge | a gate is one-per-edge, and combining two is a modelling decision | an upstream OR-node, gated on that |
 
 *A second undercutter on a different edge used to be on this list. It is not any
@@ -636,7 +636,7 @@ Emitting a skeleton before the numbers exist is supported.
 
 Read this before assuming absence means "not supported".
 
-**`definition`, `noisy_and` and `noisy_or`.** All three are implemented,
+**`logical`, `noisy_and` and `noisy_or`.** All three are implemented,
 emitted, reader-supported and covered by round-trip and semantic tests, but
 **neither example graph contains one** — both predate them and write their
 definitional nodes as explicit tables, which remains legal. So the arms are
@@ -658,7 +658,7 @@ claim was wrong for several days.
 All of this is validated by round-trip — on structure, on `type(cpd)`, and on
 every posterior:
 
-- a **definitional** node with **exact zeros**, carrying a `definition` CPD so
+- a **definitional** node with **exact zeros**, carrying a `logical` CPD so
   its operator is readable (`exactly`, `k: 1`) rather than inferred
 - a **categorical** variable with non-boolean literal states (`clear/rain/storm`)
 - a variable whose states are **numbers** (`9/13/17`)
@@ -669,7 +669,7 @@ every posterior:
 - an **`independent_evidence`** CPD **with a hard gate**, checked both for
   structure and for the gate still gating after the round-trip
 - **two of the three union members** in one document (`table` and
-  `independent_evidence`; `definition` is in neither example)
+  `independent_evidence`; `logical` is in neither example)
 - a **partial** graph, separately
 
 These failure modes are pinned too: a near-zero in a definitional node is refused
@@ -726,7 +726,7 @@ child's name stale.
 A `table` CPD writes every row. A binary child with ten parents is 1024 rows,
 and the format has no compression. Avoiding that is precisely what structured
 CPDs are for, and there are now four: `independent_evidence` for the additive
-case, `definition` for the deterministic count case, and `noisy_and` /
+case, `logical` for the deterministic count case, and `noisy_and` /
 `noisy_or` for their probabilistic counterparts. Between them they cover the
 node shapes we actually build, but **anything else still falls back to a table**
 — an asymmetric multi-parent causal node most of all. A table-heavy corpus will

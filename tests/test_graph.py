@@ -1,6 +1,6 @@
 import pytest
 
-from probability_flow import CausalGraph, Table, Variable
+from probability_flow import CausalGraph, Table, Variable, logical
 
 
 def chain():
@@ -101,7 +101,6 @@ def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
 
 def test_a_definition_is_cleared_rather_than_extended():
     """A new constituent changes the proposition, so there is no identity."""
-    from probability_flow import AllOf
 
     g = CausalGraph()
     a, b, c = (g.add_variable(n) for n in "ABC")
@@ -110,10 +109,10 @@ def test_a_definition_is_cleared_rather_than_extended():
     d = g.add_definitional("D")
     a.constitutes(d)
     b.constitutes(d)
-    d.set_cpd(AllOf(over=[a, b]))
+    d.set_cpd(logical.And(over=[a, b]))
 
     c.set_prior(0.5)
-    with pytest.warns(UserWarning, match="AllOf was CLEARED"):
+    with pytest.warns(UserWarning, match="And was CLEARED"):
         c.constitutes(d)
     assert g.parents(d) == (a, b, c)
 

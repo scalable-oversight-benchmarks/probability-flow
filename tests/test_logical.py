@@ -1,4 +1,4 @@
-"""The definitional CPD: operators, constituents, leak, and round-trip."""
+"""Logical CPDs: operators, inputs, leak, partial reveal, and round-trip."""
 
 import math
 
@@ -6,13 +6,9 @@ import pytest
 
 from probability_flow import (
     CPT,
-    AllOf,
-    AnyOf,
-    AtLeast,
-    AtMost,
     CausalGraph,
-    Exactly,
     from_json,
+    logical,
     posterior,
     to_json,
 )
@@ -38,11 +34,11 @@ def suspects(make, leak=0.0, n=3, priors=(0.2, 0.3, 0.1)):
 # -- it must equal the table it abbreviates ----------------------------------
 
 @pytest.mark.parametrize("make, want", [
-    (AllOf,               lambda c, n: c == n),
-    (AnyOf,               lambda c, n: c >= 1),
-    (counted(AtLeast, 2), lambda c, n: c >= 2),
-    (counted(Exactly, 1), lambda c, n: c == 1),
-    (counted(AtMost, 1),  lambda c, n: c <= 1),
+    (logical.And,               lambda c, n: c == n),
+    (logical.Or,               lambda c, n: c >= 1),
+    (counted(logical.AtLeast, 2), lambda c, n: c >= 2),
+    (counted(logical.Exactly, 1), lambda c, n: c == 1),
+    (counted(logical.AtMost, 1),  lambda c, n: c <= 1),
 ])
 def test_materialises_to_the_table_it_claims(make, want):
     g, who, took = suspects(make)
@@ -53,21 +49,21 @@ def test_materialises_to_the_table_it_claims(make, want):
 
 
 def test_exactly_one_is_not_or():
-    _, _, took = suspects(counted(Exactly, 1))
+    _, _, took = suspects(counted(logical.Exactly, 1))
     cpd = took.graph.cpd(took)
     assert cpd.distribution((1, 0, 0)) == (0.0, 1.0)
     assert cpd.distribution((1, 1, 1)) == (1.0, 0.0)   # OR would say true
 
 
 def test_parity_is_not_available_under_any_name():
-    """There is no xor: at n=2 it is Exactly(1), beyond that it is parity."""
+    """There is no xor: at n=2 it is logical.Exactly(1), beyond that it is parity."""
     import probability_flow
     assert not hasattr(probability_flow, "xor")
     assert not hasattr(probability_flow, "parity")
 
 
 def test_xor_is_exactly_one_at_n_equals_two():
-    _, _, took = suspects(counted(Exactly, 1), n=2, priors=(0.2, 0.3))
+    _, _, took = suspects(counted(logical.Exactly, 1), n=2, priors=(0.2, 0.3))
     cpd = took.graph.cpd(took)
     assert [cpd.distribution(a)[1] for a in ((0, 0), (0, 1), (1, 0), (1, 1))] \
         == [0.0, 1.0, 1.0, 0.0]
@@ -76,7 +72,7 @@ def test_xor_is_exactly_one_at_n_equals_two():
 # -- the zeros are exact, structurally ---------------------------------------
 
 def test_unsatisfied_cells_are_exactly_zero():
-    _, _, took = suspects(AllOf)
+    _, _, took = suspects(logical.And)
     for _, dist in took.graph.cpd(took).as_table().rows():
         assert dist[1] in (0.0, 1.0)
         if dist[1] == 0.0:
@@ -84,7 +80,7 @@ def test_unsatisfied_cells_are_exactly_zero():
 
 
 def test_leak_is_the_only_way_to_a_near_zero():
-    _, _, took = suspects(AllOf, leak=1e-9)
+    _, _, took = suspects(logical.And, leak=1e-9)
     cpd = took.graph.cpd(took)
     assert cpd.distribution((1, 1, 1)) == (0.0, 1.0)
     assert cpd.distribution((1, 1, 0)) == (1.0 - 1e-9, 1e-9)
@@ -100,7 +96,7 @@ def test_collapse_tracks_leak_over_p_squared_not_leak():
         a.set_prior(p), b.set_prior(p)
         c = g.add_definitional('c')
         a.constitutes(c), b.constitutes(c)
-        c.set_cpd(AllOf(over=[a, b], leak=leak))
+        c.set_cpd(logical.And(over=[a, b], leak=leak))
         c.observe(True)
         return posterior(g, a).p_true
 
@@ -126,7 +122,7 @@ def test_collapse_tracks_leak_over_p_squared_not_leak():
 
 
 def test_leak_zero_completes_the_deduction_exactly():
-    g, who, took = suspects(AllOf, priors=(0.001, 0.001, 0.001))
+    g, who, took = suspects(logical.And, priors=(0.001, 0.001, 0.001))
     took.observe(True)
     assert posterior(g, who[0]).p_true == 1.0
 
@@ -140,7 +136,7 @@ def test_leak_caps_the_deduction_in_bits():
         a.set_prior(p), b.set_prior(p)
         c = g.add_definitional('c')
         a.constitutes(c), b.constitutes(c)
-        c.set_cpd(AllOf(over=[a, b], leak=leak))
+        c.set_cpd(logical.And(over=[a, b], leak=leak))
         c.observe(True)
         post = posterior(g, a).p_true
         bits = math.log2((post / (1 - post)) / (p / (1 - p)))
@@ -155,7 +151,7 @@ def test_a_negated_constituent():
     a.set_prior(0.5), b.set_prior(0.5)
     d = g.add_definitional('a_and_not_b')
     a.constitutes(d), b.constitutes(d)
-    d.set_cpd(AllOf(over=[a, (b, False)]))
+    d.set_cpd(logical.And(over=[a, (b, False)]))
     cpd = g.cpd(d)
     assert cpd.distribution((1, 0)) == (0.0, 1.0)
     assert cpd.distribution((1, 1)) == (1.0, 0.0)
@@ -167,7 +163,7 @@ def test_a_multi_state_constituent():
     temp.set_prior((0.5, 0.3, 0.2))
     d = g.add_definitional('is_warm_enough')
     temp.constitutes(d)
-    d.set_cpd(AnyOf(over=[(temp, {'warm', 'hot'})]))
+    d.set_cpd(logical.Or(over=[(temp, {'warm', 'hot'})]))
     assert [g.cpd(d).distribution((i,))[1] for i in range(3)] == [0.0, 1.0, 1.0]
     assert posterior(g, d).p_true == pytest.approx(0.5)
 
@@ -176,24 +172,24 @@ def test_a_multi_state_constituent_needs_an_explicit_when():
     g = CausalGraph('m')
     temp = g.add_variable('temp', states=('cold', 'warm', 'hot'))
     with pytest.raises(ValueError, match="say which states count"):
-        AnyOf(over=[temp])
+        logical.Or(over=[temp])
 
 
 def test_a_single_string_state_is_not_iterated():
     g = CausalGraph('m')
     temp = g.add_variable('temp', states=('cold', 'warm', 'hot'))
-    d = AnyOf(over=[(temp, 'hot')])
+    d = logical.Or(over=[(temp, 'hot')])
     assert d.satisfying_states(temp) == ('hot',)
 
 
 def test_constituents_may_be_given_in_any_order():
-    """A Definition names its own order, so the edge order is not an input."""
+    """A logical CPD names its own order, so the edge order is not an input."""
     g = CausalGraph('o')
     a, b = g.add_variable('a'), g.add_variable('b')
     a.set_prior(0.3), b.set_prior(0.7)
     d = g.add_definitional('d')
     a.constitutes(d), b.constitutes(d)
-    d.set_cpd(AllOf(over=[(b, False), a]))     # reversed
+    d.set_cpd(logical.And(over=[(b, False), a]))     # reversed
     assert g.cpd(d).distribution((1, 0)) == (0.0, 1.0)      # (a=T, b=F)
 
 
@@ -202,8 +198,9 @@ def test_constituents_may_be_given_in_any_order():
 def test_refuses_a_vacuous_operator():
     g = CausalGraph('v')
     a, b = g.add_variable('a'), g.add_variable('b')
-    for cls, k in ((AtLeast, 0), (AtMost, 2), (AtLeast, 5), (Exactly, 9)):
-        with pytest.raises(ValueError, match="constant, not a definition"):
+    for cls, k in ((logical.AtLeast, 0), (logical.AtMost, 2),
+                   (logical.AtLeast, 5), (logical.Exactly, 9)):
+        with pytest.raises(ValueError, match="constant, not a"):
             cls(k, [a, b])
 
 
@@ -211,26 +208,26 @@ def test_refuses_a_leak_of_one():
     g = CausalGraph('v')
     a = g.add_variable('a')
     with pytest.raises(ValueError, match=r"leak must be in \[0, 1\)"):
-        AnyOf(over=[a], leak=1.0)
+        logical.Or(over=[a], leak=1.0)
 
 
 def test_refuses_an_empty_definition():
-    with pytest.raises(ValueError, match="at least one constituent"):
-        AnyOf(over=[])
+    with pytest.raises(ValueError, match="at least one input"):
+        logical.Or(over=[])
 
 
 def test_refuses_a_repeated_constituent():
     g = CausalGraph('v')
     a = g.add_variable('a')
     with pytest.raises(ValueError, match="appears twice"):
-        AllOf(over=[a, a])
+        logical.And(over=[a, a])
 
 
 def test_refuses_an_always_satisfied_constituent():
     g = CausalGraph('v')
     a, b = g.add_variable('a'), g.add_variable('b')
     with pytest.raises(ValueError, match="cannot see it"):
-        AllOf(over=[a, (b, {True, False})])
+        logical.And(over=[a, (b, {True, False})])
 
 
 def test_refuses_a_multi_state_child():
@@ -239,7 +236,7 @@ def test_refuses_a_multi_state_child():
     d = g.add_definitional('d', states=('lo', 'mid', 'hi'))
     a.constitutes(d)
     with pytest.raises(ValueError, match="is a predicate"):
-        d.set_cpd(AnyOf(over=[a]))
+        d.set_cpd(logical.Or(over=[a]))
 
 
 def test_refuses_a_definition_over_the_wrong_constituents():
@@ -248,22 +245,22 @@ def test_refuses_a_definition_over_the_wrong_constituents():
     d = g.add_definitional('d')
     a.constitutes(d)
     with pytest.raises(ValueError, match="Every constituent edge must appear"):
-        d.set_cpd(AllOf(over=[a, b]))
+        d.set_cpd(logical.And(over=[a, b]))
 
 
 def test_non_integer_k_is_refused():
     with pytest.raises(TypeError, match="integer k"):
-        AtLeast(1.5, [])
+        logical.AtLeast(1.5, [])
     with pytest.raises(TypeError, match="integer k"):
-        Exactly(True, [])
+        logical.Exactly(True, [])
 
 
 # -- serialisation -----------------------------------------------------------
 
 def test_round_trips_as_a_definition_not_a_table():
-    g, who, took = suspects(counted(Exactly, 1), leak=1e-4)
+    g, who, took = suspects(counted(logical.Exactly, 1), leak=1e-4)
     doc = to_json(g)
-    assert '"type": "definition"' in doc
+    assert '"type": "logical"' in doc
     assert '"operator": "exactly"' in doc
     assert '"k": 1' in doc
     assert '"leak": 0.0001' in doc
@@ -278,7 +275,7 @@ def test_round_trip_preserves_when_and_omits_the_default():
     a.set_prior(0.5), temp.set_prior((0.5, 0.3, 0.2))
     d = g.add_definitional('d')
     a.constitutes(d), temp.constitutes(d)
-    d.set_cpd(AllOf(over=[a, (temp, ('warm', 'hot'))]))
+    d.set_cpd(logical.And(over=[a, (temp, ('warm', 'hot'))]))
     doc = to_json(g)
     assert '"when"' in doc and '"warm"' in doc and '"hot"' in doc
     assert doc.count('"when"') == 1              # a=True is the default, omitted
@@ -286,13 +283,13 @@ def test_round_trip_preserves_when_and_omits_the_default():
 
 
 def test_leak_is_omitted_when_zero():
-    g, _, _ = suspects(AllOf)
+    g, _, _ = suspects(logical.And)
     assert '"leak"' not in to_json(g)
 
 
 def test_an_unknown_operator_is_rejected_and_xor_is_named():
-    g, _, _ = suspects(AllOf)
-    doc = to_json(g).replace('"operator": "all"', '"operator": "xor"')
+    g, _, _ = suspects(logical.And)
+    doc = to_json(g).replace('"operator": "and"', '"operator": "xor"')
     with pytest.raises(ValueError, match="there is no 'xor'"):
         from_json(doc)
 
@@ -310,7 +307,7 @@ def test_the_emitter_backstop_still_guards_hand_built_tables():
 
 
 def test_a_declared_leak_passes_the_backstop():
-    g, _, _ = suspects(AllOf, leak=1e-12)
+    g, _, _ = suspects(logical.And, leak=1e-12)
     assert '"leak": 1e-12' in to_json(g)
 
 
@@ -346,16 +343,16 @@ def _abc(make):
 
 def test_a_partially_revealed_conjunction_is_the_operator_over_what_is_shown():
     """Alex: "A and B and C, with only A and B revealed, becomes A and B.\""""
-    g, (a, b, c), h = _abc(AllOf)
+    g, (a, b, c), h = _abc(logical.And)
     assert float(posterior(g, h)) == pytest.approx(0.6 * 0.5 * 0.4)
 
     sub, _, node = _revealed_copy(g, [a, b], g.cpd(h))
     assert float(posterior(sub, node)) == pytest.approx(0.6 * 0.5)
-    assert g.cpd(h).restricted_to([a, b]).operator == "all"
+    assert g.cpd(h).restricted_to([a, b]).operator == "and"
 
 
 def test_a_partially_revealed_disjunction_likewise():
-    g, (a, b, c), h = _abc(AnyOf)
+    g, (a, b, c), h = _abc(logical.Or)
     sub, _, node = _revealed_copy(g, [a, b], g.cpd(h))
     assert float(posterior(sub, node)) == pytest.approx(1 - 0.4 * 0.5)
 
@@ -363,7 +360,7 @@ def test_a_partially_revealed_disjunction_likewise():
 def test_restriction_matches_by_STABLE_ID_across_graphs():
     """The revealed subgraph is a different graph with different objects, so
     object identity cannot be the match. An id surviving that is what ids are for."""
-    g, (a, b, c), h = _abc(AllOf)
+    g, (a, b, c), h = _abc(logical.And)
     sub, copies, _ = _revealed_copy(g, [a, b], g.cpd(h))
     assert [v.id for v in copies] == [a.id, b.id]
     assert all(v is not orig for v, orig in zip(copies, (a, b)))
@@ -372,7 +369,7 @@ def test_restriction_matches_by_STABLE_ID_across_graphs():
 def test_a_count_predicate_is_REFUSED_rather_than_computed():
     """Restricting one is not ill-scoped, it is ill-defined: `k` is counted
     against a particular n, so the smaller claim asserts something nobody said."""
-    for cls in (Exactly, AtLeast, AtMost):
+    for cls in (logical.Exactly, logical.AtLeast, logical.AtMost):
         g, (a, b, c), h = _abc(counted(cls, 2))
         with pytest.raises(ValueError, match="cannot be restricted to a revealed subset"):
             g.cpd(h).restricted_to([a, b])
@@ -381,7 +378,7 @@ def test_a_count_predicate_is_REFUSED_rather_than_computed():
 def test_all_and_any_are_exactly_the_two_that_restrict():
     """`any` is count >= 1 and never mentions n; `all` restricts to 'all of the
     ones shown'. Every k-predicate ties its meaning to one n."""
-    for make in (AllOf, AnyOf):
+    for make in (logical.And, logical.Or):
         g, (a, b, c), h = _abc(make)
         assert g.cpd(h).restricted_to([a, b]) is not None
 
@@ -395,7 +392,7 @@ def test_restriction_keeps_satisfying_states_and_leak():
     h = g.add_definitional("H")
     a.constitutes(h)
     t.constitutes(h)
-    h.set_cpd(AllOf(over=[(a, False), (t, {"warm", "hot"})],
+    h.set_cpd(logical.And(over=[(a, False), (t, {"warm", "hot"})],
                          leak=1e-4))
     only_t = g.cpd(h).restricted_to([t])
     assert only_t.leak == 1e-4
@@ -403,13 +400,13 @@ def test_restriction_keeps_satisfying_states_and_leak():
 
 
 def test_restricting_to_nothing_is_refused():
-    g, (a, b, c), h = _abc(AllOf)
+    g, (a, b, c), h = _abc(logical.And)
     with pytest.raises(ValueError, match="a constant, not a"):
         g.cpd(h).restricted_to([])
 
 
 def test_restricting_to_a_stranger_is_refused():
-    g, (a, b, c), h = _abc(AllOf)
+    g, (a, b, c), h = _abc(logical.And)
     outsider = g.add_variable("Z")
     with pytest.raises(ValueError, match="not constituents of this definition"):
         g.cpd(h).restricted_to([a, outsider])
@@ -439,7 +436,7 @@ def test_the_asymmetry_with_an_unrevealed_CAUSE():
     assert float(posterior(cg, y, {x: False})) == pytest.approx(shifted)
 
     # the constituent side: the term is simply gone
-    g, (a, b, c), h = _abc(AllOf)
+    g, (a, b, c), h = _abc(logical.And)
     restricted = g.cpd(h).restricted_to([a, b])
     assert len(restricted.parents) == 2
     assert c not in restricted.parents

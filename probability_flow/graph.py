@@ -22,8 +22,8 @@ from __future__ import annotations
 import warnings
 
 from .cpd import CPD, CPT, Table
-from .definition import _bind as _bind_unbound
 from .edges import Causal, Constitutive, Edge
+from .logical import _bind as _bind_unbound
 from .variable import BINARY, Definitional, Variable
 
 
@@ -155,7 +155,7 @@ class CausalGraph:
         Extend where the extension is the identity, clear where it is not.
         An additive form takes a new term with LR 1.0 and every answer it gave
         before is unchanged; a table would gain rows nobody wrote, and a
-        definition would gain a constituent that changes the proposition. So the
+        logical CPD would gain an input that changes the proposition. So the
         rule is per-CPD, and it follows from the arithmetic rather than being a
         list of class names.
 
@@ -291,7 +291,7 @@ class CausalGraph:
         elif isinstance(cpd_or_rows, CPD):
             cpd = cpd_or_rows
             if cpd.child is None:
-                # An UNBOUND form: Definition, NoisyAnd, NoisyOr. These are
+                # An UNBOUND form: logical.*, noisy.*. These are
                 # written before the node is known, because the node is the thing
                 # they define, so binding is part of set_cpd rather than of
                 # construction.

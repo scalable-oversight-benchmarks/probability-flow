@@ -42,10 +42,9 @@ The question: *was there an intrusion on the file server last night?*
 """)
 
 py("""
-from probability_flow import (
-    CPT, CausalGraph, Definition, Gate, IndependentEvidence, NoisyAnd,
-    NoisyOr, Table, Variable,
-    AllOf, AnyOf, AtLeast, AtMost, Exactly, marginals, posterior,
+from probability_flow import (            # noqa: F401
+    CPT, CausalGraph, Gate, IndependentEvidence, Table, Variable,
+    logical, noisy, marginals, posterior,
     render, to_json, from_json, to_text,
 )
 
@@ -202,7 +201,7 @@ print("LR of the new parent:", demo_ext.cpd(kid).likelihood_ratio(d2))
 """)
 
 md("""
-A `Definition` is cleared rather than extended, and that follows from the same
+A `logical` CPD is cleared rather than extended, and that follows from the same
 rule rather than from a list of class names: a new constituent changes the
 proposition the node denotes, so there is no identity extension to be had.
 
@@ -354,7 +353,7 @@ And a CPD that is a **predicate**, not a table:
 """)
 
 py("""
-intrusion.set_cpd(AnyOf(over=[phish, vpn, insider]))
+intrusion.set_cpd(logical.Or(over=[phish, vpn, insider]))
 g.cpd(intrusion)
 """)
 
@@ -372,15 +371,15 @@ line.
 
 py("""
 vectors = [phish, vpn, insider]
-for operator in (AllOf(vectors), AnyOf(vectors), AtLeast(2, vectors),
-                 Exactly(1, vectors), AtMost(1, vectors)):
+for operator in (logical.And(vectors), logical.Or(vectors), logical.AtLeast(2, vectors),
+                 logical.Exactly(1, vectors), logical.AtMost(1, vectors)):
     intrusion.set_cpd(operator)
     true_rows = [a for a, d in g.cpd(intrusion).as_table().rows() if d[1] == 1.0]
     print(f"{str(operator):12} true for {len(true_rows)} of 8 rows: {true_rows}")
 """)
 
 md("""
-**There is no `xor`.** `xor` is `Exactly(1)` only at `n = 2` — generalised past
+**There is no `xor`.** `xor` is `logical.Exactly(1)` only at `n = 2` — generalised past
 that it is *parity*, so over three vectors it would call "all three happened"
 true. It is a special case of an operator that is here, not one that is missing.
 
@@ -388,7 +387,7 @@ A vacuous `k` is refused rather than accepted as a constant:
 """)
 
 py("""
-for cls, k in ((AtLeast, 0), (AtMost, 3), (Exactly, 9)):
+for cls, k in ((logical.AtLeast, 0), (logical.AtMost, 3), (logical.Exactly, 9)):
     try:
         cls(k, vectors)
     except ValueError as e:
@@ -405,7 +404,7 @@ state of a three-way variable is obviously the satisfying one.
 
 py("""
 try:
-    AnyOf(over=[traffic])
+    logical.Or(over=[traffic])
 except ValueError as e:
     print(e)
 """)
@@ -419,7 +418,7 @@ a.set_prior(0.5); b.set_prior(0.5); t.set_prior((0.5, 0.3, 0.2))
 d = demo.add_definitional("A, not B, and traffic elevated")
 for v in (a, b, t):
     v.constitutes(d)
-d.set_cpd(AllOf(over=[a, (b, False), (t, {"normal", "spike"})]))
+d.set_cpd(logical.And(over=[a, (b, False), (t, {"normal", "spike"})]))
 
 for assignment, dist in demo.cpd(d).as_table().rows():
     if dist[1] == 1.0:
@@ -431,7 +430,7 @@ Restore the operator the story actually wants — an intrusion is *any* vector:
 """)
 
 py("""
-intrusion.set_cpd(AnyOf(over=[phish, vpn, insider]))
+intrusion.set_cpd(logical.Or(over=[phish, vpn, insider]))
 float(posterior(g, intrusion))
 """)
 
@@ -458,7 +457,7 @@ def leaky_and(p, leak):
     x.set_prior(p); y.set_prior(p)
     c = h.add_definitional("c")
     x.constitutes(c); y.constitutes(c)
-    c.set_cpd(AllOf(over=[x, y], leak=leak))
+    c.set_cpd(logical.And(over=[x, y], leak=leak))
     c.observe(True)
     return float(posterior(h, x))
 
@@ -554,7 +553,7 @@ print(f"log-odds interaction term: {interaction:.2e}   (identically zero, by con
 md("""
 ## 7a. Noisy conjunction and disjunction: forms that can misfire
 
-`Definition` is *deterministic*: it asks how many constituents are satisfied and
+A `logical` CPD is deterministic: it asks how many inputs are satisfied and
 returns 0 or 1. Often that is too strong. Three requirements all met, but each
 only *usually* delivers; several causes any of which *might* set off an alarm.
 
@@ -571,7 +570,7 @@ works = gates.add_variable("the plan works")
 for v in (permit, inspection, bond):
     v.causes(works)
 
-works.set_cpd(NoisyAnd(works, [permit, inspection, bond],
+works.set_cpd(noisy.And(works, [permit, inspection, bond],
                        activations={permit: 0.95, inspection: 0.9, bond: 0.99}))
 for assignment, dist in gates.cpd(works).as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
@@ -582,7 +581,7 @@ md("""
 `0.0`, and that is what makes a conjunction a conjunction — it is not softened by
 the activations, which only say how well a *present* requirement delivers.
 
-`NoisyOr` is the other side: each satisfied cause independently may bring the
+`noisy.Or` is the other side: each satisfied cause independently may bring the
 child about, plus a `leak` for the background.
 """)
 
@@ -593,14 +592,14 @@ burg.set_prior(0.001); quake.set_prior(0.002)
 ring = alarm_g.add_variable("the alarm rings")
 burg.causes(ring); quake.causes(ring)
 
-ring.set_cpd(NoisyOr(ring, [burg, quake],
+ring.set_cpd(noisy.Or(ring, [burg, quake],
                      activations={burg: 0.9, quake: 0.3}, leak=0.001))
 for assignment, dist in alarm_g.cpd(ring).as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
 """)
 
 md("""
-### They are not `Definition` with a leak
+### They are not `logical` with a leak
 
 They agree in exactly one corner and differ everywhere else. With every
 activation at `1.0` and no leak, each **is** its deterministic sibling:
@@ -620,24 +619,24 @@ def rows_of(cpd_for, definitional):
     node.set_cpd(cpd_for(node, [p, q]))
     return dict(h.cpd(node).as_table().rows())
 
-same_and = rows_of(lambda n, ps: NoisyAnd(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
-det_and = rows_of(lambda n, ps: AllOf(over=ps), True)
-same_or = rows_of(lambda n, ps: NoisyOr(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
-det_or = rows_of(lambda n, ps: AnyOf(over=ps), True)
-print("NoisyAnd(1.0) == AllOf :", same_and == det_and)
-print("NoisyOr(1.0)  == AnyOf :", same_or == det_or)
+same_and = rows_of(lambda n, ps: noisy.And(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
+det_and = rows_of(lambda n, ps: logical.And(over=ps), True)
+same_or = rows_of(lambda n, ps: noisy.Or(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
+det_or = rows_of(lambda n, ps: logical.Or(over=ps), True)
+print("noisy.And(1.0) == logical.And :", same_and == det_and)
+print("noisy.Or(1.0)  == logical.Or :", same_or == det_or)
 """)
 
 md("""
-But a `Definition` can say `Exactly(1)`, which neither of these can, and they
+But a `logical` can say `logical.Exactly(1)`, which neither of these can, and they
 can say "B is required but delivers only 90% of the time", which no
-`Definition` can. Two objects that meet at a point.
+`logical` can. Two objects that meet at a point.
 
 ### The asymmetry worth knowing
 
-A deterministic `AnyOf` is **settled** by one satisfied constituent. A `NoisyOr`
+A deterministic `logical.Or` is **settled** by one satisfied constituent. A `noisy.Or`
 is not: a satisfied input gives only a *lower bound*, because unseen inputs could
-also be firing. Meanwhile a `NoisyAnd` keeps the refutation half exactly.
+also be firing. Meanwhile a `noisy.And` keeps the refutation half exactly.
 
 **Noise costs the disjunction its exactness and costs the conjunction nothing.**
 """)
@@ -650,8 +649,8 @@ for v in (c1, c2, c3):
 eff = many.add_variable("effect")
 for v in (c1, c2, c3):
     v.causes(eff)
-eff.set_cpd(NoisyOr(eff, [c1, c2, c3], {c1: 0.6, c2: 0.5, c3: 0.4}))
-print(f"NoisyOr,  cause 1 satisfied: {float(posterior(many, eff, {c1: True})):.6f}"
+eff.set_cpd(noisy.Or(eff, [c1, c2, c3], {c1: 0.6, c2: 0.5, c3: 0.4}))
+print(f"noisy.Or,  cause 1 satisfied: {float(posterior(many, eff, {c1: True})):.6f}"
       f"   (>= its activation 0.6, but not settled)")
 
 det = CausalGraph("det")
@@ -661,18 +660,18 @@ for v in (d1, d2, d3):
 deff = det.add_definitional("effect")
 for v in (d1, d2, d3):
     v.constitutes(deff)
-deff.set_cpd(AnyOf(over=[d1, d2, d3]))
-print(f"AnyOf,    cause 1 satisfied: {float(posterior(det, deff, {d1: True})):.6f}"
+deff.set_cpd(logical.Or(over=[d1, d2, d3]))
+print(f"logical.Or,    cause 1 satisfied: {float(posterior(det, deff, {d1: True})):.6f}"
       f"   (settled, whatever else is hidden)")
-print(f"NoisyAnd, one input refuted: {float(posterior(gates, works, {permit: False})):.6f}"
+print(f"noisy.And, one input refuted: {float(posterior(gates, works, {permit: False})):.6f}"
       f"   (settled, whatever else is hidden)")
 """)
 
 md("""
 ### And they differ on §3's question
 
-`NoisyOr` **extends** when a parent is added — an activation of `0.0` contributes
-a factor of `1 - 0 = 1`, the identity. `NoisyAnd` **clears**, and that is the same
+`noisy.Or` **extends** when a parent is added — an activation of `0.0` contributes
+a factor of `1 - 0 = 1`, the identity. `noisy.And` **clears**, and that is the same
 rule rather than an exception: an activation of `1.0` is *not* the identity,
 because the new input still refutes when it is unsatisfied. **Hard necessity is
 precisely what destroys the neutral element.**
@@ -687,7 +686,7 @@ with warnings.catch_warnings(record=True) as caught:
     audit.causes(works)
 print(caught[0].message)
 print()
-works.set_cpd(NoisyAnd(works, [permit, inspection, bond, audit],
+works.set_cpd(noisy.And(works, [permit, inspection, bond, audit],
                        activations={permit: 0.95, inspection: 0.9,
                                     bond: 0.99, audit: 1.0}))
 after = dict(gates.cpd(works).as_table().rows())
@@ -987,7 +986,7 @@ into words:
 """)
 
 py("""
-next(c["cpd"] for c in parsed["cpds"] if c["cpd"]["type"] == "definition")
+next(c["cpd"] for c in parsed["cpds"] if c["cpd"]["type"] == "logical")
 """)
 
 md("""
@@ -1101,7 +1100,7 @@ except ValueError as e:
 """)
 
 md("""
-**A definitional node's impossible cells are exactly `0.0`.** The `Definition`
+**A definitional node's impossible cells are exactly `0.0`.** The `logical`
 class makes that structural; the emitter still checks, as a backstop for tables
 written by hand:
 """)
@@ -1187,7 +1186,7 @@ for v in (A, U1, U2):
 
 either = idiom.add_definitional("U1 or U2")
 U1.constitutes(either); U2.constitutes(either)
-either.set_cpd(AnyOf(over=[U1, U2]))
+either.set_cpd(logical.Or(over=[U1, U2]))
 
 H = idiom.add_variable("H")
 A.causes(H); either.causes(H)
@@ -1228,7 +1227,7 @@ for label, s1, s2 in (("neither fires", False, False),
 """)
 
 md("""
-**(b) An exception to a definition.** `Definition` has no exception parameter,
+**(b) An exception to a definition.** A `logical` CPD has no exception parameter,
 deliberately. A pure conjunction `D` feeds `D' = D AND NOT X`.
 
 The reason is about what this is *for* rather than about parsimony: an anonymous
@@ -1246,11 +1245,11 @@ for v in (p1, p2, X):
 
 D = exc.add_definitional("both premises hold")
 p1.constitutes(D); p2.constitutes(D)
-D.set_cpd(AllOf(over=[p1, p2]))
+D.set_cpd(logical.And(over=[p1, p2]))
 
 D_prime = exc.add_definitional("the rule fires")
 D.constitutes(D_prime); X.constitutes(D_prime)
-D_prime.set_cpd(AllOf(over=[D, (X, False)]))
+D_prime.set_cpd(logical.And(over=[D, (X, False)]))
 
 for applies in (False, True):
     obs = {p1: True, p2: True, X: applies}
@@ -1259,7 +1258,7 @@ for applies in (False, True):
 """)
 
 md("""
-**(c) Nested structure.** A `Definition` operator sees a *count*, so
+**(c) Nested structure.** A `logical` operator sees a *count*, so
 `A and (B or C)` is not expressible in one — and is not meant to be. One
 definition per level:
 """)
@@ -1272,11 +1271,11 @@ for v in (na, nb, nc):
 
 inner = nest.add_definitional("B or C")
 nb.constitutes(inner); nc.constitutes(inner)
-inner.set_cpd(AnyOf(over=[nb, nc]))
+inner.set_cpd(logical.Or(over=[nb, nc]))
 
 outer = nest.add_definitional("A and (B or C)")
 na.constitutes(outer); inner.constitutes(outer)
-outer.set_cpd(AllOf(over=[na, inner]))
+outer.set_cpd(logical.And(over=[na, inner]))
 
 for bits in [(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1)]:
     obs = dict(zip((na, nb, nc), (bool(x) for x in bits)))
@@ -1374,7 +1373,7 @@ is sometimes "not decided yet".
   exactly the cycles in §16.
 - **No removal.** No `remove_edge`, no `remove_variable`, and no way to drop a
   parent once added. Adding one is now recoverable (§3); taking one away is not.
-- **`exception` is not a `Definition` parameter**, by decision rather than by
+- **`exception` is not a `logical` parameter**, by decision rather than by
   omission. See §15(b).
 
 The format document, `docs/causal-graph-format.md`, keeps its own

@@ -1,30 +1,30 @@
-"""Noisy conjunction and noisy disjunction: forms allowed to misfire.
+"""Noisy conjunction and disjunction: logical forms allowed to misfire.
 
-    plan_works.set_cpd(NoisyAnd(plan_works, [permit, inspection, bond],
+    plan_works.set_cpd(noisy.And(plan_works, [permit, inspection, bond],
                                 activations={permit: 0.95, inspection: 0.9,
                                              bond: 0.99}))
 
-    alarm.set_cpd(NoisyOr(alarm, [burglary, quake],
+    alarm.set_cpd(noisy.Or(alarm, [burglary, quake],
                           activations={burglary: 0.9, quake: 0.3}, leak=0.001))
 
 An activation is P(this input does its job | this input is satisfied).
 
-Neither class is a Definition with a leak. A Definition is deterministic over a
+Neither class is a logical CPD with a leak. A logical CPD is deterministic over a
 predicate on a count; these are probabilistic over per-input activations. They
 agree only where every activation is 1.0 and there is no leak, which reproduces
-AllOf and AnyOf exactly. A Definition cannot say "A and B, but B delivers only
-90% of the time"; a NoisyAnd cannot say Exactly(1).
+AllOf and AnyOf exactly. A logical CPD cannot say "A and B, but B delivers only
+90% of the time"; a noisy one cannot say Exactly(1).
 
-Necessity in NoisyAnd is hard at every activation: any unsatisfied input gives
+Necessity in And is hard at every activation: any unsatisfied input gives
 exactly 0.0. So a revealed unsatisfied conjunct refutes exactly, whatever the
-activations are and whatever else is hidden. NoisyOr does not mirror that; see
+activations are and whatever else is hidden. Or does not mirror that; see
 its docstring.
 
-NoisyAnd has no leak. The only leak a conjunction can carry without losing
+And has no leak. The only leak a conjunction can carry without losing
 necessity is a downward one, where every input holds and the conclusion fails
-anyway, and that is the anonymous exception parameter kept out of Definition for
+anyway, and that is the anonymous exception parameter kept out of `logical` for
 the same reason: nobody can contest it. An activation is attached to a named
-input, so it is a claim a debater can attack. NoisyOr's leak is the opposite
+input, so it is a claim a debater can attack. Or's leak is the opposite
 object, an upward background cause, and names a real unmodelled route.
 
 Both take a binary child: each is a true/false mechanism, and a multi-state
@@ -34,7 +34,7 @@ child has no "did its job".
 from __future__ import annotations
 
 from .cpd import CPD
-from .definition import _REQUIRED, _satisfying_indices
+from .logical import _REQUIRED, _satisfying_indices
 
 
 class _NoisyCPD(CPD):
@@ -50,7 +50,7 @@ class _NoisyCPD(CPD):
     The sharp test: remove a `Gate` and the node still has a working CPD, minus
     one modulation. Remove one of these and the node has no CPD at all.
 
-    `NoisyAnd` and `NoisyOr` keep their literature names, which are unambiguous.
+    `And` and `Or` keep their literature names, which are unambiguous.
     """
 
     __slots__ = ("child", "parents", "activations", "_satisfying")
@@ -140,7 +140,7 @@ class _NoisyCPD(CPD):
         return ""
 
 
-class NoisyAnd(_NoisyCPD):
+class And(_NoisyCPD):
     """Every input must be satisfied, and each must then do its job.
 
         P(child | inputs) = 0                      if any input is unsatisfied
@@ -170,7 +170,7 @@ class NoisyAnd(_NoisyCPD):
         return (1.0 - p, p)
 
 
-class NoisyOr(_NoisyCPD):
+class Or(_NoisyCPD):
     """Any satisfied input may bring the child about, independently.
 
         P(child is false | inputs) = (1 - leak) * prod over satisfied i of
@@ -178,9 +178,9 @@ class NoisyOr(_NoisyCPD):
 
     `leak` is the standard noisy-OR background cause: P(child) with no input
     satisfied. An upward route that is genuinely unmodelled, and a different
-    object from the downward exception NoisyAnd refuses.
+    object from the downward exception And refuses.
 
-    It does not mirror NoisyAnd's exactness, and that asymmetry is the
+    It does not mirror And's exactness, and that asymmetry is the
     interesting part. A deterministic AnyOf is settled by one satisfied
     constituent. Here a satisfied input with activation a gives only
     P(child) >= a, since unseen inputs could also be firing, and an unsatisfied

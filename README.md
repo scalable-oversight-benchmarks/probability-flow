@@ -213,7 +213,7 @@ theft = g.add_definitional("someone_took_it")
 for s in (alice, bob, carol):
     s.constitutes(theft)
 
-theft.set_cpd(Exactly(1, over=[alice, bob, carol]))
+theft.set_cpd(logical.Exactly(1, over=[alice, bob, carol]))
 ```
 
 A definitional node's incoming edges are all `constitutive`, it carries no prior,
@@ -222,11 +222,11 @@ reason anything with parents does not: **a prior is the zero-parent CPD**, and a
 definitional node has constituents by construction.
 
 **Every operator is a predicate on the count of satisfied constituents** —
-`AllOf`, `AnyOf`, `AtLeast(k)`, `Exactly(k)`, `AtMost(k)`. That is one
+`logical.And`, `logical.Or`, `logical.AtLeast(k)`, `logical.Exactly(k)`, `logical.AtMost(k)`. That is one
 observation rather than five: it is what makes the set extensible, the cost
 polynomial rather than `2^D`, and the check for a vacuous `k` a single line.
 
-**There is no `xor`; `Exactly(1)` is what you want.** `xor` is `Exactly(1)` only
+**There is no `xor`; `logical.Exactly(1)` is what you want.** `xor` is `logical.Exactly(1)` only
 at `n = 2` — generalised past that it is *parity*, so over three suspects it
 would call "all three did it" true. It is a special case of an operator that is
 here, not one that is missing.
@@ -234,7 +234,7 @@ here, not one that is missing.
 **Partial reveal: `restricted_to` gives the operator over the constituents that
 are shown**, and refuses a count predicate rather than computing one — `exactly`
 with `k: 2` over three constituents and over two are different claims, and the
-smaller one asserts the hidden constituent is unsatisfied. `AllOf` and `AnyOf`
+smaller one asserts the hidden constituent is unsatisfied. `logical.And` and `logical.Or`
 restrict cleanly; nothing else does. Note the asymmetry: an unrevealed **cause**
 keeps its term, folded into `baseline`; an unrevealed **constituent** loses its
 term entirely.
@@ -243,7 +243,7 @@ A constituent is a variable plus the states that *satisfy* it, which covers
 negation and multi-state membership with one mechanism:
 
 ```python
-AllOf(over=[alice, (bob, False), (temp, {"hot", "very_hot"})])
+logical.And(over=[alice, (bob, False), (temp, {"hot", "very_hot"})])
 ```
 
 `True` is the default on a binary variable and required on anything else. Order
@@ -285,7 +285,7 @@ debater can attack.
 reservations written down.
 
 Two properties worth knowing here. The CPD field is a **tagged union** —
-`table`, `definition`, `noisy_and`, `noisy_or` and `independent_evidence`, one
+`table`, `logical`, `noisy_and`, `noisy_or` and `independent_evidence`, one
 per concrete CPD class — and an unknown tag is rejected rather than guessed at. And **`"type": "table"` means authored as a table, never
 compiled to one**: the writer never calls `as_table()`, and a CPD class with no
 tag is refused outright rather than flattened, because flattening preserves every
@@ -329,15 +329,15 @@ OR-node.
 
 ## Noisy conjunction and disjunction
 
-`NoisyAnd` and `NoisyOr`: a conjunction and a disjunction that are allowed to
+`noisy.And` and `noisy.Or`: a conjunction and a disjunction that are allowed to
 misfire.
 
 ```python
-plan_works.set_cpd(NoisyAnd(plan_works, [permit, inspection, bond],
+plan_works.set_cpd(noisy.And(plan_works, [permit, inspection, bond],
                             activations={permit: 0.95, inspection: 0.9,
                                          bond: 0.99}))
 
-alarm.set_cpd(NoisyOr(alarm, [burglary, quake],
+alarm.set_cpd(noisy.Or(alarm, [burglary, quake],
                       activations={burglary: 0.9, quake: 0.3}, leak=0.001))
 ```
 
@@ -345,20 +345,20 @@ An **activation** is `P(this input does its job | this input is satisfied)`, and
 it is attached to a *named* input — which is what makes it a claim someone can
 argue with.
 
-**These are not `Definition` with a leak.** A `Definition` is deterministic over a
+**These are not `logical` with a leak.** A `logical` is deterministic over a
 predicate on a count; these are probabilistic over per-input activations.
 They agree in exactly one corner — every activation `1.0`, no leak — and differ
 everywhere else.
 
-**Necessity in `NoisyAnd` is hard at every activation**, so a revealed
-unsatisfied conjunct refutes exactly, whatever is hidden. `NoisyOr` does *not*
+**Necessity in `noisy.And` is hard at every activation**, so a revealed
+unsatisfied conjunct refutes exactly, whatever is hidden. `noisy.Or` does *not*
 mirror that: a satisfied input gives only a lower bound, because unseen inputs
 could also be firing. **Noise costs the disjunction its exactness and costs the
 conjunction nothing.**
 
-`NoisyAnd` has no `leak`. The only leak a conjunction can carry without losing
+`noisy.And` has no `leak`. The only leak a conjunction can carry without losing
 necessity is a downward one — the inputs hold and the conclusion fails anyway —
-which is the anonymous exception parameter kept out of `Definition`, for a reason
+which is the anonymous exception parameter kept out of `logical`, for a reason
 that applies here unchanged.
 
 ## Not here yet
