@@ -196,6 +196,57 @@ A reader does **not** have to preserve this order internally, and nothing checks
 that it did; it has to re-emit in it. Ordering carries no meaning beyond `parents`
 indexing `rows`.
 
+### The `definitional` label
+
+A definitional node carries `"definitional": true`. Ordinary nodes omit the
+field, as with every other defaulted value.
+
+**THE EDGES REMAIN AUTHORITATIVE. THE LABEL IS REDUNDANT AND VALIDATED.** A
+reader must compare the label against the constitutive-edge derivation and
+**reject a mismatch** — not prefer one, not warn. A label that disagrees with the
+structure is a malformed document, exactly like a dangling reference. A document
+carrying no labels at all is still legal, because the label adds nothing the
+edges do not already say.
+
+**Except where the edges say nothing.** A node with **no incoming edges** is
+*undetermined*, not determined ordinary: "all its edges are constitutive" is
+vacuously true of nothing. There the label is the only information and is taken
+at its word. That is not a loophole, it is the case the label exists for — a
+skeleton declares a definitional node before wiring its constituents, and a
+reader treating no-edges as *not definitional* would reject a document the
+writer had just emitted.
+
+This relaxes an earlier rule that the format carries no node types, and it is
+worth being precise about why it does not reopen the `type: "root"` mistake.
+That field meant *the debated node*, which is **not derivable from the structure
+at all** — a foreign concept wearing a structural word, so nothing could catch it
+drifting. `definitional` is the opposite: a redundant encoding of something
+already derivable, and redundancy that is **checked** is a different object from
+redundancy that is trusted.
+
+Two reasons beyond consumer convenience:
+
+- **It removes a global scan from every reader.** Definitional-ness was derivable
+  only from the whole edge list, so a reader had to consult it before creating
+  any node. That ordering constraint is now optional.
+- **It is the only thing that works in a partial document.** A skeleton has no
+  CPDs, so the CPD tag cannot help, and per-node there is no other answer.
+
+> **`type: "definition"` is NOT a third encoding of the same fact, and must not
+> be cross-checked against these two.** It says *this CPD is a predicate on a
+> count*, which is a different claim from *this node is definitional*, and the
+> two are independent in both directions:
+>
+> - a node with purely **causal** parents may carry a `definition` CPD — that is
+>   a deterministic causal mechanism, and it is legal;
+> - a **definitional** node may carry a `table` — legal, and both shipped
+>   examples did until recently.
+>
+> So there are **two encodings of one fact** (edges and label, cross-checked) and
+> a third field describing something else that merely correlates with it on the
+> graphs we happen to ship. A test asserting all three agree would encode a false
+> invariant and would fail on legal documents.
+
 ### The constitutive invariant
 
 A node's incoming edges are **either all constitutive or none are**. A

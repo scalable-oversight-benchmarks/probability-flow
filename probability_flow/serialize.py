@@ -339,7 +339,14 @@ def from_json(text: str):
             continue
         derived = vid in definitional
         labelled = bool(spec.get("definitional", False))
-        if "definitional" in spec and labelled != derived:
+        # A node with NO incoming edges is UNDETERMINED by the edges, not
+        # determined to be ordinary: "all its edges are constitutive" is
+        # vacuously true of nothing. Only compare where the edges actually say
+        # something, or a skeleton carrying a declared-but-unwired definitional
+        # node fails its own round trip -- which is the one case the label
+        # exists for.
+        edges_are_silent = not any(e["target"] == vid for e in edge_specs)
+        if "definitional" in spec and not edges_are_silent and labelled != derived:
             raise ValueError(
                 f"variable {vid!r} ({name!r}) is labelled "
                 f"definitional={labelled}, but its incoming edges say "

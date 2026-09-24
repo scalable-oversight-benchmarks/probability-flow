@@ -376,9 +376,11 @@ def test_a_label_that_disagrees_with_the_edges_is_REJECTED(flip):
     preference to resolve and not a warning."""
     g, doc = _labelled_example()
     constitutive = {e["target"] for e in doc["edges"] if e["kind"] == "constitutive"}
+    causal = {e["target"] for e in doc["edges"] if e["kind"] == "causal"}
     for v in doc["variables"]:
-        if flip == "label a plain node" and v["id"] not in constitutive \
-                and "evidence_for" not in v:
+        # the plain node has to be one the EDGES SPEAK ABOUT: a parentless node
+        # is undetermined, not determined ordinary. See the vacuity test below.
+        if flip == "label a plain node" and v["id"] in causal:
             v["definitional"] = True
             break
         if flip == "unlabel a definitional one" and v["id"] in constitutive:
@@ -386,6 +388,33 @@ def test_a_label_that_disagrees_with_the_edges_is_REJECTED(flip):
             break
     with pytest.raises(ValueError, match="EDGES ARE AUTHORITATIVE"):
         CausalGraph.from_json(json.dumps(doc))
+
+
+def test_a_node_with_NO_edges_is_undetermined_rather_than_ordinary():
+    """Alex's catch. "All its edges are constitutive" is vacuously true of a node
+    with no edges, so the edges say nothing either way and the label is the only
+    information there is.
+
+    Before this, the emitter produced a document its own reader rejected: a
+    skeleton carrying a declared-but-not-yet-wired definitional node failed its
+    own round trip, which is precisely the case the label exists for.
+    """
+    g = CausalGraph("skeleton")
+    g.add_definitional("D")
+    g.add_variable("A")
+    doc = g.to_json()
+    assert '"definitional": true' in doc
+
+    back = CausalGraph.from_json(doc)
+    assert isinstance(back.by_name("D"), Definitional)
+    assert back.to_json() == doc
+
+    # and with the label absent it is an ordinary variable, as it must be
+    stripped = json.loads(doc)
+    for v in stripped["variables"]:
+        v.pop("definitional", None)
+    plain = CausalGraph.from_json(json.dumps(stripped))
+    assert not isinstance(plain.by_name("D"), Definitional)
 
 
 def test_a_document_with_no_labels_at_all_still_loads():
