@@ -111,7 +111,7 @@ def _cpd_json(graph, variable) -> dict:
             out["gates"] = [
                 {"source": node_ref(g.source),
                  "modulates": node_ref(g.modulates),
-                 "likelihood_ratio": g.likelihood_ratio}
+                 "likelihood_ratio_when_gated": g.likelihood_ratio_when_gated}
                 for g in cpd.gates
             ]
         return out
@@ -413,7 +413,7 @@ def from_json(text: str):
             gates = [
                 Gate(_resolve(by_id, gs["source"], "gate source"),
                      _resolve(by_id, gs["modulates"], "gate modulates"),
-                     float(gs.get("likelihood_ratio", 1.0)))
+                     float(gs.get("likelihood_ratio_when_gated", 1.0)))
                 for gs in cpd.get("gates", [])
             ]
             g.set_cpd(v, IndependentEvidence(v, tuple(parents), cpd["baseline"],

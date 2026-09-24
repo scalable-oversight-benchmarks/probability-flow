@@ -229,6 +229,70 @@ class Definition(CPD):
         # Exactly 0.0 when leak is 0.0 -- structurally, not by validation.
         return (1.0 - self.leak, self.leak)
 
+    def restricted_to(self, constituents):
+        """This definition as a judge sees it when only `constituents` are shown.
+
+        **The operator over what is revealed, and nothing else.** Not
+        interpolated, not bounded: "A and B and C, with only A and B revealed,
+        becomes A and B." The result is an ordinary unbound `Definition` over
+        the smaller set, so the revealed subgraph is an ordinary graph.
+
+        **Note the asymmetry with an unrevealed CAUSE, because a reader will
+        assume one rule generalises to the other.** An unrevealed cause of an
+        additive node **keeps its term**, interpolated into the baseline. An
+        unrevealed constituent of a definitional node **loses its term**
+        entirely. Two different rules, both deliberate.
+
+        **`all` and `any` only.** A count predicate is refused rather than
+        computed, and that is not a scope decision -- it is that restricting one
+        is not well defined. `any` is `count >= 1`, which does not mention `n` at
+        all; `all` is `count == n`, which restricts to "all of the ones shown",
+        the honest weakening. Every `k`-predicate ties its meaning to a
+        particular `n`: `exactly(2)` over three constituents and `exactly(2)`
+        over two are different claims -- the second says the hidden constituent
+        is false, which nobody asserted. Silently re-reading `k` against a new
+        denominator would produce a plausible number that means something else.
+        """
+        if self.operator.k is not None:
+            raise ValueError(
+                f"{self.operator!r} cannot be restricted to a revealed subset. "
+                f"`k` is counted against a particular number of constituents, so "
+                f"{self.operator!r} over {len(self.parents)} and over "
+                f"{len(list(constituents))} are different claims -- the smaller "
+                "one asserts the hidden constituents are unsatisfied, which "
+                "nobody said. Only all_of and any_of restrict: any_of is "
+                "count >= 1, which never mentions n, and all_of restricts to "
+                "'all of the ones shown'."
+            )
+        # Matched by STABLE ID, not by object identity, because the revealed
+        # subgraph is a different graph with different Variable objects -- and an
+        # id surviving that is exactly what the id scheme is for. Falls back to
+        # object identity for variables that have not been added to a graph yet.
+        wanted = list(constituents)
+        mine = {(p.id if p.id is not None else id(p)): i
+                for i, p in enumerate(self.parents)}
+        keys = [(p.id if p.id is not None else id(p)) for p in wanted]
+        stray = [p.name for p, k in zip(wanted, keys) if k not in mine]
+        if stray:
+            raise ValueError(
+                f"{stray} are not constituents of this definition; a revealed "
+                "subset can only be a subset. Matching is by stable id, so a "
+                "variable from another graph works only if it carries the same "
+                "id -- which it does when both graphs come from one document."
+            )
+        if not wanted:
+            raise ValueError(
+                "a definition over no revealed constituents is a constant, not a "
+                "definition; a node with nothing revealed is not shown at all"
+            )
+        out = Definition.__new__(Definition)
+        out.child = None                        # rebound by set_cpd
+        out.operator = self.operator
+        out.leak = self.leak
+        out.parents = tuple(wanted)
+        out._satisfying = tuple(self._satisfying[mine[k]] for k in keys)
+        return out
+
     def reorder(self, parents):
         order = self._permutation(parents)
         out = Definition.__new__(Definition)

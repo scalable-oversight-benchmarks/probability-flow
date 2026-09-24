@@ -308,3 +308,134 @@ def test_the_emitter_backstop_still_guards_hand_built_tables():
 def test_a_declared_leak_passes_the_backstop():
     g, _, _ = suspects(all_of, leak=1e-12)
     assert '"leak": 1e-12' in to_json(g)
+
+
+# -- (d): a partially revealed definitional node -----------------------------
+
+
+def _revealed_copy(source_graph, keep, cpd):
+    """What a reveal-game harness builds: same ids, fewer nodes."""
+    sub = CausalGraph("revealed")
+    copies = []
+    for src in keep:
+        v = sub.add(type(src)(src.name, src.states, id=src.id))
+        v.set_prior(float(posterior(source_graph, src)))
+        copies.append(v)
+    node = sub.add_definitional("H")
+    for v in copies:
+        v.constitutes(node)
+    node.set_cpd(cpd.restricted_to(copies))
+    return sub, copies, node
+
+
+def _abc(op):
+    g = CausalGraph("full")
+    a, b, c = (g.add_variable(n) for n in "ABC")
+    for v, p in zip((a, b, c), (0.6, 0.5, 0.4)):
+        v.set_prior(p)
+    h = g.add_definitional("H")
+    for v in (a, b, c):
+        v.constitutes(h)
+    h.set_cpd(Definition(op, over=[a, b, c]))
+    return g, (a, b, c), h
+
+
+def test_a_partially_revealed_conjunction_is_the_operator_over_what_is_shown():
+    """Alex: "A and B and C, with only A and B revealed, becomes A and B.\""""
+    g, (a, b, c), h = _abc(all_of)
+    assert float(posterior(g, h)) == pytest.approx(0.6 * 0.5 * 0.4)
+
+    sub, _, node = _revealed_copy(g, [a, b], g.cpd(h))
+    assert float(posterior(sub, node)) == pytest.approx(0.6 * 0.5)
+    assert g.cpd(h).restricted_to([a, b]).operator is all_of
+
+
+def test_a_partially_revealed_disjunction_likewise():
+    g, (a, b, c), h = _abc(any_of)
+    sub, _, node = _revealed_copy(g, [a, b], g.cpd(h))
+    assert float(posterior(sub, node)) == pytest.approx(1 - 0.4 * 0.5)
+
+
+def test_restriction_matches_by_STABLE_ID_across_graphs():
+    """The revealed subgraph is a different graph with different objects, so
+    object identity cannot be the match. An id surviving that is what ids are for."""
+    g, (a, b, c), h = _abc(all_of)
+    sub, copies, _ = _revealed_copy(g, [a, b], g.cpd(h))
+    assert [v.id for v in copies] == [a.id, b.id]
+    assert all(v is not orig for v, orig in zip(copies, (a, b)))
+
+
+def test_a_count_predicate_is_REFUSED_rather_than_computed():
+    """Restricting one is not ill-scoped, it is ill-defined: `k` is counted
+    against a particular n, so the smaller claim asserts something nobody said."""
+    for op in (exactly(2), at_least(2), at_most(2)):
+        g, (a, b, c), h = _abc(op)
+        with pytest.raises(ValueError, match="cannot be restricted to a revealed subset"):
+            g.cpd(h).restricted_to([a, b])
+
+
+def test_all_and_any_are_exactly_the_two_that_restrict():
+    """`any` is count >= 1 and never mentions n; `all` restricts to 'all of the
+    ones shown'. Every k-predicate ties its meaning to one n."""
+    for op in (all_of, any_of):
+        g, (a, b, c), h = _abc(op)
+        assert g.cpd(h).restricted_to([a, b]) is not None
+
+
+def test_restriction_keeps_satisfying_states_and_leak():
+    g = CausalGraph("mixed")
+    a = g.add_variable("A")
+    t = g.add_variable("T", states=("cold", "warm", "hot"))
+    a.set_prior(0.5)
+    t.set_prior((0.5, 0.3, 0.2))
+    h = g.add_definitional("H")
+    a.constitutes(h)
+    t.constitutes(h)
+    h.set_cpd(Definition(all_of, over=[(a, False), (t, {"warm", "hot"})],
+                         leak=1e-4))
+    only_t = g.cpd(h).restricted_to([t])
+    assert only_t.leak == 1e-4
+    assert only_t.satisfying_states(t) == ("warm", "hot")
+
+
+def test_restricting_to_nothing_is_refused():
+    g, (a, b, c), h = _abc(all_of)
+    with pytest.raises(ValueError, match="a constant, not a"):
+        g.cpd(h).restricted_to([])
+
+
+def test_restricting_to_a_stranger_is_refused():
+    g, (a, b, c), h = _abc(all_of)
+    outsider = g.add_variable("Z")
+    with pytest.raises(ValueError, match="not constituents of this definition"):
+        g.cpd(h).restricted_to([a, outsider])
+
+
+def test_the_asymmetry_with_an_unrevealed_CAUSE():
+    """Two different rules, both deliberate, and a reader will assume one
+    generalises: an unrevealed CAUSE keeps its term, interpolated into the
+    baseline; an unrevealed CONSTITUENT loses its term entirely."""
+    import math
+
+    from probability_flow import IndependentEvidence
+
+    lo = lambda p: math.log(p / (1 - p))                      # noqa: E731
+    sig = lambda x: 1 / (1 + math.exp(-x))                    # noqa: E731
+
+    # the cause side: the term survives, folded into the baseline
+    shifted = sig(lo(0.3) + 0.4 * math.log(9.0))
+    assert shifted > 0.3                                       # it moved the node
+    cg = CausalGraph("cause")
+    x = cg.add_variable("X")
+    x.set_prior(0.5)
+    y = cg.add_variable("Y")
+    x.causes(y)
+    y.set_cpd(IndependentEvidence(y, [x], baseline=shifted,
+                                  likelihood_ratios={x: 4.0}))
+    assert float(posterior(cg, y, {x: False})) == pytest.approx(shifted)
+
+    # the constituent side: the term is simply gone
+    g, (a, b, c), h = _abc(all_of)
+    restricted = g.cpd(h).restricted_to([a, b])
+    assert len(restricted.parents) == 2
+    assert c not in restricted.parents

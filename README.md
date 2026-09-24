@@ -231,6 +231,14 @@ at `n = 2` — generalised past that it is *parity*, so over three suspects it
 would call "all three did it" true. It is a special case of an operator that is
 here, not one that is missing.
 
+**Partial reveal: `restricted_to` gives the operator over the constituents that
+are shown**, and refuses a count predicate rather than computing one — `exactly`
+with `k: 2` over three constituents and over two are different claims, and the
+smaller one asserts the hidden constituent is unsatisfied. `all_of` and `any_of`
+restrict cleanly; nothing else does. Note the asymmetry: an unrevealed **cause**
+keeps its term, folded into `baseline`; an unrevealed **constituent** loses its
+term entirely.
+
 A constituent is a variable plus the states that *satisfy* it, which covers
 negation and multi-state membership with one mechanism:
 
@@ -289,7 +297,7 @@ probability exactly while destroying the structure.
 g.set_cpd(alarm, IndependentEvidence(
     alarm, [burglary, quake, grudge], baseline=0.001,
     likelihood_ratios={burglary: 940.0, quake: 290.0},
-    gate=Gate(grudge, modulates=burglary, likelihood_ratio=1.0),
+    gate=Gate(grudge, modulates=burglary, likelihood_ratio_when_gated=1.0),
 ))
 ```
 
@@ -300,13 +308,14 @@ logit P(child) = logit(baseline) + SUM_i s_i log LR_i
                                  + s_A log( gate ? LR'_A : LR_A )
 ```
 
-**Hard gating is `likelihood_ratio=1.0`, not `0`.** The gated edge contributes nothing,
+**Hard gating is `likelihood_ratio_when_gated=1.0`, not `0`.** The gated edge contributes nothing,
 which is what removing a reason means — an undercutter does not make a conclusion
 impossible. `0` is refused: it would mean `log 0`, and a `-inf` meeting a `+inf`
 from another edge is `nan`. The form never needs a zero, so that path does not
 exist here.
 
-**A gate is a multiplexer, not an attenuator.** `likelihood_ratio` *replaces* the edge's
+**A gate is a multiplexer, not an attenuator.** `likelihood_ratio_when_gated`
+*replaces* the edge's
 LR rather than scaling it, so `LR' > LR` **strengthens** the edge and
 `LR' < 1 < LR` **reverses** it. Gating generalises undercutting rather than only
 weakening it.

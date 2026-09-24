@@ -264,7 +264,7 @@ then `v3` (hour: 9/13/17). Every reference is an **id**.
          "baseline": 0.02,
          "likelihood_ratios": {"v2": 1.5154639175257731, "v3": 1.0},
          "gates": [{"source": "v3", "modulates": "v2",
-                    "likelihood_ratio": 441.00000000000006}]}}
+                    "likelihood_ratio_when_gated": 441.00000000000006}]}}
 ```
 
 Verbatim from the speeding-camera document: `v5` is *the camera recorded a
@@ -304,7 +304,7 @@ logit P(child) = logit(baseline) + SUM_i s_i log LR_i
   naming the edge whose ratio it selects. That annotation is **not derivable
   from the numbers** — "G gates A" and "A is irrelevant" produce identical
   tables — so it is stored.
-- **Hard gating is `likelihood_ratio: 1.0`, not `0`.** The gated edge then contributes
+- **Hard gating is `likelihood_ratio_when_gated: 1.0`, not `0`.** The gated edge then contributes
   nothing, which is what removing a reason means. A value of `0` is refused: it
   would mean `log 0`, and a `-inf` meeting a `+inf` from another edge is `nan`.
 - Binary child and binary gate.
@@ -334,8 +334,10 @@ several so long as no two name the same `modulates`. So "A supports H but is
 undercut by U1; B supports H but is undercut by U2" is written directly:
 
 ```json
-"gates": [{"source": "v4", "modulates": "v2", "likelihood_ratio": 1.0},
-          {"source": "v5", "modulates": "v3", "likelihood_ratio": 1.0}]
+"gates": [{"source": "v4", "modulates": "v2",
+           "likelihood_ratio_when_gated": 1.0},
+          {"source": "v5", "modulates": "v3",
+           "likelihood_ratio_when_gated": 1.0}]
 ```
 
 *This relaxes an earlier rule.* The field was a single gate object (singular,
@@ -356,7 +358,8 @@ is rejected outright. **Both shipped documents contain gates**, so this is not
 hypothetical: ignoring the field silently discards an undercutter in the
 spare-key graph and the calibration multiplexer in the externally-validated one.
 
-**A gate is a multiplexer, not an attenuator.** `likelihood_ratio` *replaces* the edge's
+**A gate is a multiplexer, not an attenuator.** `likelihood_ratio_when_gated`
+*replaces* the edge's
 likelihood ratio rather than scaling it, so gating **generalises undercutting**:
 
 ```
@@ -367,7 +370,8 @@ LR' < 1 < LR     REVERSED -- a reason becomes a reason against
 ```
 
 The speeding-camera document uses the strengthening case: calibration raises the
-speed edge from `LR 1.52` to `LR 441`. The only constraint is `likelihood_ratio > 0`, and
+speed edge from `LR 1.52` to `LR 441`. The only constraint is
+`likelihood_ratio_when_gated > 0`, and
 that is about `log 0` rather than about direction.
 
 ### `definition`
@@ -451,6 +455,33 @@ rejected, and the reader names this case specifically.
   burying it in a CPD parameter takes it out of the game.
 - **Only symmetric structure lives here.** The operator sees a count, so
   `A and (B or C)` is not expressible and is not meant to be — interpose a node.
+
+### Partial reveal
+
+**A partially revealed definitional node is the operator over the constituents
+that are shown, and nothing else.** Not interpolated, not bounded: *A and B and
+C, with only A and B revealed, becomes A and B.* The revealed subgraph is an
+ordinary document with an ordinary `definition` CPD over fewer `constituents` —
+nothing in the format marks it as partial, because nothing needs to.
+
+> **The asymmetry with an unrevealed CAUSE, stated once because a reader will
+> assume one rule generalises to the other.** An unrevealed **cause** of an
+> `independent_evidence` node **keeps its term**, folded into `baseline` by
+> log-odds interpolation. An unrevealed **constituent** of a `definition`
+> **loses its term** entirely. Two different rules, both deliberate.
+
+**Only `all` and `any` may be partially revealed**, and that is not a scope
+decision — restricting a count predicate is not well defined. `any` is
+`count >= 1`, which never mentions `n`. `all` is `count == n`, which restricts to
+*all of the ones shown*, the honest weakening. But every `k`-predicate ties its
+meaning to a particular `n`: `exactly` with `k: 2` over three constituents and
+over two are **different claims**, and the smaller one asserts the hidden
+constituent is unsatisfied, which nobody said. The library refuses it rather than
+returning a plausible number that means something else.
+
+Note this is consistent with, but narrower than, the generator scope: Benchmark 1
+emits only `all` and `any` anyway. These two are the only ones that *could* be
+partially revealed even if the generator emitted the rest.
 - A definitional node's arithmetic is exact and takes **no logarithm**, which is
   load-bearing rather than incidental: putting it into an additive log-odds form
   would make a ratio of zero `log 0`, and a `-inf` meeting a `+inf` is `nan`.
@@ -695,9 +726,11 @@ documents has `1.0` in `likelihood_ratios`, i.e. is a pure gate — and any grap
 larger than the examples.
 
 *Soft gates used to be on this list and should not have been.* The
-speeding-camera gate carries `likelihood_ratio: 441.0`, and it is not merely soft but
+speeding-camera gate carries `likelihood_ratio_when_gated: 441.0`, and it is not
+merely soft but
 **enabling**: calibration raises the speed edge from `LR 1.52` to `LR 441`
 instead of removing it. That is the externally-validated document, so it is the
 best-evidenced behaviour in the repository, and the doc was calling it untested.
-The spare-key document covers the hard case, `likelihood_ratio: 1.0`, twice. Both
+The spare-key document covers the hard case, `likelihood_ratio_when_gated: 1.0`,
+twice. Both
 directions of the multiplexer are exercised.

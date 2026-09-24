@@ -39,8 +39,8 @@ from .cpd import CPD
 class Gate:
     """`source` selects which likelihood ratio the `modulates` edge uses.
 
-    `likelihood_ratio` is the LR the modulated edge carries **when the gate
-    holds**. It **replaces** the edge's own LR rather than scaling it, so this is
+    `likelihood_ratio_when_gated` is the LR the modulated edge carries **when
+    the gate holds**. It **replaces** the edge's own LR rather than scaling it, so this is
     a multiplexer and not an attenuator:
 
         LR' = 1.0        hard gating -- the edge contributes nothing
@@ -48,33 +48,49 @@ class Gate:
         LR' > LR         the edge is STRENGTHENED
         LR' < 1 < LR     the edge REVERSES -- a reason becomes a reason against
 
+    **Why the long name.** `weight` had the units-not-in-the-name defect this
+    pass exists to remove, and a bare `likelihood_ratio` would collide: **the gate
+    source already has its own entry in the node's `likelihood_ratios`.** In the
+    speeding-camera document `v3` appears twice with two different LR-shaped
+    numbers -- `1.0` as its own evidential contribution, and `441.0` as what it
+    imposes on the `v2` edge. A short name answers neither *whose* nor *when*.
+    Not `..._when_true`, because binary-gate-only is explicitly a *for now* here
+    and a name baked to "true" would need renaming again when categorical gates
+    arrive. Not `open`/`closed`, whose polarity is ambiguous -- a closed switch
+    conducts and a closed valve blocks. `modulated_likelihood_ratio` was the
+    runner-up and pairs nicely with `modulates`, but it invites reading "the
+    modulated edge's LR is 441" as unconditional rather than only while the gate
+    fires, and that misreading is worse than the one it fixes.
+
     **So gating generalises undercutting rather than only weakening.** Measured
     on a base `LR` of `3.0`: `LR' = 30.0` moves the child from `0.4286` to
     `0.8824`; `LR' = 0.1` moves it to `0.0244`. The only constraint is
-    `likelihood_ratio > 0`, and that is about `log 0`, not direction. "Hard gating is
+    `likelihood_ratio_when_gated > 0`, and that is about `log 0`, not direction. "Hard gating is
     `1.0`" below describes *the undercut case*, not a limit on the mechanism.
     """
 
-    __slots__ = ("source", "modulates", "likelihood_ratio")
+    __slots__ = ("source", "modulates", "likelihood_ratio_when_gated")
 
-    def __init__(self, source, modulates, likelihood_ratio: float = 1.0):
-        if not likelihood_ratio > 0.0:
+    def __init__(self, source, modulates,
+                 likelihood_ratio_when_gated: float = 1.0):
+        if not likelihood_ratio_when_gated > 0.0:
             raise ValueError(
-                f"a gate's likelihood_ratio must be > 0 (got {likelihood_ratio}). "
+                f"likelihood_ratio_when_gated must be > 0 (got "
+                f"{likelihood_ratio_when_gated}). "
                 "A value of 0 would mean "
                 "log 0, and an additive form cannot hold a -inf without meeting a "
                 "+inf from another edge, which is nan. Hard gating is "
-                "likelihood_ratio=1.0: "
+                "likelihood_ratio_when_gated=1.0: "
                 "the edge contributes nothing, which is what removing a reason "
                 "means."
             )
         self.source = source
         self.modulates = modulates
-        self.likelihood_ratio = float(likelihood_ratio)
+        self.likelihood_ratio_when_gated = float(likelihood_ratio_when_gated)
 
     def __repr__(self) -> str:
-        kind = ("hard" if self.likelihood_ratio == 1.0
-                else f"soft, LR'={self.likelihood_ratio}")
+        kind = ("hard" if self.likelihood_ratio_when_gated == 1.0
+                else f"soft, LR'={self.likelihood_ratio_when_gated}")
         return (f"Gate({self.source.name!r} modulates "
                 f"{self.modulates.name!r} -> child, {kind})")
 
@@ -186,7 +202,7 @@ class IndependentEvidence(CPD):
         self._log_baseline = math.log(self.baseline / (1.0 - self.baseline))
         self._log_w = {k: math.log(v) for k, v in self.likelihood_ratios.items()}
         #: id of a modulated edge's source -> (gate source, log of the gated LR)
-        self._gated = {id(g.modulates): (g.source, math.log(g.likelihood_ratio))
+        self._gated = {id(g.modulates): (g.source, math.log(g.likelihood_ratio_when_gated))
                        for g in self.gates}
 
     def distribution(self, assignment):

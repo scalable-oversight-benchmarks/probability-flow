@@ -714,7 +714,7 @@ def alert_cpd(gate_weight):
     return IndependentEvidence(
         al, [intr, maint, calib], baseline=0.02,
         likelihood_ratios={intr: 3.0, maint: 4.0},       # uncalibrated strength
-        gates=[Gate(calib, modulates=intr, likelihood_ratio=gate_weight)],
+        gates=[Gate(calib, modulates=intr, likelihood_ratio_when_gated=gate_weight)],
     )
 """)
 
@@ -728,7 +728,7 @@ exist:
 
 py("""
 try:
-    Gate(calib, modulates=intr, likelihood_ratio=0.0)
+    Gate(calib, modulates=intr, likelihood_ratio_when_gated=0.0)
 except ValueError as e:
     print(e)
 """)
@@ -766,7 +766,7 @@ py("""
 try:
     IndependentEvidence(al, [intr, maint, calib], baseline=0.02,
                         likelihood_ratios={intr: 3.0},
-                        gates=[Gate(calib, modulates=calib, likelihood_ratio=2.0)])
+                        gates=[Gate(calib, modulates=calib, likelihood_ratio_when_gated=2.0)])
 except ValueError as e:
     print(e)
 """)
@@ -779,7 +779,7 @@ py("""
 alert.set_cpd(IndependentEvidence(
     alert, [intrusion, maintenance, calibrated], baseline=0.02,
     likelihood_ratios={intrusion: 3.0, maintenance: 4.0},
-    gates=[Gate(calibrated, modulates=intrusion, likelihood_ratio=60.0)],
+    gates=[Gate(calibrated, modulates=intrusion, likelihood_ratio_when_gated=60.0)],
 ))
 float(posterior(g, intrusion, {alert: True, calibrated: True}))
 """)
@@ -1191,7 +1191,7 @@ H = idiom.add_variable("H")
 A.causes(H); either.causes(H)
 H.set_cpd(IndependentEvidence(H, [A, either], baseline=0.05,
                               likelihood_ratios={A: 8.0},
-                              gates=[Gate(either, modulates=A, likelihood_ratio=1.0)]))
+                              gates=[Gate(either, modulates=A, likelihood_ratio_when_gated=1.0)]))
 
 for u1, u2 in ((False, False), (True, False), (False, True), (True, True)):
     obs = {A: True, U1: u1, U2: u2}
@@ -1215,8 +1215,8 @@ for v in (a2, b2, u1, u2):
     v.causes(h2)
 h2.set_cpd(IndependentEvidence(h2, [a2, b2, u1, u2], baseline=0.05,
                                likelihood_ratios={a2: 8.0, b2: 6.0},
-                               gates=[Gate(u1, modulates=a2, likelihood_ratio=1.0),
-                                      Gate(u2, modulates=b2, likelihood_ratio=1.0)]))
+                               gates=[Gate(u1, modulates=a2, likelihood_ratio_when_gated=1.0),
+                                      Gate(u2, modulates=b2, likelihood_ratio_when_gated=1.0)]))
 for label, s1, s2 in (("neither fires", False, False),
                       ("U1 fires     ", True, False),
                       ("U2 fires     ", False, True),
