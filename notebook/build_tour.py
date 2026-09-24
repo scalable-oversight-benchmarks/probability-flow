@@ -714,7 +714,7 @@ def alert_cpd(gate_weight):
     return IndependentEvidence(
         al, [intr, maint, calib], baseline=0.02,
         weights={intr: 3.0, maint: 4.0},       # uncalibrated strength
-        gate=Gate(calib, modulates=intr, weight=gate_weight),
+        gates=[Gate(calib, modulates=intr, weight=gate_weight)],
     )
 """)
 
@@ -766,7 +766,7 @@ py("""
 try:
     IndependentEvidence(al, [intr, maint, calib], baseline=0.02,
                         weights={intr: 3.0},
-                        gate=Gate(calib, modulates=calib, weight=2.0))
+                        gates=[Gate(calib, modulates=calib, weight=2.0)])
 except ValueError as e:
     print(e)
 """)
@@ -779,7 +779,7 @@ py("""
 alert.set_cpd(IndependentEvidence(
     alert, [intrusion, maintenance, calibrated], baseline=0.02,
     weights={intrusion: 3.0, maintenance: 4.0},
-    gate=Gate(calibrated, modulates=intrusion, weight=60.0),
+    gates=[Gate(calibrated, modulates=intrusion, weight=60.0)],
 ))
 float(posterior(g, intrusion, {alert: True, calibrated: True}))
 """)
@@ -1186,13 +1186,13 @@ A_prime = idiom.add_variable("A', the surviving force of A")
 A.causes(A_prime); U1.causes(A_prime)
 A_prime.set_cpd(IndependentEvidence(A_prime, [A, U1], baseline=0.02,
                                     weights={A: 50.0},
-                                    gate=Gate(U1, modulates=A, weight=1.0)))
+                                    gates=[Gate(U1, modulates=A, weight=1.0)]))
 
 H = idiom.add_variable("H")
 A_prime.causes(H); B.causes(H); U2.causes(H)
 H.set_cpd(IndependentEvidence(H, [A_prime, B, U2], baseline=0.05,
                               weights={A_prime: 8.0, B: 6.0},
-                              gate=Gate(U2, modulates=B, weight=1.0)))
+                              gates=[Gate(U2, modulates=B, weight=1.0)]))
 
 for label, u1, u2 in (("neither undercutter fires", False, False),
                       ("U1 fires (A removed)     ", True,  False),

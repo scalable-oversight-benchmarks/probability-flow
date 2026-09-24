@@ -94,8 +94,8 @@ def build() -> CausalGraph:
     R.set_cpd(IndependentEvidence(
         R, (V, C), baseline=base,
         weights={V: _odds(R_GIVEN_VC[2]) / _odds(base), C: lr_c},
-        gate=Gate(C, modulates=V,
-                  weight=_odds(R_GIVEN_VC[3]) / _odds(base) / lr_c),
+        gates=[Gate(C, modulates=V,
+                  weight=_odds(R_GIVEN_VC[3]) / _odds(base) / lr_c)],
     ))
 
     # every fact gets one report: a fallible statement ABOUT it, which is what

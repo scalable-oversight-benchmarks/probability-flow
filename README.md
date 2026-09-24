@@ -306,10 +306,17 @@ impossible. `0` is refused: it would mean `log 0`, and a `-inf` meeting a `+inf`
 from another edge is `nan`. The form never needs a zero, so that path does not
 exist here.
 
-**At most one gate per node**, which is a limitation of this CPD rather than a
-claim about the ontology. For two undercutters on one conclusion, interpose a
-node: `A → A' → H` with the gate on `A → A'`, leaving `H` free to carry the
-other. That is the idiom, not a workaround.
+**A gate is a multiplexer, not an attenuator.** `weight` *replaces* the edge's
+LR rather than scaling it, so `LR' > LR` **strengthens** the edge and
+`LR' < 1 < LR` **reverses** it. Gating generalises undercutting rather than only
+weakening it.
+
+**One gate per EDGE, not per node.** `gates` takes a list, so "A supports H but
+is undercut by U1; B supports H but is undercut by U2" is written directly — it
+used to need an interposed node and no longer does. Several gates may share a
+source; an edge takes at most one, because combining two is a modelling decision
+rather than an arithmetic one. Compound conditions go through an upstream
+OR-node.
 
 ## Noisy gates
 

@@ -39,7 +39,19 @@ class Gate:
     """`source` selects which weight the `modulates` edge uses.
 
     `weight` is the likelihood ratio the modulated edge carries **when the gate
-    holds**. `1.0` is hard gating: the edge contributes nothing.
+    holds**. It **replaces** the edge's weight rather than scaling it, so this is
+    a multiplexer and not an attenuator:
+
+        LR' = 1.0        hard gating -- the edge contributes nothing
+        LR' < LR         the edge is weakened
+        LR' > LR         the edge is STRENGTHENED
+        LR' < 1 < LR     the edge REVERSES -- a reason becomes a reason against
+
+    **So gating generalises undercutting rather than only weakening.** Measured
+    on a base `LR` of `3.0`: `LR' = 30.0` moves the child from `0.4286` to
+    `0.8824`; `LR' = 0.1` moves it to `0.0244`. The only constraint is
+    `weight > 0`, and that is about `log 0`, not about direction. "Hard gating is
+    `1.0`" below describes *the undercut case*, not a limit on the mechanism.
     """
 
     __slots__ = ("source", "modulates", "weight")
@@ -82,28 +94,25 @@ class IndependentEvidence(CPD):
     generalises to one weight per gate state, but "one additional LR" is exactly
     the binary case and widening later is cheap where narrowing is not.
 
-    **At most one gate per node.** This class takes a single `gate`, and a node
-    has a single CPD, so the limit follows. It is a limitation of this specific
-    CPD rather than a claim about the ontology -- which is why it is enforced
-    here and documented in the causal-graph format as a property of the
-    `independent_evidence` tag, not as a rule of the format. A richer class can arrive
-    later as another union member without a breaking version bump.
+    **One gate per EDGE, not per node.** A node may carry several gates so long
+    as no two modulate the same edge, so "A supports H but is undercut by U1; B
+    supports H but is undercut by U2" is written directly::
 
-    **Two undercutters on one conclusion: interpose a node.** The restriction
-    excludes an ordinary argumentation shape -- "A supports H but is undercut by
-    U1; B supports H but is undercut by U2". THE EXPECTED ENCODING is to give one
-    of them its own node::
+        gates=[Gate(u1, modulates=a), Gate(u2, modulates=b)]
 
-        A -> H gated by U1, and B -> H gated by U2        (not expressible)
-        A -> A' -> H, with the gate on A -> A'            (expressible)
-        leaving H free to carry U2 on the B edge
+    This **relaxes** an earlier rule. The class used to take a single `gate`, and
+    that shape had to be encoded by interposing a node (`A -> A' -> H`, with the
+    gate on `A -> A'`). It no longer does, and the format document no longer
+    lists it as an idiom.
 
-    It costs one node per extra undercutter and does not change the semantics.
-    This is the idiom, not a workaround, and it is one of three places it is
-    needed -- see "interposing a node" in the format document.
+    Several gates may share a *source* -- one node can gate two different edges --
+    but an edge takes at most one, because two gates on one edge would need a rule
+    for combining them and that is a modelling decision rather than an arithmetic
+    one. **Compound conditions go through an upstream OR-node**, which is the one
+    interposition here that remains.
     """
 
-    def __init__(self, child, parents, baseline, weights=None, gate=None):
+    def __init__(self, child, parents, baseline, weights=None, gates=()):
         if not child.is_binary:
             raise ValueError(
                 f"{child.name!r} has states {child.states}; independent evidence is "
@@ -134,7 +143,9 @@ class IndependentEvidence(CPD):
                 )
         self.weights = {id(p): float(weights.get(p, 1.0)) for p in self.parents}
 
-        if gate is not None:
+        gates = [gates] if isinstance(gates, Gate) else list(gates)
+        modulated = set()
+        for gate in gates:
             for role, v in (("gate source", gate.source),
                             ("gated edge source", gate.modulates)):
                 if v not in self.parents:
@@ -152,24 +163,33 @@ class IndependentEvidence(CPD):
                     "only binary gates are supported. The multiplexer generalises "
                     "to one weight per gate state, but that is not built."
                 )
-        self.gate = gate
+            if id(gate.modulates) in modulated:
+                raise ValueError(
+                    f"two gates both modulate the {gate.modulates.name!r} -> "
+                    f"{child.name!r} edge. One gate per EDGE: two on one edge would "
+                    "need a rule for combining them, and that is a modelling "
+                    "decision rather than an arithmetic one. Put the compound "
+                    "condition in an upstream OR-node and gate on that."
+                )
+            modulated.add(id(gate.modulates))
+        self.gates = tuple(gates)
 
         # log-LR is the natural form for a ratio; taken once, here.
         self._log_baseline = math.log(self.baseline / (1.0 - self.baseline))
         self._log_w = {k: math.log(v) for k, v in self.weights.items()}
-        self._log_gated = math.log(gate.weight) if gate is not None else None
+        #: id of a modulated edge's source -> (gate source, log gated weight)
+        self._gated = {id(g.modulates): (g.source, math.log(g.weight))
+                       for g in self.gates}
 
     def distribution(self, assignment):
         log_odds = self._log_baseline
-        gate_on = False
-        if self.gate is not None:
-            i = self.parents.index(self.gate.source)
-            gate_on = bool(assignment[i])
+        state = {id(p): a for p, a in zip(self.parents, assignment)}
         for p, a in zip(self.parents, assignment):
             if not a:
                 continue
-            if self.gate is not None and p is self.gate.modulates and gate_on:
-                log_odds += self._log_gated
+            gated = self._gated.get(id(p))
+            if gated is not None and state[id(gated[0])]:
+                log_odds += gated[1]
             else:
                 log_odds += self._log_w[id(p)]
         p_true = 1.0 / (1.0 + math.exp(-log_odds))
@@ -206,7 +226,7 @@ class IndependentEvidence(CPD):
         return self.weights[id(parent)]
 
     def __repr__(self) -> str:
-        g = f", {self.gate!r}" if self.gate else ""
+        g = "".join(f", {gate!r}" for gate in self.gates)
         return (f"IndependentEvidence({self.child.name!r} | "
                 f"{', '.join(p.name for p in self.parents)}; "
                 f"baseline={self.baseline}{g})")

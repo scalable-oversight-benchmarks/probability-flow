@@ -304,15 +304,36 @@ only adds the annotation saying which other edge it modulates. **A weight of
 contributes nothing on its own and exists solely to select the other edge's
 weight.
 
-**At most one gate per node, and that is a constraint of THIS TAG's `gate` field
-rather than of the format.** The distinction matters: as a format rule, a richer
-gating CPD later would need a major version bump; as a property of
-`independent_evidence`'s optional `gate`, a future tag carrying several gates is
-simply another union member — a minor bump, additive, and your reader survives
-untouched. This is the tagged union doing the work it was chosen for.
+**One gate per EDGE, not per node.** `gates` is an array, and a node may carry
+several so long as no two name the same `modulates`. So "A supports H but is
+undercut by U1; B supports H but is undercut by U2" is written directly:
 
-**Two undercutters on one conclusion** is the shape the one-gate rule excludes.
-Interpose a node — see below.
+```json
+"gates": [{"source": "v4", "modulates": "v2", "weight": 1.0},
+          {"source": "v5", "modulates": "v3", "weight": 1.0}]
+```
+
+*This relaxes an earlier rule.* The field was a single `gate` object, and that
+shape had to be encoded by interposing a node. It no longer does, and
+*interposing a node* below is one row shorter as a result. Several gates may
+share a `source` — one node gating two edges — but an edge takes at most one,
+because two on one edge would need a combining rule and that is a modelling
+decision rather than an arithmetic one. **Compound conditions go through an
+upstream OR-node.**
+
+**A gate is a multiplexer, not an attenuator.** `weight` *replaces* the edge's
+likelihood ratio rather than scaling it, so gating **generalises undercutting**:
+
+```
+LR' = 1.0        hard gating -- the edge contributes nothing
+LR' < LR         weakened
+LR' > LR         STRENGTHENED
+LR' < 1 < LR     REVERSED -- a reason becomes a reason against
+```
+
+The speeding-camera document uses the strengthening case: calibration raises the
+speed edge from `LR 1.52` to `LR 441`. The only constraint is `weight > 0`, and
+that is about `log 0` rather than about direction.
 
 ### `definition`
 
@@ -446,15 +467,13 @@ each would invent its own answer.
 
 | the shape | why the CPD cannot hold it | the encoding |
 |---|---|---|
-| a second undercutter on one conclusion | `independent_evidence` carries one `gate` | `A -> A' -> H`, gate on `A -> A'`, leaving `H` free for the other |
 | an exception to a definition | `definition` has no exception parameter, deliberately | `D' = D AND NOT X`, with `D` the pure conjunction |
 | nested structure, `A and (B or C)` | a `definition` operator sees a count, not a tree | one `definition` per level |
+| two conditions gating **one** edge | a gate is one-per-edge, and combining two is a modelling decision | an upstream OR-node, gated on that |
 
-```
-A -> H gated by U1 and B -> H gated by U2     not expressible
-A -> A' -> H, with the gate on A -> A'        expressible
-                                              leaving H free to carry U2
-```
+*A second undercutter on a different edge used to be on this list. It is not any
+more:* `gates` is an array, so `A` gated by `U1` and `B` gated by `U2` on the same
+conclusion is written directly. The row was removed rather than left standing.
 
 It costs one node each time and changes no semantics. **This is the idiom, not a
 workaround.** It also has a property worth naming: an interposed node is

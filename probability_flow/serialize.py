@@ -106,12 +106,13 @@ def _cpd_json(graph, variable) -> dict:
             "baseline": cpd.baseline,
             "weights": {node_ref(p): cpd.likelihood_ratio(p) for p in cpd.parents},
         }
-        if cpd.gate is not None:
-            out["gate"] = {
-                "source": node_ref(cpd.gate.source),
-                "modulates": node_ref(cpd.gate.modulates),
-                "weight": cpd.gate.weight,
-            }
+        if cpd.gates:
+            out["gates"] = [
+                {"source": node_ref(g.source),
+                 "modulates": node_ref(g.modulates),
+                 "weight": g.weight}
+                for g in cpd.gates
+            ]
         return out
     if isinstance(cpd, Table):
         parents = list(cpd.parents)
@@ -408,16 +409,14 @@ def from_json(text: str):
                 _resolve(by_id, n, "cpd weights"): float(w)
                 for n, w in cpd.get("weights", {}).items()
             }
-            gate = None
-            if "gate" in cpd:
-                gs = cpd["gate"]
-                gate = Gate(
-                    _resolve(by_id, gs["source"], "gate source"),
-                    _resolve(by_id, gs["modulates"], "gate modulates"),
-                    float(gs.get("weight", 1.0)),
-                )
+            gates = [
+                Gate(_resolve(by_id, gs["source"], "gate source"),
+                     _resolve(by_id, gs["modulates"], "gate modulates"),
+                     float(gs.get("weight", 1.0)))
+                for gs in cpd.get("gates", [])
+            ]
             g.set_cpd(v, IndependentEvidence(v, tuple(parents), cpd["baseline"],
-                                             weights, gate))
+                                             weights, gates))
             continue
         if cpd.get("type") != "table":
             raise ValueError(

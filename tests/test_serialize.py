@@ -214,10 +214,11 @@ def test_the_gated_cpd_round_trips_with_its_gate_intact():
     back = CausalGraph.from_json(g.to_json())
     cpd = back.cpd(back.by_name("The drawer was open before anyone arrived"))
     assert type(cpd).__name__ == "IndependentEvidence"
-    assert cpd.gate is not None
-    assert cpd.gate.source.name == "Dara owes the family money"
-    assert cpd.gate.modulates.name == "Dara says the drawer was already open"
-    assert cpd.gate.weight == 1.0
+    assert len(cpd.gates) == 1
+    gate, = cpd.gates
+    assert gate.source.name == "Dara owes the family money"
+    assert gate.modulates.name == "Dara says the drawer was already open"
+    assert gate.weight == 1.0
     assert cpd.baseline == pytest.approx(0.15)
     assert cpd.likelihood_ratio(
         back.by_name("Dara says the drawer was already open")) == 9.0
