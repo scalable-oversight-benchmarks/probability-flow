@@ -1,16 +1,16 @@
 """The causal graph.
 
-A `CausalGraph` is a DAG of `Variable`s whose edges mean **cause -> effect**, plus
+A `CausalGraph` is a DAG of `Variable`s whose edges mean cause -> effect, plus
 one CPD per variable conditioned on that variable's parents.
 
 Two things this deliberately does *not* have:
 
-- **No node types.**  Nothing marks a variable as the hypothesis, the target, or
+- No node types.  Nothing marks a variable as the hypothesis, the target, or
   the root.  Which variable you are asking about is an argument to
-  `posterior()`, not a property of the graph -- so there is no node-type field
+  `posterior()`, not a property of the graph, so there is no node-type field
   that could drift out of step with the structure.  `roots()` means exactly
   "parentless", and nothing else competes for the word.
-- **No separate prior field.**  A prior is the zero-parent CPD.  See `cpd.py`.
+- No separate prior field.  A prior is the zero-parent CPD.  See `cpd.py`.
 
 Structure comes before parameters: adding a parent to a variable that already has
 a CPD is an error, because that CPD was written against a different set of
@@ -44,7 +44,7 @@ class CausalGraph:
         self._cpds: "dict[int, CPD]" = {}
         self._edges: "dict[tuple[int, int], Edge]" = {}
 
-    # -- structure ---------------------------------------------------------
+    #: structure ---------------------------------------------------------
 
     def add_variable(self, name, states=BINARY) -> Variable:
         """Create a variable and add it.  Returns it, so it can be named inline."""
@@ -53,7 +53,7 @@ class CausalGraph:
     def add(self, variable: Variable) -> Variable:
         """Add a variable to this graph.  Returns it.
 
-        An `Evidence` node cannot be added here -- see `Variable.add_evidence`.
+        An `Evidence` node cannot be added here: see `Variable.add_evidence`.
         """
         from .evidence import Evidence
         if isinstance(variable, Evidence):
@@ -73,7 +73,7 @@ class CausalGraph:
 
         Module-internal, and deliberately not a flag on `add`: a private keyword
         argument in a public signature is positional-or-keyword, so `add(ev, True)`
-        defeated the guard -- and left an orphan behind, which is the same
+        defeated the guard, and left an orphan behind, which is the same
         mutation-leak class the guard exists to prevent.
         """
         if variable.name in self._by_name:
@@ -135,8 +135,8 @@ class CausalGraph:
         edge = kind(cause, effect)
         self._check_kind(edge, effect)
         # Both lists are kept in VARIABLE-POSITION order, not edge-insertion
-        # order. Parent order is semantically load-bearing -- it is the nesting
-        # order of a table's rows and the key order of a positional dict -- so
+        # order. Parent order is semantically load-bearing: it is the nesting
+        # order of a table's rows and the key order of a positional dict: so
         # leaving it dependent on the sequence the edges happened to be added in
         # made the same graph serialise two ways. Position order is a function of
         # the graph. Both variables are already in the graph here, so their
@@ -152,7 +152,7 @@ class CausalGraph:
     def _reconcile_cpd(self, effect: Variable, added: Variable) -> None:
         """The effect just gained a parent. Extend its CPD, or clear it.
 
-        **Extend where the extension is the identity, clear where it is not.**
+        Extend where the extension is the identity, clear where it is not.
         An additive form takes a new term with LR 1.0 and every answer it gave
         before is unchanged; a table would gain rows nobody wrote, and a
         definition would gain a constituent that changes the proposition. So the
@@ -161,7 +161,7 @@ class CausalGraph:
 
         Clearing is safe because the downstream guard already exists: a variable
         with no CPD fails `check()` and every query, loudly. A warning that goes
-        unread cannot turn into a quietly wrong answer -- only into an error at
+        unread cannot turn into a quietly wrong answer: only into an error at
         the next question.
         """
         cpd = self._cpds.get(id(effect))
@@ -230,12 +230,12 @@ class CausalGraph:
             stack.extend(self._children[id(v)])
         return False
 
-    # -- parameters --------------------------------------------------------
+    #: parameters --------------------------------------------------------
 
     def set_prior(self, variable: Variable, value) -> None:
         """P(variable), for a variable with no causes.
 
-        Raises if it has any -- a caused variable's probability depends on its
+        Raises if it has any, since a caused variable's probability depends on its
         causes, so a bare prior for it would be meaningless.  Use `set_cpd`.
         """
         self._require(variable)
@@ -266,9 +266,9 @@ class CausalGraph:
 
         Accepts any of:
 
-        - a `CPT` builder -- rows named by condition, order-independent;
+        - a `CPT` builder: rows named by condition, order-independent;
         - a mapping keyed by tuples of parent STATES, in the order the causes
-          were added (states by value -- a position is never an input);
+          were added (states by value; a position is never an input);
         - a list of `(conditions, value)` pairs, the same thing `CPT.when` takes;
         - a ready-made `CPD` (a compact parameterised form, say).
         """
@@ -291,7 +291,7 @@ class CausalGraph:
         elif isinstance(cpd_or_rows, CPD):
             cpd = cpd_or_rows
             if cpd.child is None:
-                # An UNBOUND form -- Definition, NoisyAnd, NoisyOr. These are
+                # An UNBOUND form: Definition, NoisyAnd, NoisyOr. These are
                 # written before the node is known, because the node is the thing
                 # they define, so binding is part of set_cpd rather than of
                 # construction.
@@ -320,7 +320,7 @@ class CausalGraph:
         except KeyError:
             raise KeyError(f"{variable.name!r} has no CPD yet") from None
 
-    # -- interchange -------------------------------------------------------
+    #: interchange -------------------------------------------------------
 
     def to_json(self, *, indent: int = 2) -> str:
         """Serialise to a JSON document.  See `probability_flow.serialize`."""
@@ -333,7 +333,7 @@ class CausalGraph:
         from .serialize import from_json
         return from_json(text)
 
-    # -- asking -----------------------------------------------------------
+    #: asking -----------------------------------------------------------
 
     def posterior(self, query: Variable, observations=None):
         """P(query | evidence).  The same call as `inference.posterior`."""
@@ -345,7 +345,7 @@ class CausalGraph:
         from .inference import marginals
         return marginals(self, observations)
 
-    # -- queries about shape ----------------------------------------------
+    #: queries about shape ----------------------------------------------
 
     @property
     def variables(self) -> "tuple[Variable, ...]":
@@ -392,9 +392,9 @@ class CausalGraph:
         ) from None
 
     def __getitem__(self, ident: str) -> Variable:
-        """`g["v0"]` -- look a variable up by its stable id.
+        """`g["v0"]`: look a variable up by its stable id.
 
-        **The subscript takes ids, not names.** The canonical accessor uses the
+        The subscript takes ids, not names. The canonical accessor uses the
         canonical key: an id is the only thing that survives what a consumer does
         to a document, while a name is content a decorator rewrites. Name lookup
         is still here, spelled `by_name`.
@@ -427,8 +427,8 @@ class CausalGraph:
         the time the document's id is known.
 
         The reader used to write `node.id = vid` and then `g._by_id[vid] = node`
-        by hand, which **left the auto-assigned key behind** pointing at the same
-        node -- an id index with a phantom entry, the same shape as the stale name
+        by hand, which left the auto-assigned key behind pointing at the same
+        node: an id index with a phantom entry, the same shape as the stale name
         key. It went unnoticed because the auto id usually happens to equal the
         document's.
         """
@@ -467,7 +467,7 @@ class CausalGraph:
         variable._name = new
 
     def _position_of(self, variable: Variable) -> int:
-        """Where a variable sits in insertion order -- the graph's own ordering."""
+        """Where a variable sits in insertion order: the graph's own ordering."""
         return self._position[id(variable)]
 
     def parents(self, variable: Variable) -> "tuple[Variable, ...]":
@@ -479,7 +479,7 @@ class CausalGraph:
         return tuple(self._children[id(variable)])
 
     def roots(self) -> "tuple[Variable, ...]":
-        """The uncaused variables -- exactly the ones that carry a prior."""
+        """The uncaused variables: exactly the ones that carry a prior."""
         return tuple(v for v in self._variables if not self._parents[id(v)])
 
     def edges(self) -> "tuple[Edge, ...]":
@@ -510,7 +510,7 @@ class CausalGraph:
             raise AssertionError("graph contains a cycle")
         return tuple(order)
 
-    # -- completeness ------------------------------------------------------
+    #: completeness ------------------------------------------------------
 
     @property
     def is_complete(self) -> bool:

@@ -1,6 +1,6 @@
 """Variables: the nodes of a causal graph.
 
-A `Variable` is a name plus the discrete states it can take.  It carries **no**
+A `Variable` is a name plus the discrete states it can take.  It carries no
 probability of its own.  Where a variable's probability lives is decided by the
 graph: every variable has exactly one CPD, whose conditioning set is exactly its
 parents (see `cpd.py`).  A parentless variable's CPD is the zero-parent case --
@@ -22,8 +22,8 @@ from __future__ import annotations
 #: every caller would reach for first.
 BINARY: "tuple[bool, bool]" = (False, True)
 
-#: `None` is reserved. A variable's states may be anything else -- booleans,
-#: strings, numbers, whatever reads best for the model -- and the library is
+#: `None` is reserved. A variable's states may be anything else: booleans,
+#: strings, numbers, whatever reads best for the model: and the library is
 #: agnostic about which. `None` alone is special, because it is what an
 #: unobserved observation reads as, so allowing it as a state would make "nobody
 #: looked" indistinguishable from a state someone deliberately named. Reserving
@@ -87,32 +87,25 @@ class Variable:
         self.description = description
         self._observed = None
 
-    # -- identity ----------------------------------------------------------
+    #: identity ----------------------------------------------------------
 
     @property
     def name(self) -> str:
-        """Display name.  Decorator-written content, and safe to reassign.
+        """Display name: decorator-written content, and safe to reassign.
 
             v.name = "Alice took the key"
 
-        Assigning goes through the graph, which **moves the name index with it**.
-        It did not always: the index was built once on `add` and never updated, so
-        after a rename the subscript failed on the current name and silently
-        succeeded on the obsolete one -- returning the right object under a key
-        that no longer described it. Renaming is the NL wrapper's entire job, so
-        that was broken in the one workflow the first consumer performs, and
-        broken in the direction that answers rather than raises.
+        Assigning goes through the graph, which moves the name index with it. It
+        did not always, and after a rename the subscript failed on the current
+        name while the obsolete one still resolved.
 
         A property rather than a `graph.rename()` method, because `v.name = x` is
-        the spelling that already existed and is the one a decorator reaches for.
-        Moving the operation onto the graph would have left that spelling in place
-        and still broken; closing it would have meant making `name` read-only,
-        which is a larger break and removes the natural verb. A setter makes the
-        correct thing the only thing, which is the same move as everywhere else
-        here.
+        the spelling that already existed and the one a decorator reaches for.
+        Putting rename on the graph would have left that spelling in place and
+        still broken.
 
-        Names stay unique within a graph, exactly as `add` requires -- a rename
-        that could do what `add` forbids would leave the index unable to represent
+        Names stay unique within a graph, exactly as `add` requires: a rename
+        able to do what `add` forbids would leave the index unable to represent
         the result.
         """
         return self._name
@@ -147,7 +140,7 @@ class Variable:
             )
         self._id = new
 
-    # -- states ------------------------------------------------------------
+    #: states ------------------------------------------------------------
 
     @property
     def is_binary(self) -> bool:
@@ -164,9 +157,9 @@ class Variable:
     def index(self, state) -> int:
         """The position of `state` among this variable's states.
 
-        **States are looked up by VALUE. A position is not an accepted input.**
+        States are looked up by VALUE. A position is not an accepted input.
         `states=(10, 20, 30)` means `index(10)` is 0 and `index(1)` is an error
-        naming the states -- it used to silently mean "the state at position 1",
+        naming the states: it used to silently mean "the state at position 1",
         i.e. 20. Forbidding it removes that ambiguity for every state type at
         once. To iterate by position, use `Distribution.probabilities`.
 
@@ -197,7 +190,7 @@ class Variable:
             "States are given by value, never by position."
         )
 
-    # -- observation -------------------------------------------------------
+    #: observation -------------------------------------------------------
 
     @property
     def observed(self):
@@ -210,7 +203,7 @@ class Variable:
 
     @property
     def is_observed(self) -> bool:
-        """Whether this was observed -- the safe spelling of the truthiness test.
+        """Whether this was observed: the safe spelling of the truthiness test.
 
         `None` and `False` are both falsy, so `if v.observed:` cannot tell "not
         observed" from "observed to be False".
@@ -218,7 +211,7 @@ class Variable:
         return self._observed is not None
 
     def observe(self, state) -> "Variable":
-        """Record that **this** variable was observed to be `state`.  Returns self.
+        """Record that this variable was observed to be `state`.  Returns self.
 
             ill.observe(True)                    # ill itself is known
             ill.observe(None)                    # forget it again
@@ -232,7 +225,7 @@ class Variable:
         self._observed = None if state is None else self.index(state)
         return self
 
-    # -- graph-bound conveniences -----------------------------------------
+    #: graph-bound conveniences -----------------------------------------
 
     @property
     def graph(self):
@@ -248,8 +241,8 @@ class Variable:
 
         With `p_if` / `p_if_not` it also sets the effect's CPD outright:
         P(effect | this) and P(effect | not this).  That is only well defined
-        while this is the effect's *only* cause -- with two causes there is no
-        combination rule until you give one -- so it raises otherwise rather
+        while this is the effect's *only* cause: with two causes there is no
+        combination rule until you give one: so it raises otherwise rather
         than inventing one.
         """
         from .edges import Causal
@@ -284,42 +277,33 @@ class Variable:
 
     def add_evidence(self, label: str = "evidence", *, p_if: float = None,
                      p_if_not: float = None, outcomes=None, table=None):
-        """Declare that an observation of this variable is *possible*.
+        """Declare that an observation of this variable is possible.
 
-        Hangs a childless `Evidence` node off this one and returns it.  Declaring
+        Hangs a childless `Evidence` node off this one and returns it. Declaring
         the possibility changes nothing until somebody observes it.
 
-        **Binary** (the usual case): `p_if = P(observation positive | this is
-        true)` and `p_if_not = P(observation positive | this is false)`.
+        Binary, the usual case: `p_if = P(observation positive | this is true)`
+        and `p_if_not = P(observation positive | this is false)`.
 
-        **Categorical**: pass `outcomes` and a `table` giving one distribution
-        over those outcomes per state of this variable, in `self.states` order --
-        an instrument that can come back inconclusive, say. The observation
-        machinery is the same; only the number of outcomes differs.
+        Categorical: pass `outcomes` and a `table` giving one distribution over
+        them per state of this variable, in `self.states` order, for an
+        instrument that can come back inconclusive. Only the number of outcomes
+        differs.
 
-        A variable carries **at most one**, and that is a modelling constraint
-        rather than a convenience. **Virtual evidence models the uncertainty of
-        *observing* a variable, not additional facts about it.** Two eyewitnesses
-        are not two of these on one claim: they are two explicitly modelled
-        eyewitness variables, each with its own single channel, because what you
-        know is not that someone *is* an eyewitness but that they **said** they
-        witnessed it -- a separate proposition with its own causes and its own
-        uncertainty.
-
-        So wanting a second one is the signal that a second thing needs modelling
-        explicitly. (Nothing structurally prevents `graph.add(Evidence(...))`
-        plus `add_edge` from building one by hand; the constraint is enforced
-        here, where the modelling decision is made.)
+        A variable carries at most one, which is a modelling constraint rather
+        than a convenience: virtual evidence models the uncertainty of OBSERVING
+        a variable, not additional facts about it. Two eyewitnesses are two
+        eyewitness variables, each with its own channel. Wanting a second channel
+        is the signal that a second thing needs modelling.
 
         `label` only names the node, for display and for addressing it as
-        `graph[f"{this.name}:{label}"]` after a round-trip.  It is not part of how
-        you reach it.
+        `graph.by_name(f"{this.name}:{label}")`. It is not how you reach it.
         """
         from .evidence import Evidence
 
         # FIRST, before anything else: an instrument cannot itself carry one.
         # This check used to live in add_edge, which runs AFTER the node has been
-        # inserted, so a failure here left an orphan in the graph forever -- and
+        # inserted, so a failure here left an orphan in the graph forever: and
         # there is no removal API. Everything that can fail must precede
         # everything that mutates, and "before" means before the first mutation,
         # not before the first mutation in this function.
@@ -389,14 +373,14 @@ class Variable:
 
     @property
     def evidence(self):
-        """**The** virtual-evidence node of this variable.
+        """The virtual-evidence node of this variable.
 
             ill.evidence.observe("negative")
 
         A variable has at most one. That is a modelling constraint, not a
         namespacing convenience: virtual evidence models the uncertainty of
         *observing* this variable, not additional facts about it. A second
-        source of evidence is a second thing to model -- an explicit variable
+        source of evidence is a second thing to model: an explicit variable
         with its own channel. See `add_evidence`.
         """
         from .evidence import Evidence
@@ -410,7 +394,7 @@ class Variable:
 
     @property
     def has_evidence(self) -> bool:
-        """Whether virtual evidence has been declared -- checks without raising."""
+        """Whether virtual evidence has been declared: checks without raising."""
         from .evidence import Evidence
         return any(isinstance(c, Evidence) for c in self.graph.children(self))
 
@@ -418,7 +402,7 @@ class Variable:
         """Declare that this variable is part of what `node` *means*.
 
         Returns `node`.  The target must be a `Definitional` variable, and all of
-        its incoming edges must be constitutive -- so a node is either defined by
+        its incoming edges must be constitutive: so a node is either defined by
         its inputs or caused by them, never both.
         """
         from .edges import Constitutive
@@ -426,7 +410,7 @@ class Variable:
         return node
 
     def set_prior(self, value) -> None:
-        """P(this).  Only for an uncaused variable -- see `CausalGraph.set_prior`."""
+        """P(this).  Only for an uncaused variable: see `CausalGraph.set_prior`."""
         self.graph.set_prior(self, value)
 
     def set_cpd(self, spec) -> None:
@@ -446,7 +430,7 @@ class Variable:
         return self.graph.cpd(self)
 
     def posterior(self, observations=None):
-        """P(this | evidence) -- the graph-level `posterior(graph, this, ...)`."""
+        """P(this | evidence): the graph-level `posterior(graph, this, ...)`."""
         from .inference import posterior
         return posterior(self.graph, self, observations)
 
@@ -464,11 +448,11 @@ class Definitional(Variable):
     Its incoming edges must all be constitutive, and a constitutive edge may
     point nowhere else.
 
-    It carries no prior, and the reason is structural rather than a count of free
-    parameters: a prior **is** the zero-parent CPD, and a definitional node has
+    It carries no prior, and the reason is structural rather than a count of
+    free parameters: a prior IS the zero-parent CPD, and a definitional node has
     constituents by construction, so it has parents and cannot have one. That
-    reason survives `leak` -- which does give a definitional CPD a free parameter
-    -- where "its CPD has no free parameters" would not.
+    reason survives `leak`, which does give a definitional CPD a free parameter
+    and would break any argument from parameter counting.
     """
 
     __slots__ = ()

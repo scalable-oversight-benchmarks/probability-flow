@@ -3,18 +3,18 @@
 An edge is an object rather than a bare pair, so that the kind of relation it
 expresses is part of the model instead of a convention in someone's head.  The
 base class carries only the two endpoints.  Everything else is a subclass, and
-subclassing is the intended way to add a kind we have not thought of -- nothing
+subclassing is the intended way to add a kind we have not thought of: nothing
 in the library tests for "one of exactly these three".
 
 The kinds here are the ones the causal formalism needs:
 
-- `Causal` -- the ordinary relation.  The source is one of the things that
+- `Causal`: the ordinary relation.  The source is one of the things that
   brings the target about, and the target's CPD says how strongly.
-- `Constitutive` -- the source is part of what the target *means*, not a cause
+- `Constitutive`: the source is part of what the target *means*, not a cause
   of it.  A constitutive edge must point into a `Definitional` node, and a
   definitional node's incoming edges must all be constitutive.  Those two rules
-  together say one thing: **a node's incoming edges are either all constitutive
-  or none are.**  Mixing is what is ruled out.
+  together say one thing: a node's incoming edges are either all constitutive
+  or none are. Mixing is what is ruled out.
 
 `Gating` is not here yet.  It is a genuinely different shape, because a gate
 targets an *edge* rather than a node.

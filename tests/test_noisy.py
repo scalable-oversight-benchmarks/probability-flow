@@ -5,12 +5,11 @@ import json
 import pytest
 
 from probability_flow import (
+    AllOf,
+    AnyOf,
     CausalGraph,
-    Definition,
     NoisyAnd,
     NoisyOr,
-    all_of,
-    any_of,
     from_json,
     posterior,
     to_json,
@@ -54,7 +53,7 @@ def test_noisy_or_is_one_minus_the_product_of_failures():
 
 def test_all_activations_one_reproduces_the_deterministic_operator():
     """The one corner where a noisy CPD and a Definition agree."""
-    for noisy, op in ((NoisyAnd, all_of), (NoisyOr, any_of)):
+    for noisy, definition in ((NoisyAnd, AllOf), (NoisyOr, AnyOf)):
         g = CausalGraph("corner")
         a, b = g.add_variable("A"), g.add_variable("B")
         a.set_prior(0.5)
@@ -73,7 +72,7 @@ def test_all_activations_one_reproduces_the_deterministic_operator():
         dh = d.add_definitional("H")
         x.constitutes(dh)
         y.constitutes(dh)
-        dh.set_cpd(Definition(op, over=[x, y]))
+        dh.set_cpd(definition(over=[x, y]))
         det_rows = dict(d.cpd(dh).as_table().rows())
 
         assert noisy_rows == det_rows, noisy.__name__
@@ -100,7 +99,7 @@ def test_necessity_is_hard_at_every_activation(activations):
 def test_a_noisy_or_is_exact_on_neither_side():
     """The asymmetry: noise costs the disjunction its half of the count rule.
 
-    A deterministic any_of is settled by one satisfied constituent. Here a
+    A deterministic AnyOf is settled by one satisfied constituent. Here a
     satisfied input gives only a LOWER bound, because unseen inputs could also
     be firing; and an unsatisfied input contributes a factor of 1, i.e. nothing.
     """
@@ -119,7 +118,7 @@ def test_a_noisy_or_is_exact_on_neither_side():
     dh = d.add_definitional("H")
     for v in xs:
         v.constitutes(dh)
-    dh.set_cpd(Definition(any_of, over=xs))
+    dh.set_cpd(AnyOf(over=xs))
     assert float(posterior(d, dh, {xs[0]: True})) == 1.0
 
     # and an unsatisfied input tells a NoisyOr nothing about the rest

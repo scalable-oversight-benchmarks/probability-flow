@@ -2,23 +2,23 @@
 
 `graph.to_json()` and `CausalGraph.from_json(text)`.
 
-Three properties this format is built around, each learned the expensive way:
+Three properties, each learned the expensive way.
 
-**Serialise the CPD's own authored form, never its `as_table()` view.**
-`{"type": "table"}` means *authored* as an explicit table, never *compiled* to
-one. A writer that reaches for `as_table()` looks correct on a corpus containing
-only tables -- because `Table.as_table()` returns `self` -- and silently flattens
-every structured CPD the day one exists.
+Serialise the CPD's own authored form, never its `as_table()` view.
+`{"type": "table"}` means AUTHORED as a table, never COMPILED to one. A writer
+that reaches for `as_table()` looks correct on a corpus of tables, because
+`Table.as_table()` returns self, and silently flattens every structured CPD the
+day one exists.
 
-**The CPD field is a tagged union.** It has three members today -- `table`,
-`definition` and `independent_evidence` -- one per concrete CPD class. That is
-complete rather than provisional: a placeholder is a field whose *meaning* might
-change, and this is a field whose *set of values* might grow. Adding a fourth
-later invalidates nothing already written.
+The CPD field is a tagged union, today `table`, `definition`, `noisy_and`,
+`noisy_or` and `independent_evidence`: one per concrete CPD class. That is
+complete rather than provisional. A placeholder is a field whose MEANING might
+change; this is a field whose SET OF VALUES might grow, so adding a member
+invalidates nothing already written.
 
-**Nothing is half-built on a bad document.** `from_json` constructs a fresh
-graph and returns it only on success, so a malformed document yields an
-exception and no graph at all -- never a partially populated one.
+Nothing is half-built on a bad document. `from_json` builds a fresh graph and
+returns it only on success, so a malformed document yields an exception and no
+graph at all.
 """
 
 from __future__ import annotations
@@ -33,13 +33,13 @@ VERSION = "1.0"
 #: bump and stays readable; removing or repurposing a field is a MAJOR bump.
 
 
-# -- identity ------------------------------------------------------------
+#: identity ------------------------------------------------------------
 #
 # Deliberately the only place that knows how references are spelled.
 #
 # NODES ARE REFERENCED BY A STABLE OPAQUE ID, never by name. `name` and
-# `description` are content a decorator writes -- the NL wrapper writes the
-# proposition AND a story giving context -- so identity has to be untouched by
+# `description` are content a decorator writes: the NL wrapper writes the
+# proposition AND a story giving context: so identity has to be untouched by
 # decoration. That makes a decorator NON-DESTRUCTIVE BY CONSTRUCTION rather
 # than loudly-failing, which is the property actually wanted.
 # EDGES ARE NEVER REFERENCED. Nothing in the format points at an edge: a gate
@@ -48,7 +48,7 @@ VERSION = "1.0"
 # should not be invented until something needs it.
 #
 # HISTORY, kept because the reasoning is why `id` exists: an earlier draft
-# referenced nodes BY NAME, so renaming one broke every reference to it -- and
+# referenced nodes BY NAME, so renaming one broke every reference to it: and
 # the first consumer renames nodes for a living. That is no longer true of
 # anything above; renaming is safe and tests/test_serialize.py pins it. Read
 # this as the problem the id scheme solved, not as a live cost.
@@ -58,11 +58,11 @@ def node_ref(variable) -> str:
     return variable.id
 
 
-# -- writing -------------------------------------------------------------
+#: writing -------------------------------------------------------------
 
 
 def _constituent_json(cpd, parent) -> dict:
-    """`when` is omitted when it is the default -- True, on a binary variable."""
+    """`when` is omitted when it is the default: True, on a binary variable."""
     out = {"node": node_ref(parent)}
     states = cpd.satisfying_states(parent)
     if not (parent.is_binary and states == (True,)):
@@ -91,11 +91,11 @@ def _cpd_json(graph, variable) -> dict:
     if isinstance(cpd, Definition):
         out = {
             "type": "definition",
-            "operator": cpd.operator.name,
+            "operator": cpd.operator,
             "constituents": [_constituent_json(cpd, p) for p in cpd.parents],
         }
-        if cpd.operator.k is not None:
-            out["k"] = cpd.operator.k
+        if hasattr(cpd, "k"):
+            out["k"] = cpd.k
         if cpd.leak:
             out["leak"] = cpd.leak
         return out
@@ -149,14 +149,14 @@ def _canonical_edges(graph):
 
     Not insertion order, and that is the whole point. `add_evidence` builds a
     node and its edge in one call, and the reader does all of those *before* it
-    replays the document's edge list -- so an edge added late came back early and
+    replays the document's edge list: so an edge added late came back early and
     `to_json(from_json(doc))` differed from `doc` in the edge ordering alone.
     Both shipped examples happened to be built evidence-first and so round-tripped
     byte-identically, which is how a false general claim stayed green.
 
     Ordering by position makes the emission a function of the graph rather than of
     how the graph was assembled. Target-major because it then reads in the same
-    order as `cpds`, where each entry lists its `parents` -- the edges into a node
+    order as `cpds`, where each entry lists its `parents`: the edges into a node
     appear together, next to the CPD written for them.
     """
     at = graph._position
@@ -169,7 +169,7 @@ def _check_constitutive_zeros(graph) -> None:
 
     Enforced at the EMITTER rather than at authoring, so the format's guarantee
     is true of every document without settling whether the library should refuse
-    to build such a graph -- that is an ontology decision and not this module's
+    to build such a graph: that is an ontology decision and not this module's
     to make. Without it the spec would assert a rule the writer could violate.
     """
     from .definition import Definition
@@ -247,7 +247,7 @@ def to_json(graph, *, indent: int = 2) -> str:
     return json.dumps(doc, indent=indent)
 
 
-# -- reading -------------------------------------------------------------
+#: reading -------------------------------------------------------------
 
 
 def _resolve(by_id: dict, ref, where: str):
@@ -263,7 +263,7 @@ def _resolve(by_id: dict, ref, where: str):
 def _rows_from_json(rows, parents):
     """Inverse of `_rows_json`, keyed by index tuples.
 
-    Leaf WIDTH is not checked here -- `CPD.validate` checks every row against
+    Leaf WIDTH is not checked here: `CPD.validate` checks every row against
     the child's states and says so better. Depth and breadth are checked here
     because only this function knows which parent indexes which level.
     """
@@ -291,7 +291,7 @@ def from_json(text: str):
     """Build a graph from a JSON document.
 
     Constructs a fresh graph and returns it only on success, so a malformed
-    document leaves nothing behind -- there is no partially populated graph to
+    document leaves nothing behind: there is no partially populated graph to
     clean up, and no removal API that would be needed to do so.
     """
     from .edges import Causal, Constitutive
@@ -387,21 +387,24 @@ def from_json(text: str):
             g.set_cpd(v, built)
             continue
         if cpd.get("type") == "definition":
-            from .definition import OPERATORS, Definition
+            from .definition import OPERATORS
             name = cpd["operator"]
             if name not in OPERATORS:
                 raise ValueError(
                     f"CPD for {spec['variable']!r} names operator {name!r}; this "
                     f"reader knows {sorted(OPERATORS)}. Note there is no 'xor': "
-                    "at n=2 it is exactly(1), and beyond n=2 it is parity, which "
+                    "at n=2 it is Exactly(1), and beyond n=2 it is parity, which "
                     "is a different claim."
                 )
             over = []
             for c in cpd["constituents"]:
                 node = _resolve(by_id, c["node"], "definition constituents")
                 over.append((node, tuple(c["when"])) if "when" in c else node)
-            g.set_cpd(v, Definition(OPERATORS[name](cpd.get("k")), over,
-                                    float(cpd.get("leak", 0.0))))
+            cls = OPERATORS[name]
+            leak = float(cpd.get("leak", 0.0))
+            built = (cls(cpd["k"], over, leak) if "k" in cpd
+                     else cls(over, leak))
+            g.set_cpd(v, built)
             continue
         if cpd.get("type") == "independent_evidence":
             from .independent import Gate, IndependentEvidence

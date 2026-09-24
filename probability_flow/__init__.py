@@ -1,4 +1,4 @@
-"""probability-flow -- discrete causal graphs and exact inference.
+"""probability-flow: discrete causal graphs and exact inference.
 
     from probability_flow import CausalGraph, CPT
 
@@ -28,13 +28,12 @@ structure.
 
 from .cpd import CPD, CPT, Table
 from .definition import (
+    AllOf,
+    AnyOf,
+    AtLeast,
+    AtMost,
     Definition,
-    Operator,
-    all_of,
-    any_of,
-    at_least,
-    at_most,
-    exactly,
+    Exactly,
 )
 from .edges import Causal, Constitutive, Edge
 from .evidence import Evidence
@@ -61,12 +60,16 @@ __all__ = [
     "CPT",
     "Table",
     "Definition",
-    "Operator",
-    "all_of",
-    "any_of",
-    "at_least",
-    "at_most",
-    "exactly",
+    "AllOf",
+    "AnyOf",
+    "AtLeast",
+    "AtMost",
+    "Exactly",
+    "AllOf",
+    "AnyOf",
+    "AtLeast",
+    "AtMost",
+    "Exactly",
     "IndependentEvidence",
     "NoisyAnd",
     "NoisyOr",

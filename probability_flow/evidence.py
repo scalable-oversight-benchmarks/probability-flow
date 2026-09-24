@@ -2,48 +2,37 @@
 
 Two steps, deliberately separate.
 
-**Topology first.** `x.add_evidence("witness", p_if=0.9, p_if_not=0.2)` hangs a
-childless node off `x` and returns a handle to it.  That says an observation of
-this kind is *possible*.  It asserts nothing, and it changes nothing: an
-unobserved evidence node is off-path, and here that is structural rather than
-incidental -- inference does not enumerate it at all (a childless unobserved node
-marginalises to 1, so dropping it is exact, and it keeps the joint from doubling
-for every possibility you declare).
+Topology first. `x.add_evidence("witness", p_if=0.9, p_if_not=0.2)` hangs a
+childless node off `x` and returns a handle to it. That says an observation of
+this kind is possible; it asserts nothing and changes nothing. An unobserved
+evidence node is off-path structurally rather than incidentally: inference does
+not enumerate it at all, so declaring a possibility costs nothing.
 
-**A variable carries at most one, and that is a modelling constraint rather than
-a convenience.** Virtual evidence models the uncertainty of *observing* a
-variable, not additional facts about it. Two eyewitnesses are not two of these on
-one claim: they are two explicitly modelled eyewitness variables, each with its
-own single channel -- because what you know is not that someone *is* an
-eyewitness but that they **said** they witnessed it, which is a separate
-proposition with its own causes and its own uncertainty. So wanting a second one
-is the signal that a second thing needs modelling explicitly, and `graph.add`
-refuses an `Evidence` node built by hand rather than leaving the rule to
-convention.
+A variable carries at most one, which is a modelling constraint rather than a
+convenience. Virtual evidence models the uncertainty of observing a variable,
+not additional facts about it. Two eyewitnesses are two eyewitness variables,
+each with its own channel, because what you know is not that someone is an
+eyewitness but that they said so, which is a separate proposition with its own
+causes. Wanting a second channel is the signal that a second thing needs
+modelling.
 
-**Observation second, and it is three-state.** `witness.observe(True)`,
-`witness.observe(False)`, `witness.observe(None)`.
+Observation second, and it is three-state:
 
     None         nobody looked
     True         looked, and the observation came out positive
     False        looked, and the observation came out negative
 
-`observed` is a member of the node's own outcomes, or `None`.  The library is
-agnostic about what those outcomes are -- booleans, strings, numbers -- so the
-same scheme covers a binary witness and a three-way assay without a second
-convention.  `None` is the one value with special treatment, and `Variable`
-refuses it as a state, so "nobody looked" can never collide with an outcome
-somebody named.
+`observed` is a member of the node's own outcomes, or None. Outcomes may be
+booleans, strings or numbers, so one scheme covers a binary witness and a
+three-way assay. None is the one value with special treatment, and `Variable`
+refuses it as a state, so "nobody looked" cannot collide with an outcome.
 
-`None` is not a synonym for `False`.  "We have no witness" and "the witness says
-no" are different states of the world and they move the posterior in opposite
-directions -- the second is evidence, the first is not.  Making the third state
-first-class settles that by construction rather than by convention.
+None is not a synonym for False. "We have no witness" and "the witness says no"
+move the posterior in opposite directions.
 
-One sharp edge to know about: `if node.observed:` is never a safe test, and not
-only because of `False`. **Any falsy outcome breaks it** -- outcomes `(0, 1)` or
-`("", "x")` make a genuine observation of `0` or `""` indistinguishable from
-nobody having looked. Use `node.observed is None`, or `node.is_observed`.
+`if node.observed:` is never a safe test, and not only because of False: any
+falsy outcome breaks it, so `(0, 1)` or `("", "x")` make a genuine observation
+indistinguishable from nobody having looked. Use `node.is_observed`.
 """
 
 from __future__ import annotations
@@ -56,7 +45,7 @@ from .variable import Variable
 class Evidence(Variable):
     """A virtual-evidence node: a childless child of the variable it is about.
 
-    Created by `Variable.add_evidence`, never directly -- it needs a parent, a
+    Created by `Variable.add_evidence`, never directly, since it needs a parent, a
     CPD and a place in the graph, and the parent's method is what arranges all
     three.
     """
@@ -70,14 +59,14 @@ class Evidence(Variable):
         self.about = about
         self.label = label
 
-    # -- what it is worth --------------------------------------------------
+    #: what it is worth --------------------------------------------------
 
     def _require_binary(self, what: str) -> None:
         """Both ends have to be binary for these to mean anything.
 
         The instrument must have two outcomes, or there is no single "positive".
-        And **the variable it is about** must be binary, or there is no single
-        "given it holds" -- with a three-state parent these would quietly return
+        And the variable it is about must be binary, or there is no single
+        "given it holds": with a three-state parent these would quietly return
         the middle row and a ratio between two arbitrary states.
         """
         if not self.is_binary:

@@ -1,15 +1,13 @@
 """Conditional probability distributions.
 
-**One concept, not two.**  Every variable in a graph has exactly one CPD, and its
-conditioning set is exactly that variable's parents.  A prior is not a separate
-kind of thing: it is the zero-parent CPD.  This is why "priors only on uncaused
-variables" needs no enforcement -- a variable has one CPD and the graph fixes its
-scope, so a caused variable cannot also carry a prior.  The illegal state is
-unrepresentable rather than validated against.
+One concept, not two. Every variable has exactly one CPD, conditioned on exactly
+that variable's parents. A prior is not a separate kind of thing: it is the
+zero-parent CPD. That is why "priors only on uncaused variables" needs no
+enforcement, and why the illegal state is unrepresentable rather than validated.
 
 Three ways to write one down, all ending in the same `Table`:
 
-    # positional: keys follow the order the causes were added
+    # positional: keys follow the graph's parent order
     alarm.set_cpd({(True, True): 0.95, (True, False): 0.94, ...})
 
     # named: order-independent, and it says what it means
@@ -20,12 +18,12 @@ Three ways to write one down, all ending in the same `Table`:
         .otherwise(0.001))
 
     # a CPD object, for the compact parameterised forms
-    theft.set_cpd(Definition(exactly(1), over=[alice, bob, carol]))
+    theft.set_cpd(Exactly(1, over=[alice, bob, carol]))
     alarm.set_cpd(IndependentEvidence(alarm, [burglary, quake], baseline=0.001,
-                                      likelihood_ratios={burglary: 940.0, quake: 290.0}))
+                                      likelihood_ratios={burglary: 940.0}))
 
-Compact forms subclass `CPD` and *materialise* to the same rows via `as_table()`,
-so each one can be tested against the table it claims to abbreviate.
+Compact forms subclass `CPD` and materialise to the same rows via `as_table()`,
+so each can be tested against the table it claims to abbreviate.
 """
 
 from __future__ import annotations
@@ -70,7 +68,7 @@ class CPD(ABC):
                     f"CPD for {self.child.name!r}: row {where} has a probability "
                     f"outside [0, 1]: {tuple(dist)}"
                 )
-            # Rows within 1e-6 of 1 are accepted AS GIVEN -- the stored numbers
+            # Rows within 1e-6 of 1 are accepted AS GIVEN: the stored numbers
             # are the ones you wrote, not a renormalised version of them, so a
             # row summing to 0.9999995 stays that way and the residue shows up
             # in the answers rather than being silently absorbed.
@@ -88,8 +86,8 @@ class CPD(ABC):
         )
         return f"({inner})"
 
-    #: Whether a new parent can be added to this CPD **without changing what it
-    #: says**. That is the test, and it is not a taste call: an additive form
+    #: Whether a new parent can be added to this CPD WITHOUT CHANGING WHAT IT
+    #: SAYS. That is the test, and it is not a taste call: an additive form
     #: extended with LR 1.0 is the identity, so every existing answer survives,
     #: while a table gains rows nobody wrote and a definition gains a constituent
     #: that changes the proposition. Where no identity extension exists, the CPD
@@ -106,7 +104,7 @@ class CPD(ABC):
     def reorder(self, parents) -> "CPD":
         """Return this CPD with its conditioning set written in `parents` order.
 
-        **Order is not an input where the form names its own.** A `CPT(causes=...)`
+        Order is not an input where the form names its own. A `CPT(causes=...)`
         is permuted on the way in, and every class here names its parents too --
         so requiring the author to match the graph's internal order would be a
         puzzle with no answer in the model. Subclasses that can be permuted do
@@ -136,7 +134,7 @@ class CPD(ABC):
 
         Every parameterised form must be able to write itself out in full: it
         keeps the semantics inspectable, and gives each compact form an obvious
-        test -- it must equal the table it abbreviates.
+        test: it must equal the table it abbreviates.
         """
         # rows() yields INDEX tuples, not state values. Passing them through the
         # value-lookup path only worked while a position was an accepted input.
@@ -156,7 +154,7 @@ class CPT:
     It holds no reference to the child or the parents: it is resolved against
     them by `set_cpd`, which is also what checks that the conditions mention
     exactly the variable's causes.  `otherwise` fills every row not yet given,
-    which is the common shape -- a handful of interesting rows and a default.
+    which is the common shape: a handful of interesting rows and a default.
 
     For a dense table there is a second, compact form: name the causes in the
     order you are about to index them, then give the table nested in that order.
@@ -323,8 +321,8 @@ class Table(CPD):
     """A CPD with every row written out explicitly.
 
     Rows are keyed by a tuple of parent states, in `parents` order.  Each value
-    is either a full distribution over the child's states, or -- for a binary
-    child -- a single number meaning P(child is True).
+    is either a full distribution over the child's states, or, for a binary
+    child, a single number meaning P(child is True).
 
     A zero-parent table is a prior; its one row is keyed by the empty tuple, and
     `Table.prior(v, 0.001)` is the readable spelling.

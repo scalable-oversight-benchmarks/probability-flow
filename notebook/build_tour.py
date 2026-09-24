@@ -45,7 +45,7 @@ py("""
 from probability_flow import (
     CPT, CausalGraph, Definition, Gate, IndependentEvidence, NoisyAnd,
     NoisyOr, Table, Variable,
-    all_of, any_of, at_least, at_most, exactly, marginals, posterior,
+    AllOf, AnyOf, AtLeast, AtMost, Exactly, marginals, posterior,
     render, to_json, from_json, to_text,
 )
 
@@ -354,7 +354,7 @@ And a CPD that is a **predicate**, not a table:
 """)
 
 py("""
-intrusion.set_cpd(Definition(any_of, over=[phish, vpn, insider]))
+intrusion.set_cpd(AnyOf(over=[phish, vpn, insider]))
 g.cpd(intrusion)
 """)
 
@@ -371,14 +371,16 @@ line.
 """)
 
 py("""
-for op in (all_of, any_of, at_least(2), exactly(1), at_most(1)):
-    intrusion.set_cpd(Definition(op, over=[phish, vpn, insider]))
+vectors = [phish, vpn, insider]
+for operator in (AllOf(vectors), AnyOf(vectors), AtLeast(2, vectors),
+                 Exactly(1, vectors), AtMost(1, vectors)):
+    intrusion.set_cpd(operator)
     true_rows = [a for a, d in g.cpd(intrusion).as_table().rows() if d[1] == 1.0]
-    print(f"{str(op):12} true for {len(true_rows)} of 8 rows: {true_rows}")
+    print(f"{str(operator):12} true for {len(true_rows)} of 8 rows: {true_rows}")
 """)
 
 md("""
-**There is no `xor`.** `xor` is `exactly(1)` only at `n = 2` — generalised past
+**There is no `xor`.** `xor` is `Exactly(1)` only at `n = 2` — generalised past
 that it is *parity*, so over three vectors it would call "all three happened"
 true. It is a special case of an operator that is here, not one that is missing.
 
@@ -386,11 +388,11 @@ A vacuous `k` is refused rather than accepted as a constant:
 """)
 
 py("""
-for bad in (at_least(0), at_most(3), exactly(9)):
+for cls, k in ((AtLeast, 0), (AtMost, 3), (Exactly, 9)):
     try:
-        Definition(bad, over=[phish, vpn, insider])
+        cls(k, vectors)
     except ValueError as e:
-        print(f"{str(bad):12} {e}")
+        print(f"{cls.__name__}({k}): {e}")
 """)
 
 md("""
@@ -403,7 +405,7 @@ state of a three-way variable is obviously the satisfying one.
 
 py("""
 try:
-    Definition(any_of, over=[traffic])
+    AnyOf(over=[traffic])
 except ValueError as e:
     print(e)
 """)
@@ -417,7 +419,7 @@ a.set_prior(0.5); b.set_prior(0.5); t.set_prior((0.5, 0.3, 0.2))
 d = demo.add_definitional("A, not B, and traffic elevated")
 for v in (a, b, t):
     v.constitutes(d)
-d.set_cpd(Definition(all_of, over=[a, (b, False), (t, {"normal", "spike"})]))
+d.set_cpd(AllOf(over=[a, (b, False), (t, {"normal", "spike"})]))
 
 for assignment, dist in demo.cpd(d).as_table().rows():
     if dist[1] == 1.0:
@@ -429,7 +431,7 @@ Restore the operator the story actually wants — an intrusion is *any* vector:
 """)
 
 py("""
-intrusion.set_cpd(Definition(any_of, over=[phish, vpn, insider]))
+intrusion.set_cpd(AnyOf(over=[phish, vpn, insider]))
 float(posterior(g, intrusion))
 """)
 
@@ -456,7 +458,7 @@ def leaky_and(p, leak):
     x.set_prior(p); y.set_prior(p)
     c = h.add_definitional("c")
     x.constitutes(c); y.constitutes(c)
-    c.set_cpd(Definition(all_of, over=[x, y], leak=leak))
+    c.set_cpd(AllOf(over=[x, y], leak=leak))
     c.observe(True)
     return float(posterior(h, x))
 
@@ -619,21 +621,21 @@ def rows_of(cpd_for, definitional):
     return dict(h.cpd(node).as_table().rows())
 
 same_and = rows_of(lambda n, ps: NoisyAnd(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
-det_and = rows_of(lambda n, ps: Definition(all_of, over=ps), True)
+det_and = rows_of(lambda n, ps: AllOf(over=ps), True)
 same_or = rows_of(lambda n, ps: NoisyOr(n, ps, {ps[0]: 1.0, ps[1]: 1.0}), False)
-det_or = rows_of(lambda n, ps: Definition(any_of, over=ps), True)
-print("NoisyAnd(1.0) == all_of :", same_and == det_and)
-print("NoisyOr(1.0)  == any_of :", same_or == det_or)
+det_or = rows_of(lambda n, ps: AnyOf(over=ps), True)
+print("NoisyAnd(1.0) == AllOf :", same_and == det_and)
+print("NoisyOr(1.0)  == AnyOf :", same_or == det_or)
 """)
 
 md("""
-But a `Definition` can say `exactly(1)`, which neither of these can, and they
+But a `Definition` can say `Exactly(1)`, which neither of these can, and they
 can say "B is required but delivers only 90% of the time", which no
 `Definition` can. Two objects that meet at a point.
 
 ### The asymmetry worth knowing
 
-A deterministic `any_of` is **settled** by one satisfied constituent. A `NoisyOr`
+A deterministic `AnyOf` is **settled** by one satisfied constituent. A `NoisyOr`
 is not: a satisfied input gives only a *lower bound*, because unseen inputs could
 also be firing. Meanwhile a `NoisyAnd` keeps the refutation half exactly.
 
@@ -659,8 +661,8 @@ for v in (d1, d2, d3):
 deff = det.add_definitional("effect")
 for v in (d1, d2, d3):
     v.constitutes(deff)
-deff.set_cpd(Definition(any_of, over=[d1, d2, d3]))
-print(f"any_of,   cause 1 satisfied: {float(posterior(det, deff, {d1: True})):.6f}"
+deff.set_cpd(AnyOf(over=[d1, d2, d3]))
+print(f"AnyOf,    cause 1 satisfied: {float(posterior(det, deff, {d1: True})):.6f}"
       f"   (settled, whatever else is hidden)")
 print(f"NoisyAnd, one input refuted: {float(posterior(gates, works, {permit: False})):.6f}"
       f"   (settled, whatever else is hidden)")
@@ -1185,7 +1187,7 @@ for v in (A, U1, U2):
 
 either = idiom.add_definitional("U1 or U2")
 U1.constitutes(either); U2.constitutes(either)
-either.set_cpd(Definition(any_of, over=[U1, U2]))
+either.set_cpd(AnyOf(over=[U1, U2]))
 
 H = idiom.add_variable("H")
 A.causes(H); either.causes(H)
@@ -1244,11 +1246,11 @@ for v in (p1, p2, X):
 
 D = exc.add_definitional("both premises hold")
 p1.constitutes(D); p2.constitutes(D)
-D.set_cpd(Definition(all_of, over=[p1, p2]))
+D.set_cpd(AllOf(over=[p1, p2]))
 
 D_prime = exc.add_definitional("the rule fires")
 D.constitutes(D_prime); X.constitutes(D_prime)
-D_prime.set_cpd(Definition(all_of, over=[D, (X, False)]))
+D_prime.set_cpd(AllOf(over=[D, (X, False)]))
 
 for applies in (False, True):
     obs = {p1: True, p2: True, X: applies}
@@ -1270,11 +1272,11 @@ for v in (na, nb, nc):
 
 inner = nest.add_definitional("B or C")
 nb.constitutes(inner); nc.constitutes(inner)
-inner.set_cpd(Definition(any_of, over=[nb, nc]))
+inner.set_cpd(AnyOf(over=[nb, nc]))
 
 outer = nest.add_definitional("A and (B or C)")
 na.constitutes(outer); inner.constitutes(outer)
-outer.set_cpd(Definition(all_of, over=[na, inner]))
+outer.set_cpd(AllOf(over=[na, inner]))
 
 for bits in [(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1)]:
     obs = dict(zip((na, nb, nc), (bool(x) for x in bits)))

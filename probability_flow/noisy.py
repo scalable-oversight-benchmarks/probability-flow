@@ -1,4 +1,4 @@
-"""Noisy conjunction and noisy disjunction: forms that are allowed to misfire.
+"""Noisy conjunction and noisy disjunction: forms allowed to misfire.
 
     plan_works.set_cpd(NoisyAnd(plan_works, [permit, inspection, bond],
                                 activations={permit: 0.95, inspection: 0.9,
@@ -7,33 +7,27 @@
     alarm.set_cpd(NoisyOr(alarm, [burglary, quake],
                           activations={burglary: 0.9, quake: 0.3}, leak=0.001))
 
-**Neither of these is `Definition` with a leak, and the docstrings say so in both
-places because someone will fold them together.** `Definition` is *deterministic*
-over a predicate on a count: it asks how many constituents are satisfied and
-returns 0 or 1. These are *probabilistic* over per-input activations: each
-satisfied input independently either does its job or does not. The two agree in
-one corner -- every activation at 1.0 and no leak reproduces `all_of` / `any_of`
-exactly -- and are different objects everywhere else. A `Definition` cannot
-express "A and B, but B only delivers 90% of the time"; a `NoisyAnd` cannot
-express `exactly(1)`.
+An activation is P(this input does its job | this input is satisfied).
 
-An **activation** is `P(this input does its job | this input is satisfied)`. It is
-attached to a **named input**, which is what makes it a claim a debater can
-attack -- "the inspection requirement is met but it is not worth much" is a move.
-That is the same test that kept an anonymous `exception` parameter out of
-`Definition`, and it is why `NoisyAnd` has per-input activations but **no global
-leak**: a global downward leak on a conjunction is exactly the anonymous
-exception probability that was ruled out. `NoisyOr`'s `leak` is a different
-object and is fine -- it is an upward background cause, the standard noisy-OR
-term, and it names a real unmodelled route rather than excusing a modelled one.
+Neither class is a Definition with a leak. A Definition is deterministic over a
+predicate on a count; these are probabilistic over per-input activations. They
+agree only where every activation is 1.0 and there is no leak, which reproduces
+AllOf and AnyOf exactly. A Definition cannot say "A and B, but B delivers only
+90% of the time"; a NoisyAnd cannot say Exactly(1).
 
-**Necessity in `NoisyAnd` is hard, at every activation.** Any unsatisfied input
-forces `0.0` exactly. That is what makes a conjunction a conjunction, and it has a
-consequence for partial reveal: **a revealed unsatisfied conjunct refutes
-exactly**, whatever the activations are and whatever else is hidden. `NoisyOr`
-does *not* keep the mirror-image property -- see `NoisyOr` below.
+Necessity in NoisyAnd is hard at every activation: any unsatisfied input gives
+exactly 0.0. So a revealed unsatisfied conjunct refutes exactly, whatever the
+activations are and whatever else is hidden. NoisyOr does not mirror that; see
+its docstring.
 
-**Both are binary-child.** Each is a true/false mechanism; a multi-state
+NoisyAnd has no leak. The only leak a conjunction can carry without losing
+necessity is a downward one, where every input holds and the conclusion fails
+anyway, and that is the anonymous exception parameter kept out of Definition for
+the same reason: nobody can contest it. An activation is attached to a named
+input, so it is a claim a debater can attack. NoisyOr's leak is the opposite
+object, an upward background cause, and names a real unmodelled route.
+
+Both take a binary child: each is a true/false mechanism, and a multi-state
 child has no "did its job".
 """
 
@@ -46,12 +40,12 @@ from .definition import _REQUIRED, _satisfying_indices
 class _NoisyCPD(CPD):
     """Shared machinery: named inputs, satisfying states, and one activation each.
 
-    **Not called a gate, deliberately.** The literature says "noisy-OR gate" in
-    the logic-circuit sense -- an AND gate, an OR gate -- and this class was
-    briefly `_NoisyGate` for that reason. But `Gate` already means something
-    else in this package and the two are unrelated: a `Gate` is an *annotation
-    on an edge* that selects which likelihood ratio another edge uses, and it
-    produces no probability of its own. This is a CPD; it gates nothing.
+    Not called a gate, deliberately. The literature says "noisy-OR gate" in the
+    logic-circuit sense, and this class was briefly _NoisyGate for that reason.
+    But Gate already means something else here and the two are unrelated: a Gate
+    is an annotation on an edge, selecting which likelihood ratio another edge
+    uses, and it produces no probability of its own. This is a CPD; it gates
+    nothing.
 
     The sharp test: remove a `Gate` and the node still has a working CPD, minus
     one modulation. Remove one of these and the node has no CPD at all.
@@ -152,26 +146,16 @@ class NoisyAnd(_NoisyCPD):
         P(child | inputs) = 0                      if any input is unsatisfied
                           = prod_i activation_i    otherwise
 
-    **Hard necessity at every activation.** An unsatisfied input forces exactly
-    `0.0`, so a revealed unsatisfied conjunct refutes exactly -- no knowledge of
-    the other inputs is needed. That is the refutation half of the count rule,
-    kept intact by a probabilistic form.
+    Necessity is hard at every activation, which is the refutation half of the
+    count rule kept intact by a probabilistic form.
 
-    **No leak, deliberately.** The only leak a conjunction can carry without
-    losing necessity is a *downward* one: the inputs all hold and the conclusion
-    fails anyway. That is an anonymous exception probability, which was ruled out
-    of `Definition` for a reason that applies here unchanged -- it is a claim
-    nobody can contest, where an exception **node** is a claim a debater can
-    attack. Model it as `D' = D AND NOT X`.
-
-    **This CPD is cleared rather than extended when a parent is added**, and that
-    is the same identity rule as everywhere else rather than a special case:
-    a new input with activation `1.0` is *not* the identity, because necessity
-    still bites when that input is unsatisfied. Measured, three inputs, the third
-    added at activation 1.0: the all-satisfied row is unchanged at `0.855`, and
-    the row where the newcomer is unsatisfied drops from `0.855` to `0.0`. Hard
-    necessity is precisely what destroys the neutral element, so **accumulative
-    forms extend and conjunctive forms clear.**
+    Adding a parent CLEARS this CPD rather than extending it, by the same
+    identity rule as everywhere else: a new input at activation 1.0 is not the
+    identity, because necessity still bites when that input is unsatisfied. With
+    three inputs and a fourth added at 1.0, the all-satisfied row is unchanged at
+    0.855 but the row where the newcomer is unsatisfied drops to 0.0. Hard
+    necessity is what destroys the neutral element, so accumulative forms extend
+    and conjunctive forms clear.
     """
 
     __slots__ = ()
@@ -192,22 +176,20 @@ class NoisyOr(_NoisyCPD):
         P(child is false | inputs) = (1 - leak) * prod over satisfied i of
                                      (1 - activation_i)
 
-    `leak` is the standard noisy-OR background cause: `P(child)` with **no** input
-    satisfied. An upward route that is genuinely unmodelled, which is a different
-    object from the downward exception `NoisyAnd` refuses.
+    `leak` is the standard noisy-OR background cause: P(child) with no input
+    satisfied. An upward route that is genuinely unmodelled, and a different
+    object from the downward exception NoisyAnd refuses.
 
-    **It does NOT mirror `NoisyAnd`'s exactness, and the asymmetry is the
-    interesting part.** For a *deterministic* `any_of`, one revealed satisfied
-    constituent settles the node -- confirmation is exact. Here it is not: a
-    revealed satisfied input with activation `a` gives only `P(child) >= a`,
-    because unseen inputs could also be firing and push it higher. And a revealed
-    *unsatisfied* input contributes a factor of exactly 1, i.e. nothing, so it
-    gives no bound either. **A noisy disjunction is exact on neither side**, where
-    a noisy conjunction keeps refutation. Noise costs the disjunction its half of
+    It does not mirror NoisyAnd's exactness, and that asymmetry is the
+    interesting part. A deterministic AnyOf is settled by one satisfied
+    constituent. Here a satisfied input with activation a gives only
+    P(child) >= a, since unseen inputs could also be firing, and an unsatisfied
+    input contributes a factor of exactly 1, so it gives no bound either. A noisy
+    disjunction is exact on neither side. Noise costs the disjunction its half of
     the count rule and costs the conjunction nothing.
 
-    **Extends rather than clears when a parent is added:** an activation of `0.0`
-    contributes a factor of `1 - 0 = 1`, which is the identity in every row.
+    Adding a parent EXTENDS this CPD: an activation of 0.0 contributes a factor
+    of 1, the identity in every row.
     """
 
     __slots__ = ("leak",)

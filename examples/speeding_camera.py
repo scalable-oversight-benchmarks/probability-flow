@@ -12,11 +12,10 @@ the original specification directly and comparing.
 
 
 from probability_flow import (
+    AllOf,
     CausalGraph,
-    Definition,
     Gate,
     IndependentEvidence,
-    all_of,
 )
 
 #: Verbatim from the original. CPT arrays are indexed by the parents' values
@@ -88,7 +87,7 @@ def build() -> CausalGraph:
     # conjunction's rows are exactly 0 or 1 either way -- but the document then
     # says `"operator": "all"`, so a consumer reads the node's KIND instead of
     # reconstructing it from four rows before it can word the node.
-    H.set_cpd(Definition(all_of, over=[V, Q]))
+    H.set_cpd(AllOf(over=[V, Q]))
 
     # R is CAUSED by V, and that edge is GATED by C: a miscalibrated camera
     # records much the same thing whatever the car was doing.

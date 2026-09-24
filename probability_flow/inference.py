@@ -7,7 +7,7 @@ the oracle.
 
 Because it enumerates the full joint, nothing here is special-cased.  Evidence on
 a *descendant* of the queried variable works exactly like evidence on an
-ancestor -- the arithmetic never asks which direction an edge points.
+ancestor: the arithmetic never asks which direction an edge points.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ class Distribution:
 
     @property
     def p_true(self) -> float:
-        """P(variable = its last state) -- the usual question of a binary variable."""
+        """P(variable = its last state), the usual question of a binary variable."""
         if not self.variable.is_binary:
             raise ValueError(
                 f"{self.variable.name!r} has states {self.variable.states}; ask for a "
@@ -88,7 +88,7 @@ def _observations(graph, observations) -> "dict[int, int]":
     """Everything being conditioned on: every observation recorded on ANY
     variable in the graph, plus whatever the caller passed.
 
-    Not only evidence nodes -- `observe` works on any variable, and observing a
+    Not only evidence nodes: `observe` works on any variable, and observing a
     proposition directly is a different claim from observing an instrument that
     reports on it, so both are collected here.
 
@@ -172,7 +172,7 @@ def _enumerate(graph, observations):
     # probabilities directly underflows: eleven simultaneous observations each
     # around 100 bits surprising take the joint below 2**-1074, the product
     # becomes exactly 0.0, and the engine then reports "the evidence has
-    # probability zero" -- which is false, and is an ordinary debate workload
+    # probability zero", which is false, and is an ordinary debate workload
     # rather than a pathological one. Measured: ten such observations were fine
     # and eleven raised.
     #
@@ -217,26 +217,26 @@ def _enumerate(graph, observations):
 def posterior(graph, query, observations=None) -> Distribution:
     """P(query | evidence).
 
-    `observations` is a dict of `{variable: state}` -- what was seen. An entry of
+    `observations` is a dict of `{variable: state}`: what was seen. An entry of
     `None` means "treat this one as unobserved for this query", overriding
     anything recorded on the graph without disturbing it.
 
     The keyword is `observations` and not `evidence` because that is what the
     library calls the concept everywhere else: `observe(state)`, `observed`,
-    `is_observed`. **Observe is the verb throughout; evidence is the noun for the
-    Pearl channel.** So `x.observe(True)` records one, `posterior(observations=
+    `is_observed`. Observe is the verb throughout; evidence is the noun for the
+    Pearl channel. So `x.observe(True)` records one, `posterior(observations=
     {x: True})` supplies them for a query, and `x.evidence.observe(True)`
-    observes the virtual-evidence child -- three different things with three
+    observes the virtual-evidence child: three different things with three
     non-colliding names. `evidence=` was the odd one out, and it made
     `x.posterior(evidence={x.evidence: True})` a legal line carrying two senses
     of the word.
 
     Accepted cost: `evidence=` is the conventional spelling in the BN literature
-    and in pgmpy, so people will reach for it. There is deliberately **no alias**
-    -- an alias would put both words back in the API and defeat the point.
+    and in pgmpy, so people will reach for it. There is deliberately no alias
+    An alias would put both words back in the API and defeat the point.
 
     `query` is just the variable you are asking about.  It is not marked in the
-    graph and carries no special status -- being the hypothesis is a fact about
+    graph and carries no special status: being the hypothesis is a fact about
     the question, not about the causal structure.
     """
     graph._require(query)

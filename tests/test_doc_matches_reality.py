@@ -104,14 +104,14 @@ def test_every_cpd_tag_the_doc_names_is_one_the_emitter_produces(shipped):
 
 def test_a_disclaimed_tag_is_still_one_the_emitter_can_produce():
     """"Not in the examples" must not quietly become "not implemented"."""
-    from probability_flow import CausalGraph, Definition, all_of, to_json
+    from probability_flow import AllOf, CausalGraph, to_json
 
     g = CausalGraph("t")
     a, b = g.add_variable("a"), g.add_variable("b")
     a.set_prior(0.5), b.set_prior(0.5)
     d = g.add_definitional("d")
     a.constitutes(d), b.constitutes(d)
-    d.set_cpd(Definition(all_of, over=[a, b]))
+    d.set_cpd(AllOf(over=[a, b]))
     assert '"type": "definition"' in to_json(g)
 
 

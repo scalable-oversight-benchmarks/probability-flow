@@ -429,7 +429,7 @@ scope decision about the generator, **not** a restriction on the format, and a
 reader should accept all five.
 
 **There is no `xor`, and `exactly` with `k: 1` is what to write instead.** `xor`
-is `exactly(1)` only at `n = 2`; generalised past that it is *parity*, so over
+is `Exactly(1)` only at `n = 2`; generalised past that it is *parity*, so over
 three suspects it calls "all three did it" true. It is a special case of an
 operator that is here, not an operator that is missing. An unknown `operator` is
 rejected, and the reader names this case specifically.
@@ -533,7 +533,7 @@ noisy_or:   P(child false) = (1 - leak) * PROD over satisfied i (1 - activation_
 information.** A `definition` is *deterministic* over a predicate on a **count**.
 A noisy CPD is *probabilistic* over **per-input activations**. They agree in
 exactly one corner — every activation `1.0` and no leak reproduces `all` / `any` —
-and differ everywhere else: a `definition` can say `exactly(1)`, which no noisy
+and differ everywhere else: a `definition` can say `Exactly(1)`, which no noisy
 gate can; a noisy CPD can say "B is required but delivers only 90% of the time",
 which no `definition` can.
 

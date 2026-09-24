@@ -10,10 +10,9 @@ stays legal. See "Specified but NOT EMITTED" in docs/causal-graph-format.md.
 from probability_flow import (
     CPT,
     CausalGraph,
-    Definition,
+    Exactly,
     Gate,
     IndependentEvidence,
-    exactly,
 )
 
 
@@ -87,7 +86,7 @@ def build() -> CausalGraph:
     # A `Definition`, not a hand-written table. Same numbers, but the document
     # then carries `"operator": "exactly", "k": 1` -- so a consumer reads the
     # node's KIND instead of inferring it from eight rows in order to word it.
-    exactly_one.set_cpd(Definition(exactly(1), over=[dara, ines]))
+    exactly_one.set_cpd(Exactly(1, over=[dara, ines]))
 
     # -- INDEPENDENT_EVIDENCE WITHOUT a gate -------------------------------
     taken = var("The key was taken from the drawer",

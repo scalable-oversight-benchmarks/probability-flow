@@ -15,7 +15,7 @@ from __future__ import annotations
 
 
 def depths(graph) -> "dict[int, int]":
-    """Longest path from a root to each variable -- the drawing layer."""
+    """Longest path from a root to each variable: the drawing layer."""
     depth: "dict[int, int]" = {}
     for v in graph.topological_order():
         parents = graph.parents(v)
@@ -29,7 +29,7 @@ def _observed_states(graph, observations) -> dict:
     Derived from `inference._observations`, deliberately, so the display cannot
     drift from the semantics. It used to be computed here three separate ways --
     the keys of the dict regardless of value, the recorded state of Evidence
-    nodes only, and again inside the per-node note -- and all three disagreed
+    nodes only, and again inside the per-node note: and all three disagreed
     with inference in different cases: a `{v: None}` entry printed as observed
     while inference correctly treated it as unobserved, a plainly observed
     variable got no marker at all despite the beliefs being conditioned on it,
@@ -176,7 +176,7 @@ def render(graph, observations=None, ax=None, title=None):
                 # Python literals: this is P(True).
                 label += f"\n{probs[1]:.3f}"
             else:
-                # never show a bare number for a multi-state variable -- it
+                # never show a bare number for a multi-state variable: it
                 # would read as "the" probability of a node that has several.
                 width = max(len(str(st)) for st in v.states)
                 label += "\n" + "\n".join(

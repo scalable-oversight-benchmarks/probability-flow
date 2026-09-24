@@ -213,7 +213,7 @@ theft = g.add_definitional("someone_took_it")
 for s in (alice, bob, carol):
     s.constitutes(theft)
 
-theft.set_cpd(Definition(exactly(1), over=[alice, bob, carol]))
+theft.set_cpd(Exactly(1, over=[alice, bob, carol]))
 ```
 
 A definitional node's incoming edges are all `constitutive`, it carries no prior,
@@ -222,11 +222,11 @@ reason anything with parents does not: **a prior is the zero-parent CPD**, and a
 definitional node has constituents by construction.
 
 **Every operator is a predicate on the count of satisfied constituents** —
-`all_of`, `any_of`, `at_least(k)`, `exactly(k)`, `at_most(k)`. That is one
+`AllOf`, `AnyOf`, `AtLeast(k)`, `Exactly(k)`, `AtMost(k)`. That is one
 observation rather than five: it is what makes the set extensible, the cost
 polynomial rather than `2^D`, and the check for a vacuous `k` a single line.
 
-**There is no `xor`; `exactly(1)` is what you want.** `xor` is `exactly(1)` only
+**There is no `xor`; `Exactly(1)` is what you want.** `xor` is `Exactly(1)` only
 at `n = 2` — generalised past that it is *parity*, so over three suspects it
 would call "all three did it" true. It is a special case of an operator that is
 here, not one that is missing.
@@ -234,7 +234,7 @@ here, not one that is missing.
 **Partial reveal: `restricted_to` gives the operator over the constituents that
 are shown**, and refuses a count predicate rather than computing one — `exactly`
 with `k: 2` over three constituents and over two are different claims, and the
-smaller one asserts the hidden constituent is unsatisfied. `all_of` and `any_of`
+smaller one asserts the hidden constituent is unsatisfied. `AllOf` and `AnyOf`
 restrict cleanly; nothing else does. Note the asymmetry: an unrevealed **cause**
 keeps its term, folded into `baseline`; an unrevealed **constituent** loses its
 term entirely.
@@ -243,7 +243,7 @@ A constituent is a variable plus the states that *satisfy* it, which covers
 negation and multi-state membership with one mechanism:
 
 ```python
-Definition(all_of, over=[alice, (bob, False), (temp, {"hot", "very_hot"})])
+AllOf(over=[alice, (bob, False), (temp, {"hot", "very_hot"})])
 ```
 
 `True` is the default on a binary variable and required on anything else. Order
