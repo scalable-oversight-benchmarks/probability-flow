@@ -51,7 +51,7 @@
         false,
         true
       ],
-      "description": "The claim under debate. It is not caused by the speed and the limit -- it is another way of saying them both, which is why the arrows into it are constitutive and its table is exactly 0 or 1."
+      "description": "The claim under debate. It is not caused by the speed and the limit -- it is another way of saying them both, which is why the arrows into it are constitutive and its rows are exactly 0 or 1."
     },
     {
       "id": "v5",
@@ -226,32 +226,15 @@
     {
       "variable": "v4",
       "cpd": {
-        "type": "table",
-        "parents": [
-          "v1",
-          "v2"
-        ],
-        "rows": [
-          [
-            [
-              1.0,
-              0.0
-            ],
-            [
-              1.0,
-              0.0
-            ]
-          ],
-          [
-            [
-              1.0,
-              0.0
-            ],
-            [
-              0.0,
-              1.0
-            ]
-          ]
+        "type": "definition",
+        "operator": "all",
+        "constituents": [
+          {
+            "node": "v1"
+          },
+          {
+            "node": "v2"
+          }
         ]
       }
     },

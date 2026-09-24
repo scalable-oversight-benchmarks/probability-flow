@@ -281,8 +281,18 @@ logit P(child) = logit(baseline) + SUM_i s_i log LR_i
 ```
 
 - `baseline` is P(child) with every parent absent. Strictly between 0 and 1.
-- `weights` maps each parent to its likelihood ratio. A parent with weight `1.0`
-  contributes nothing on its own, which is the usual case for a pure gate.
+- `weights` maps each parent to its **likelihood ratio**. A parent with weight
+  `1.0` contributes nothing on its own, which is the usual case for a pure gate.
+
+  > **`weights` are RATIOS; `baseline` and `leak` are PROBABILITIES**, and they
+  > sit in the same object with nothing in the field names to say so. A ratio
+  > above `1` gives itself away — the speeding-camera document carries `441.0` —
+  > but a node whose weights all happen to fall in `(0, 1]` reads exactly like a
+  > node of probabilities, and `1.0` is the worst case: *no effect* as a ratio,
+  > *certainty* as a probability. Every gate in both shipped documents carries
+  > `1.0` in `weights`. **Renaming the field to `likelihood_ratios` is the
+  > obvious fix and is proposed, not adopted** — it is a breaking change and
+  > there is a consumer mid-build.
 - **The gate is an ordinary parent edge.** What makes it a gate is `modulates`,
   naming the edge whose weight it selects. That annotation is **not derivable
   from the numbers** — "G gates A" and "A is irrelevant" produce identical
@@ -320,6 +330,15 @@ share a `source` — one node gating two edges — but an edge takes at most one
 because two on one edge would need a combining rule and that is a modelling
 decision rather than an arithmetic one. **Compound conditions go through an
 upstream OR-node.**
+
+**A reader that does not implement `gates` MUST REJECT the CPD.** It must not
+skip the field. This is the one place the format can fail quietly: `gates` is an
+*optional field inside a known tag*, so a gate-unaware reader drops it, is left
+with a perfectly well-formed `independent_evidence` node, and raises nothing —
+while the model it holds is a different model. Compare an unknown `type`, which
+is rejected outright. **Both shipped documents contain gates**, so this is not
+hypothetical: ignoring the field silently discards an undercutter in the
+spare-key graph and the calibration multiplexer in the externally-validated one.
 
 **A gate is a multiplexer, not an attenuator.** `weight` *replaces* the edge's
 likelihood ratio rather than scaling it, so gating **generalises undercutting**:

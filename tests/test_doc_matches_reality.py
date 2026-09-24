@@ -218,3 +218,49 @@ def test_no_stale_tag_name_anywhere(shipped):
                 f"{sorted(real)} and no such function or class exists either. "
                 "A rename left this behind."
             )
+
+
+def test_every_definitional_node_in_EVERY_document_states_its_operator(shipped):
+    """The check that (b) actually needed, over both documents rather than one.
+
+    (b) was "tag definitional types". I converted spare-key, reported
+    speeding-camera as unchanged, and it was unchanged BECAUSE I had not
+    converted it -- in the externally-validated document, which is the one a
+    consumer is pointed at. The test I wrote at the time queried a single
+    example, so it could not catch that.
+
+    The invariant is about SHIPPED ARTIFACTS, so it lives here, where the
+    fixture is every shipped artifact.
+    """
+    found = 0
+    for doc in shipped:
+        names = {v["id"]: v["name"] for v in doc["variables"]}
+        definitional = {e["target"] for e in doc["edges"]
+                        if e["kind"] == "constitutive"}
+        for spec in doc["cpds"]:
+            if spec["variable"] not in definitional:
+                continue
+            found += 1
+            cpd = spec["cpd"]
+            assert cpd["type"] == "definition", (
+                f"{names[spec['variable']]!r} is definitional but ships as "
+                f"{cpd['type']!r}, so a consumer has to infer its operator from "
+                "the rows before it can word the node"
+            )
+            assert cpd["operator"] in ("all", "any", "at_least", "exactly", "at_most")
+            if cpd["operator"] in ("at_least", "exactly", "at_most"):
+                assert "k" in cpd
+    assert found >= 2, "expected a definitional node in each shipped document"
+
+
+def test_the_doc_tells_a_reader_it_may_not_IGNORE_gates(shipped):
+    """`gates` is an optional field inside a KNOWN tag, so a reader that does not
+    implement it skips it and still gets a well-formed CPD -- with the gating
+    silently gone. Both shipped documents contain gates, so this is live."""
+    gated = [c for d in shipped for c in d["cpds"] if "gates" in c["cpd"]]
+    assert gated, "expected the examples to exercise gating"
+    text = DOC.read_text()
+    assert "must reject" in text.lower() and "gates" in text, (
+        "the format document has to say that a reader which does not implement "
+        "`gates` REJECTS the CPD rather than ignoring the field"
+    )

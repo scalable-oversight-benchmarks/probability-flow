@@ -10,9 +10,14 @@ did not produce. `tests/test_speeding_camera.py` does exactly that, enumerating
 the original specification directly and comparing.
 """
 
-import itertools
 
-from probability_flow import CausalGraph, Gate, IndependentEvidence
+from probability_flow import (
+    CausalGraph,
+    Definition,
+    Gate,
+    IndependentEvidence,
+    all_of,
+)
 
 #: Verbatim from the original. CPT arrays are indexed by the parents' values
 #: with the FIRST PARENT AS THE MOST SIGNIFICANT BIT.
@@ -75,12 +80,15 @@ def build() -> CausalGraph:
     H.description = (
         "The claim under debate. It is not caused by the speed and the limit -- "
         "it is another way of saying them both, which is why the arrows into it "
-        "are constitutive and its table is exactly 0 or 1."
+        "are constitutive and its rows are exactly 0 or 1."
     )
     V.constitutes(H)
     Q.constitutes(H)
-    H.set_cpd({c: (1.0 if all(c) else 0.0)
-               for c in itertools.product((False, True), repeat=2)})
+    # A `Definition`, not a hand-written table. Identical numbers -- a
+    # conjunction's rows are exactly 0 or 1 either way -- but the document then
+    # says `"operator": "all"`, so a consumer reads the node's KIND instead of
+    # reconstructing it from four rows before it can word the node.
+    H.set_cpd(Definition(all_of, over=[V, Q]))
 
     # R is CAUSED by V, and that edge is GATED by C: a miscalibrated camera
     # records much the same thing whatever the car was doing.
