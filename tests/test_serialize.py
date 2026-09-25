@@ -28,7 +28,8 @@ def the_example():
 def _structure(g):
     return (
         g.name,
-        [(v.name, v.states, v.observed, type(v).__name__) for v in g.variables],
+        [(v.name, v.description, v.states, v.observed, type(v).__name__)
+         for v in g.variables],
         sorted((e.source.name, e.target.name, e.kind) for e in g.edges()),
         sorted((v.name, type(v.cpd).__name__, tuple(v.cpd.rows()))
                for v in g.variables if v not in g.missing_cpds()),
@@ -497,3 +498,48 @@ def test_the_hole_is_a_SKELETON_with_no_cpd_to_check_against():
         v.pop("states", None)
     back = CausalGraph.from_json(json.dumps(doc))
     assert back.by_name("Temp").states == (False, True)      # silently binary
+
+
+# -- description: the other half of what a decorator writes ------------------
+
+
+def test_a_description_round_trips_and_is_omitted_when_absent():
+    """`name` and `description` are the two fields the NL wrapper writes, and
+    keeping identity separate from them is the whole reason `id` exists. Only
+    one of the two had any coverage."""
+    g = CausalGraph("desc")
+    told = g.add_variable("Dara was in the house")
+    told.description = ("Dara is the lodger. She has a key to the front door "
+                        "but not to the drawer.")
+    told.set_prior(0.3)
+    silent = g.add_variable("No description here")
+    silent.set_prior(0.5)
+
+    doc = json.loads(g.to_json())
+    by_id = {v["id"]: v for v in doc["variables"]}
+    assert by_id[told.id]["description"] == told.description
+    assert "description" not in by_id[silent.id]
+
+    back = CausalGraph.from_json(g.to_json())
+    assert back[told.id].description == told.description
+    assert back[silent.id].description is None
+    assert back.to_json() == g.to_json()
+
+
+def test_a_description_is_free_to_rewrite_and_moves_nothing():
+    """The point of the split: a decorator rewrites both fields and every
+    reference still resolves."""
+    g, *_ = the_example()
+    v = g.by_name("Dara was in the house")
+    ident, before = v.id, g.to_json()
+    v.description = "Rewritten entirely by the decorator."
+    assert v.id == ident
+    assert g[ident] is v
+    assert g.to_json() != before                  # the content moved...
+    assert json.loads(g.to_json())["edges"] == json.loads(before)["edges"]   # ...nothing else did
+
+
+def test_the_shipped_example_actually_carries_descriptions():
+    g, doc = _labelled_example()
+    described = [v for v in doc["variables"] if v.get("description")]
+    assert len(described) >= 5, "the example should show what a decorator writes"

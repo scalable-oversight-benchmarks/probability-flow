@@ -126,6 +126,28 @@ float(phish.posterior()), phish.posterior().p_true, phish.posterior().p(False)
 """)
 
 md("""
+### Names and descriptions
+
+A node carries two pieces of decorator-written content: a `name`, which is the
+proposition itself, and an optional `description`, which is everything a reader
+needs around it. Both are free to rewrite; neither is identity.
+
+**Put the context in the description rather than in the name.** The name is what
+appears in every table, every error and every diagram, so a name that is already
+a paragraph makes all three unreadable — while a description costs nothing until
+someone asks for it.
+""")
+
+py("""
+phish.description = (
+    "Marek in accounts receivable clicked a link in a spoofed invoice on the "
+    "Tuesday. IT noticed the mailbox rule three days later."
+)
+print(phish.name)
+print(" ", phish.description)
+""")
+
+md("""
 ## 2. A cause, and an effect
 
 An edge means *cause → effect*. For a variable with a **single** cause there is a
