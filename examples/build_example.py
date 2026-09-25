@@ -7,6 +7,7 @@ stays legal. See "Specified but NOT EMITTED" in docs/causal-graph-format.md.
 """
 
 
+import probability_flow
 from probability_flow import (
     CPT,
     CausalGraph,
@@ -19,7 +20,7 @@ from probability_flow import (
 def build() -> CausalGraph:
     g = CausalGraph("Did someone take the spare key?")
     g.produced_by = {
-        "library": "probability-flow 1.0.0.dev0",
+        "library": f"probability-flow {probability_flow.__version__}",
         "generator": "examples/build_example.py",
         "seed": 20260923,
     }

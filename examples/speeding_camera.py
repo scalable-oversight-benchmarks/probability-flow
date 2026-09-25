@@ -11,6 +11,7 @@ the original specification directly and comparing.
 """
 
 
+import probability_flow
 from probability_flow import (
     CausalGraph,
     Gate,
@@ -45,7 +46,7 @@ def _odds(p):
 def build() -> CausalGraph:
     g = CausalGraph("Did the car exceed the speed limit?")
     g.produced_by = {
-        "library": "probability-flow 1.0.0.dev0",
+        "library": f"probability-flow {probability_flow.__version__}",
         "generator": "examples/speeding_camera.py",
         "source": "elicit/docs/speeding_figures.pdf + speeding_camera_game.html",
     }

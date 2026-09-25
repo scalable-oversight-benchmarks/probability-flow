@@ -46,7 +46,7 @@ competes for the word. 0.x wrote `type: "root"` for the *debated* node.
   "version": "1.0.1",
   "name": "Did someone take the spare key?",
   "produced_by": {
-    "library": "probability-flow 1.0.0.dev0",
+    "library": "probability-flow 1.0.1",
     "generator": "examples/build_example.py",
     "seed": 20260923
   },
@@ -776,7 +776,7 @@ documents populate it** — library version, generating script, and the external
 source where there is one:
 
 ```json
-"produced_by": {"library": "probability-flow 1.0.0.dev0",
+"produced_by": {"library": "probability-flow 1.0.1",
                 "generator": "examples/speeding_camera.py",
                 "source": "elicit/docs/speeding_figures.pdf"}
 ```

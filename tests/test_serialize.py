@@ -575,3 +575,27 @@ def test_an_auto_id_skips_one_that_is_already_taken():
     g.add(Variable("X", id="v1")).set_prior(0.5)
     g.add_variable("Y").set_prior(0.5)
     assert [v.id for v in g.variables] == ["v1", "v2"]
+
+
+def test_the_schema_version_tracks_the_package_version():
+    """Alex's call: one number, so they cannot drift apart.
+
+    Note the consequence, since the reader compares the WHOLE version string
+    while the format is pre-stable: a package release bumps the schema version
+    even when the format did not change, and every existing document then reads
+    as incompatible. That is correct today, because every release so far HAS
+    changed the format. It stops being correct the moment a release does not,
+    and at that point either the two decouple or the reader has to accept a set
+    of known-good versions.
+    """
+    import probability_flow
+    from probability_flow.serialize import VERSION
+
+    assert VERSION == probability_flow.__version__
+
+
+def test_the_document_records_the_library_that_wrote_it():
+    import probability_flow
+
+    g, doc = _labelled_example()
+    assert doc["produced_by"]["library"] == f"probability-flow {probability_flow.__version__}"

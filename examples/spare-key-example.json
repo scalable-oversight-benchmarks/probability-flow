@@ -3,7 +3,7 @@
   "version": "1.0.1",
   "name": "Did someone take the spare key?",
   "produced_by": {
-    "library": "probability-flow 1.0.0.dev0",
+    "library": "probability-flow 1.0.1",
     "generator": "examples/build_example.py",
     "seed": 20260923
   },
