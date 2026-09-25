@@ -41,6 +41,35 @@ failures are where the design lives.
 The question: *was there an intrusion on the file server last night?*
 """)
 
+md("""
+First, make sure this notebook is reading **this checkout's** library. If another
+copy of `probability_flow` is ahead of it on `sys.path` — an older worktree, a
+different venv — the next cell fails with an `ImportError` that names a symbol
+rather than the cause.
+""")
+
+py("""
+import pathlib
+import sys
+
+root = next((p for p in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]
+             if (p / "probability_flow" / "__init__.py").exists()), None)
+if root is None:
+    raise RuntimeError("run this notebook from inside the probability-flow checkout")
+sys.path.insert(0, str(root))
+
+already = sys.modules.get("probability_flow")
+if already is not None and not already.__file__.startswith(str(root)):
+    raise RuntimeError(
+        "probability_flow is already imported from "
+        f"{already.__file__}, which is not this checkout ({root}). "
+        "Restart the kernel and run this cell first."
+    )
+
+import probability_flow
+print("using", probability_flow.__file__)
+""")
+
 py("""
 from probability_flow import (            # noqa: F401
     CPT, CausalGraph, Gate, IndependentEvidence, Table, Variable,
@@ -487,6 +516,47 @@ for leak in (1e-9, 1e-6, 1e-3):
     bits = math.log2((post / (1 - post)) / (p / (1 - p)))
     print(f"leak={leak:<7} P(x|c)={post:.6f}  {bits:5.2f} bits   "
           f"log2(prior/leak)={math.log2(p/leak):5.2f}")
+""")
+
+md("""
+### Partial reveal: the operator over what is shown
+
+A judge shown only part of a definition sees **the operator over the constituents
+that are revealed, and nothing else**. Not interpolated, not bounded: *A and B
+and C, with only A and B revealed, becomes A and B.*
+""")
+
+py("""
+full = logical.And(over=[phish, vpn, insider])
+intrusion.set_cpd(full)
+print(f"full graph, three vectors  P(intrusion) = {float(posterior(g, intrusion)):.6f}")
+
+shown = full.restricted_to([phish, vpn])
+print("restricted to two:", [p.name for p in shown.parents])
+""")
+
+md("""
+**Only `And` and `Or` restrict, and that is not a scope decision.** `Or` is
+`count >= 1`, which never mentions how many inputs there are. `And` is
+`count == n`, which restricts to "all of the ones shown" — the honest weakening.
+Every `k` ties its meaning to a particular `n`, so `Exactly(2)` over three and
+over two are *different claims*, and the smaller one asserts the hidden
+constituent is unsatisfied. Nobody said that, so it is refused rather than
+computed:
+""")
+
+py("""
+try:
+    logical.Exactly(2, over=[phish, vpn, insider]).restricted_to([phish, vpn])
+except ValueError as e:
+    print(e)
+""")
+
+md("""
+**Note the asymmetry with an unrevealed CAUSE**, because a reader will assume one
+rule generalises to the other. An unrevealed *cause* of an additive node **keeps
+its term**, folded into `baseline` by log-odds interpolation. An unrevealed
+*constituent* **loses its term** entirely. Two different rules, both deliberate.
 """)
 
 md("""
@@ -973,6 +1043,36 @@ import json
 parsed = json.loads(doc)
 for cpd in parsed["cpds"]:
     print(f'{cpd["variable"]:>5}  {cpd["cpd"]["type"]}')
+""")
+
+md("""
+A definitional node says so, and the label is **redundant and validated**: a
+reader compares it against the constitutive edges and **rejects a mismatch**. The
+edges stay authoritative; the label exists so a consumer need not scan the whole
+edge list before it can create a node, and so a *skeleton* — which has no CPDs at
+all — can still say which nodes are definitional.
+""")
+
+py("""
+for v in parsed["variables"]:
+    if v.get("definitional"):
+        print(f'{v["id"]}  definitional=True   {v["name"]}')
+
+constitutive = {e["target"] for e in parsed["edges"] if e["kind"] == "constitutive"}
+print("agrees with the constitutive edges:",
+      {v["id"] for v in parsed["variables"] if v.get("definitional")} == constitutive)
+""")
+
+py("""
+import copy
+tampered = copy.deepcopy(parsed)
+for v in tampered["variables"]:
+    if v["id"] in constitutive:
+        v["definitional"] = False       # the label now lies about the structure
+try:
+    from_json(json.dumps(tampered))
+except ValueError as e:
+    print(e)
 """)
 
 md("""
