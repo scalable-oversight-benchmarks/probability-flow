@@ -320,16 +320,16 @@ def from_json(text: str):
         raise ValueError(
             f"not a {FORMAT} document (format field is {doc.get('format')!r})"
         )
-    # The WHOLE version, not just the major. While the format is pre-stable
-    # every change to it has been breaking, so a major-only check would pass a
-    # 1.0 reader on a 1.0.1 document and then fail it on an unknown operator
-    # value, which is the confusing half of no check at all.
-    if str(doc.get("version", "")) != VERSION:
+    # Compatibility is the first two numbers. 1.0.3 reads a 1.0.9 document;
+    # neither reads a 1.1.0 one. The third number is for changes that cannot
+    # break a reader, so it never has to be consulted.
+    series = lambda v: ".".join(str(v).split(".")[:2])          # noqa: E731
+    if series(doc.get("version", "")) != series(VERSION):
         raise ValueError(
-            f"document version {doc.get('version')!r} is not {VERSION!r}. "
-            "While this format is pre-stable, any version difference is treated "
-            "as incompatible: every change so far has renamed or repurposed a "
-            "field, so an older reader cannot read a newer document."
+            f"document version {doc.get('version')!r} is not in the "
+            f"{series(VERSION)} series, which is what this reader "
+            f"({VERSION}) understands. A change to the second number means a "
+            "field was removed or repurposed."
         )
 
     g = CausalGraph(doc.get("name"))

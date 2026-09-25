@@ -60,16 +60,17 @@ competes for the word. 0.x wrote `type: "root"` for the *debated* node.
 **the seed where one exists**. The seed is what makes *"regenerate the affected
 twelve"* possible instead of *"regenerate everything"*.
 
-**While this format is pre-stable, reject any version you do not know exactly.**
-Not the major part, the whole string. The intended rule, once there are two
-readers and the format stops moving, is that adding a CPD union member, an edge
-kind or an optional field is a minor bump and stays readable, while removing or
-repurposing a field is a major bump. That rule is not in force yet, because
-every change so far has renamed or repurposed something: `weights` became
-`likelihood_ratios`, a gate's `weight` became `lr_when_gated`, the CPD tag
-`definition` became `logical`, its `all` / `any` operators became `and` / `or`,
-and `states` became optional. A `1.0` reader cannot read a `1.0.1` document, so
-a major-only check would pass and then fail somewhere less obvious.
+**Compatibility is the first two numbers.** A `1.0.3` reader reads any `1.0.x`
+document; neither reads a `1.1.x` one. The third number is reserved for changes
+that cannot break a reader, so it never has to be consulted.
+
+A change to the second number means a field was removed or repurposed. Adding a
+CPD union member, an edge kind or an optional field does not require one,
+because an unknown tag is rejected and an unknown field is ignored.
+
+The schema version and the package version are the same number, so that the two
+cannot drift apart. `1.0.1` is the first real version; nothing was published
+before it.
 
 ## Identity
 

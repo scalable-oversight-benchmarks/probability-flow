@@ -578,20 +578,24 @@ def test_an_auto_id_skips_one_that_is_already_taken():
 
 
 def test_the_schema_version_tracks_the_package_version():
-    """Alex's call: one number, so they cannot drift apart.
-
-    Note the consequence, since the reader compares the WHOLE version string
-    while the format is pre-stable: a package release bumps the schema version
-    even when the format did not change, and every existing document then reads
-    as incompatible. That is correct today, because every release so far HAS
-    changed the format. It stops being correct the moment a release does not,
-    and at that point either the two decouple or the reader has to accept a set
-    of known-good versions.
-    """
+    """Alex's call: one number, so they cannot drift apart."""
     import probability_flow
     from probability_flow.serialize import VERSION
 
     assert VERSION == probability_flow.__version__
+
+
+def test_compatibility_is_the_first_two_numbers():
+    """1.0.3 reads 1.0.9; neither reads 1.1.0."""
+    g, _ = _labelled_example()
+    doc = g.to_json()
+
+    for same_series in ('"1.0.0"', '"1.0.9"', '"1.0.47"'):
+        assert CausalGraph.from_json(doc.replace('"1.0.1"', same_series))
+
+    for other_series in ('"1.1.0"', '"2.0.1"', '"0.9.9"'):
+        with pytest.raises(ValueError, match="is not in the 1.0 series"):
+            CausalGraph.from_json(doc.replace('"1.0.1"', other_series))
 
 
 def test_the_document_records_the_library_that_wrote_it():
