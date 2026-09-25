@@ -98,11 +98,17 @@ changed.
 ## Variables
 
 ```json
+{"id": "v0",
+ "name": "Dara was in the house",
+ "description": "Dara is the lodger. She has a key to the front door but not to the drawer."}
+
 {"id": "v2",
  "name": "Weather that afternoon",
- "description": "Recorded by the station two streets away. Heavy rain keeps people indoors and makes the side door swell shut.",
+ "description": "Recorded by the station two streets away.",
  "states": ["clear", "rain", "storm"]}
 ```
+
+The first is binary, so it says nothing about its states. The second is not.
 
 - `id` is stable and opaque. Never rewrite it; never derive meaning from it.
 - `name` and `description` are decorator-written content. `description` is
@@ -112,6 +118,19 @@ changed.
 
 - `states` is an **ordered array of literals** — booleans, strings or numbers.
   Order is meaningful: it indexes CPD rows and orders every distribution.
+- **`states` is OMITTED on a binary variable, and absent means `[false, true]`.**
+  Most propositions are binary and repeating the pair on every one of them was
+  most of a document. A reader that does not implement the default sees a
+  variable with no states, so implement it.
+
+  This is the one defaulted field whose absence means something *structural*
+  rather than neutral, unlike `leak`, `when` and `definitional`. The cost: a
+  non-binary variable that omits `states` by mistake now reads as binary instead
+  of raising. In a **complete** document that is caught immediately, because its
+  CPD rows are the wrong width — `row () has 3 probabilities, expected 2`. In a
+  **skeleton** there is no CPD to contradict it, and the mistake is
+  undetectable. Documents written before this, which spell `[false, true]` out,
+  still load.
 - Binary variables use JSON `true`/`false`. Those *are* the states, not labels
   for them.
 - **`null` is reserved and is not a legal state.** That is what makes the

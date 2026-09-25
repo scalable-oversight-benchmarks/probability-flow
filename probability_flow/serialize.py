@@ -227,7 +227,11 @@ def to_json(graph, *, indent: int = 2) -> str:
 
     variables = []
     for v in graph.variables:
-        entry = {"id": v.id, "name": v.name, "states": list(v.states)}
+        entry = {"id": v.id, "name": v.name}
+        if not v.is_binary:
+            # Omitted when binary: most propositions are, and repeating
+            # [false, true] on every one of them is most of a document.
+            entry["states"] = list(v.states)
         if v.description is not None:
             entry["description"] = v.description
         if v.is_observed:
@@ -309,7 +313,7 @@ def from_json(text: str):
     from .edges import Causal, Constitutive
     from .evidence import Evidence
     from .graph import CausalGraph
-    from .variable import Definition, Variable
+    from .variable import BINARY, Definition, Variable
 
     doc = json.loads(text)
     if doc.get("format") != FORMAT:
@@ -336,7 +340,8 @@ def from_json(text: str):
     g.produced_by = dict(doc.get("produced_by", {}))
     evidence_specs = {}
     for spec in doc.get("variables", []):
-        vid, name, states = spec["id"], spec["name"], tuple(spec["states"])
+        vid, name = spec["id"], spec["name"]
+        states = tuple(spec["states"]) if "states" in spec else BINARY
         if "evidence_for" in spec:
             evidence_specs[vid] = spec
             continue
@@ -372,7 +377,9 @@ def from_json(text: str):
             raise ValueError(f"evidence node {vid!r} has no CPD in this document")
         table = cpd_spec["cpd"]["rows"]
         node = parent.add_evidence(spec.get("label", "evidence"),
-                                   outcomes=tuple(spec["states"]), table=table)
+                                   outcomes=(tuple(spec["states"])
+                                             if "states" in spec else BINARY),
+                                   table=table)
         g._reassign_id(node, vid)
         node.description = spec.get("description")
         if spec.get("name") and node.name != spec["name"]:

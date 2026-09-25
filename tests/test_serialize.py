@@ -439,3 +439,61 @@ def test_the_label_survives_a_skeleton_with_no_CPDs():
     assert [v["id"] for v in doc["variables"] if v.get("definitional")] == [d.id]
     back = CausalGraph.from_json(g.to_json())
     assert isinstance(back.by_name("D"), Definition)
+
+
+# -- `states` is omitted when binary ----------------------------------------
+
+
+def test_binary_variables_omit_states_entirely():
+    """Most propositions are binary, and repeating [false, true] on every one of
+    them was most of a document."""
+    g, doc = _labelled_example()
+    binary = [v for v in doc["variables"] if "states" not in v]
+    assert binary, "expected binary variables in the example"
+    back = CausalGraph.from_json(json.dumps(doc))
+    for spec in binary:
+        assert back[spec["id"]].states == (False, True)
+        assert back[spec["id"]].is_binary
+
+
+def test_a_multi_state_variable_still_declares_them():
+    g, doc = _labelled_example()
+    weather = next(v for v in doc["variables"] if v["name"] == "Weather that afternoon")
+    assert weather["states"] == ["clear", "rain", "storm"]
+
+
+def test_an_explicit_binary_states_list_still_loads():
+    """Back compatible in the reading direction: documents written before this
+    spell it out, and must keep working."""
+    g, doc = _labelled_example()
+    for v in doc["variables"]:
+        v.setdefault("states", [False, True])
+    back = CausalGraph.from_json(json.dumps(doc))
+    assert back.to_json() == g.to_json()          # and re-emits without them
+
+
+def test_omitting_states_on_a_multi_state_variable_is_caught_by_its_CPD():
+    """The cost of the default: absence now means binary rather than an error.
+    A complete document still catches the mistake, because the CPD rows are the
+    wrong width."""
+    g = CausalGraph("t")
+    t = g.add_variable("Temp", states=("cold", "warm", "hot"))
+    t.set_prior((0.5, 0.3, 0.2))
+    doc = json.loads(g.to_json())
+    for v in doc["variables"]:
+        v.pop("states", None)
+    with pytest.raises(ValueError, match="expected 2"):
+        CausalGraph.from_json(json.dumps(doc))
+
+
+def test_the_hole_is_a_SKELETON_with_no_cpd_to_check_against():
+    """Stated rather than discovered: in a partial document a non-binary
+    variable that omits `states` is indistinguishable from a binary one, because
+    there is nothing to contradict it."""
+    g = CausalGraph("s")
+    g.add_variable("Temp", states=("cold", "warm", "hot"))
+    doc = json.loads(g.to_json())
+    for v in doc["variables"]:
+        v.pop("states", None)
+    back = CausalGraph.from_json(json.dumps(doc))
+    assert back.by_name("Temp").states == (False, True)      # silently binary

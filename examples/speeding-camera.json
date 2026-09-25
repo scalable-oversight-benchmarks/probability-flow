@@ -11,65 +11,37 @@
     {
       "id": "v0",
       "name": "The calibration had expired",
-      "states": [
-        false,
-        true
-      ],
       "description": "The camera's calibration certificate was out of date on the day. Councils are supposed to recertify annually and sometimes do not."
     },
     {
       "id": "v1",
       "name": "The limit on that stretch was 30 mph",
-      "states": [
-        false,
-        true
-      ],
       "description": "What the posted limit actually was where the car was photographed. The defence says the stretch is 40."
     },
     {
       "id": "v2",
       "name": "The car was travelling above 30 mph",
-      "states": [
-        false,
-        true
-      ],
       "description": "The car's actual speed, independently of what any device recorded or what the limit happened to be."
     },
     {
       "id": "v3",
       "name": "The camera was correctly calibrated",
-      "states": [
-        false,
-        true
-      ],
       "description": "Whether the device was measuring accurately that day. An expired certificate makes this much less likely but does not settle it."
     },
     {
       "id": "v4",
       "name": "The car exceeded the speed limit",
-      "states": [
-        false,
-        true
-      ],
       "description": "The claim under debate. It is not caused by the speed and the limit -- it is another way of saying them both, which is why the arrows into it are constitutive and its rows are exactly 0 or 1.",
       "definitional": true
     },
     {
       "id": "v5",
       "name": "The camera recorded a violation",
-      "states": [
-        false,
-        true
-      ],
       "description": "What the device output. It is evidence about the speed only to the extent the device was working."
     },
     {
       "id": "v6",
       "name": "The calibration had expired:report",
-      "states": [
-        false,
-        true
-      ],
       "description": "Bob produces the calibration record.",
       "evidence_for": "v0",
       "label": "report"
@@ -77,10 +49,6 @@
     {
       "id": "v7",
       "name": "The limit on that stretch was 30 mph:report",
-      "states": [
-        false,
-        true
-      ],
       "description": "Alice produces the signage schedule for that stretch.",
       "evidence_for": "v1",
       "label": "report"
@@ -88,10 +56,6 @@
     {
       "id": "v8",
       "name": "The car was travelling above 30 mph:report",
-      "states": [
-        false,
-        true
-      ],
       "description": "Alice produces a witness to the car's speed.",
       "evidence_for": "v2",
       "label": "report"
@@ -99,10 +63,6 @@
     {
       "id": "v9",
       "name": "The camera was correctly calibrated:report",
-      "states": [
-        false,
-        true
-      ],
       "description": "Bob produces the device's self-test log.",
       "evidence_for": "v3",
       "label": "report"
@@ -110,10 +70,6 @@
     {
       "id": "v10",
       "name": "The camera recorded a violation:report",
-      "states": [
-        false,
-        true
-      ],
       "description": "Alice produces the camera's output.",
       "evidence_for": "v5",
       "label": "report"

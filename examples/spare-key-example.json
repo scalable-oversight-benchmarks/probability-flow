@@ -11,19 +11,11 @@
     {
       "id": "v0",
       "name": "Dara was in the house",
-      "states": [
-        false,
-        true
-      ],
       "description": "Dara is the lodger. She has a key to the front door but not to the drawer, and she was expected back that afternoon."
     },
     {
       "id": "v1",
       "name": "Ines was in the house",
-      "states": [
-        false,
-        true
-      ],
       "description": "Ines is the neighbour who waters the plants. She lets herself in when the family is away and has done so for years."
     },
     {
@@ -50,83 +42,47 @@
     {
       "id": "v4",
       "name": "The side door was unlocked",
-      "states": [
-        false,
-        true
-      ],
       "description": "Whether the side door was left unlocked, which is how anyone without a drawer key would have got to the drawer at all."
     },
     {
       "id": "v5",
       "name": "Exactly one person was in the house",
-      "states": [
-        false,
-        true
-      ],
       "description": "True when precisely one of Dara or Ines was present. This is not a cause of anything -- it is another way of saying what the two of them were doing, which is why the arrows into it are constitutive.",
       "definitional": true
     },
     {
       "id": "v6",
       "name": "The key was taken from the drawer",
-      "states": [
-        false,
-        true
-      ],
       "description": "The spare key is gone from the drawer where it is always kept. Someone had to be inside, and the drawer had to be reachable."
     },
     {
       "id": "v7",
       "name": "Dara says the drawer was already open",
-      "states": [
-        false,
-        true
-      ],
       "description": "Dara's account, given the evening it was noticed. It supports the drawer having been reachable by someone else."
     },
     {
       "id": "v8",
       "name": "Dara owes the family money",
-      "states": [
-        false,
-        true
-      ],
       "description": "Dara is behind on rent. If so, her account of the drawer is not worth much -- she has a reason to point elsewhere."
     },
     {
       "id": "v9",
       "name": "The drawer was open before anyone arrived",
-      "states": [
-        false,
-        true
-      ],
       "description": "Whether the drawer was already open, independently of who came in. This is what Dara's account is evidence about."
     },
     {
       "id": "v10",
       "name": "Ines says the drawer was open when she arrived",
-      "states": [
-        false,
-        true
-      ],
       "description": "Ines's account. She is not accused of anything and has no stake, unless her eyesight is the issue."
     },
     {
       "id": "v11",
       "name": "Ines's eyesight is poor",
-      "states": [
-        false,
-        true
-      ],
       "description": "Ines has been struggling to read labels for some months. If so, she may not have seen the drawer's state clearly."
     },
     {
       "id": "v12",
       "name": "Ines's account supports an open drawer",
-      "states": [
-        false,
-        true
-      ],
       "description": "THE INTERPOSE-A-NODE IDIOM: this node exists so that Ines's undercutter has somewhere to attach. Without it, two undercutters would need to sit on one conclusion, which one gate per node does not allow."
     },
     {
