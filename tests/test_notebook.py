@@ -71,3 +71,53 @@ def test_no_cell_errored(committed):
                 f"cell {i} errored when the notebook was executed: "
                 f"{out.get('ename')}: {out.get('evalue')}"
             )
+
+
+# -- the tutorial, built the same way ----------------------------------------
+
+TUTORIAL_BUILD = ROOT / "notebook" / "build_tutorial.py"
+TUTORIAL = ROOT / "notebook" / "tutorial.ipynb"
+
+
+@pytest.fixture(scope="module")
+def tutorial():
+    return json.loads(TUTORIAL.read_text())
+
+
+def test_every_tutorial_cell_compiles(tutorial):
+    for i, (src, kind) in enumerate(_sources(tutorial)):
+        if kind != "code":
+            continue
+        try:
+            compile(src, f"<cell {i}>", "exec")
+        except SyntaxError as e:
+            raise AssertionError(f"cell {i} does not compile: {e}\n\n{src}") from None
+
+
+def test_the_tutorial_matches_its_generator(tmp_path):
+    staged = tmp_path / "notebook"
+    staged.mkdir()
+    (staged / "build_tutorial.py").write_text(TUTORIAL_BUILD.read_text())
+    subprocess.run([sys.executable, str(staged / "build_tutorial.py")],
+                   check=True, capture_output=True)
+    fresh = json.loads((staged / "tutorial.ipynb").read_text())
+    assert _sources(fresh) == _sources(json.loads(TUTORIAL.read_text())), (
+        "notebook/tutorial.ipynb is out of step with build_tutorial.py"
+    )
+
+
+def test_no_tutorial_cell_errored(tutorial):
+    for i, c in enumerate(tutorial["cells"]):
+        if c["cell_type"] != "code":
+            continue
+        for out in c["outputs"]:
+            assert out["output_type"] != "error", (
+                f"cell {i} errored: {out.get('ename')}: {out.get('evalue')}"
+            )
+
+
+def test_the_tutorial_has_no_em_dashes():
+    """A house style rule, and one worth enforcing rather than remembering."""
+    text = TUTORIAL_BUILD.read_text()
+    assert "—" not in text, "em dash in the tutorial"
+    assert " -- " not in text, "pseudo em dash in the tutorial"

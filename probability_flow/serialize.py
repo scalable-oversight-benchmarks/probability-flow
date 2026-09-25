@@ -403,6 +403,15 @@ def from_json(text: str):
             )
         g.add_edge(src, tgt, kinds[kind])
 
+    # Restore the document's own variable order. Evidence nodes go through
+    # add_evidence in a second pass, so they arrive last no matter where the
+    # document put them, and emission follows this list. Without this, a graph
+    # whose evidence node is not last does not round-trip.
+    order = [spec["id"] for spec in doc.get("variables", [])]
+    if [v.id for v in g._variables] != order:
+        g._variables.sort(key=lambda v: order.index(v.id))
+        g._position = {id(v): i for i, v in enumerate(g._variables)}
+
     for spec in doc.get("cpds", []):
         v = _resolve(by_id, spec["variable"], "cpd")
         if isinstance(v, Evidence):

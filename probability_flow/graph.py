@@ -84,7 +84,14 @@ class CausalGraph:
         if variable.name in self._by_name:
             raise ValueError(f"a variable named {short(variable.name)!r} is already here")
         if variable.id is None:
-            variable.id = f"v{len(self._variables)}"
+            # The next UNUSED vN, not v{count}. Those differ as soon as any id
+            # was set explicitly: a document whose evidence node is not the last
+            # variable used to hand the reader an auto id that was already
+            # taken, so the graph could not round-trip at all.
+            n = len(self._variables)
+            while f"v{n}" in self._by_id:
+                n += 1
+            variable.id = f"v{n}"
         if variable.id in self._by_id:
             raise ValueError(
                 f"a variable with id {variable.id!r} is already here "

@@ -543,3 +543,35 @@ def test_the_shipped_example_actually_carries_descriptions():
     g, doc = _labelled_example()
     described = [v for v in doc["variables"] if v.get("description")]
     assert len(described) >= 5, "the example should show what a decorator writes"
+
+
+def test_a_graph_whose_evidence_node_is_not_last_round_trips():
+    """Found while writing the tutorial. to_json produced a document that
+    from_json REJECTED outright, because the reader creates evidence nodes in a
+    second pass: their auto ids collided with ids the document had already
+    used, and they landed at the end of the variable list either way.
+
+    Both shipped examples add their evidence last, which is why nothing caught
+    it.
+    """
+    g = CausalGraph("evidence in the middle")
+    a = g.add_variable("A")
+    a.set_prior(0.3)
+    a.add_evidence("cam", p_if=0.9, p_if_not=0.1)
+    c = g.add_variable("C")
+    c.set_prior(0.5)
+
+    doc = g.to_json()
+    back = CausalGraph.from_json(doc)
+    assert [v.id for v in back.variables] == [v.id for v in g.variables]
+    assert [v.name for v in back.variables] == [v.name for v in g.variables]
+    assert back.to_json() == doc
+
+
+def test_an_auto_id_skips_one_that_is_already_taken():
+    from probability_flow import Variable
+
+    g = CausalGraph("explicit first")
+    g.add(Variable("X", id="v1")).set_prior(0.5)
+    g.add_variable("Y").set_prior(0.5)
+    assert [v.id for v in g.variables] == ["v1", "v2"]
