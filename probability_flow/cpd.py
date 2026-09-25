@@ -31,6 +31,8 @@ from __future__ import annotations
 import itertools
 from abc import ABC, abstractmethod
 
+from .variable import short
+
 TOL = 1e-9
 
 
@@ -60,12 +62,12 @@ class CPD(ABC):
             where = self._label(assignment)
             if len(dist) != n:
                 raise ValueError(
-                    f"CPD for {self.child.name!r}: row {where} has {len(dist)} "
+                    f"CPD for {short(self.child.name)!r}: row {where} has {len(dist)} "
                     f"probabilities, expected {n} (one per state)"
                 )
             if any(p < -TOL or p > 1 + TOL for p in dist):
                 raise ValueError(
-                    f"CPD for {self.child.name!r}: row {where} has a probability "
+                    f"CPD for {short(self.child.name)!r}: row {where} has a probability "
                     f"outside [0, 1]: {tuple(dist)}"
                 )
             # Rows within 1e-6 of 1 are accepted AS GIVEN: the stored numbers
@@ -75,7 +77,7 @@ class CPD(ABC):
             total = sum(dist)
             if abs(total - 1.0) > 1e-6:
                 raise ValueError(
-                    f"CPD for {self.child.name!r}: row {where} sums to {total!r}, not 1"
+                    f"CPD for {short(self.child.name)!r}: row {where} sums to {total!r}, not 1"
                 )
 
     def _label(self, assignment) -> str:
@@ -113,7 +115,7 @@ class CPD(ABC):
         raise ValueError(
             f"{type(self).__name__} cannot be reordered, so it must be built in "
             "the graph's own parent order: "
-            f"({', '.join(q.name for q in parents)})"
+            f"({', '.join(short(q.name) for q in parents)})"
         )
 
     def _permutation(self, parents):
@@ -121,10 +123,10 @@ class CPD(ABC):
         mine = {id(q): i for i, q in enumerate(self.parents)}
         if set(mine) != {id(q) for q in parents}:
             raise ValueError(
-                f"CPD for {self.child.name!r} conditions on "
-                f"({', '.join(q.name for q in self.parents) or 'nothing'}) but "
+                f"CPD for {short(self.child.name)!r} conditions on "
+                f"({', '.join(short(q.name) for q in self.parents) or 'nothing'}) but "
                 f"its causes are "
-                f"({', '.join(q.name for q in parents) or 'none'}); a CPD must "
+                f"({', '.join(short(q.name) for q in parents) or 'none'}); a CPD must "
                 "condition on exactly the variable's parents."
             )
         return [mine[id(q)] for q in parents]
@@ -208,7 +210,7 @@ class CPT:
             raise ValueError(
                 "this CPT was built from a table, which already gives every row, "
                 "so there is nothing for otherwise() to fill. when() and a table "
-                "are two ways of saying the same thing -- use one or the other."
+                "are two ways of saying the same thing: use one or the other."
             )
         if self._has_default:
             raise ValueError("otherwise() was already given")
@@ -226,18 +228,18 @@ class CPT:
         for conditions, value in self._rows:
             stray = [v for v in conditions if id(v) not in by_id]
             if stray:
-                names = ", ".join(repr(v.name) for v in stray)
-                causes = ", ".join(p.name for p in parents) or "nothing"
+                names = ", ".join(repr(short(v.name)) for v in stray)
+                causes = ", ".join(short(p.name) for p in parents) or "nothing"
                 raise ValueError(
-                    f"CPD for {child.name!r}: condition mentions {names}, which "
+                    f"CPD for {short(child.name)!r}: condition mentions {names}, which "
                     f"{'is' if len(stray) == 1 else 'are'} not among its causes "
                     f"({causes})"
                 )
             missing = [p for p in parents if p not in conditions]
             if missing:
-                names = ", ".join(repr(p.name) for p in missing)
+                names = ", ".join(repr(short(p.name)) for p in missing)
                 raise ValueError(
-                    f"CPD for {child.name!r}: condition "
+                    f"CPD for {short(child.name)!r}: condition "
                     f"{{{_show(conditions)}}} does not say what {names} "
                     f"{'is' if len(missing) == 1 else 'are'}. Either name every "
                     "cause, or use otherwise() for the rest."
@@ -245,7 +247,7 @@ class CPT:
             key = tuple(p.index(conditions[p]) for p in parents)
             if key in rows:
                 raise ValueError(
-                    f"CPD for {child.name!r}: two rows both describe "
+                    f"CPD for {short(child.name)!r}: two rows both describe "
                     f"{{{_show(conditions)}}}"
                 )
             rows[key] = value
@@ -259,8 +261,8 @@ class CPT:
         """Resolve the `causes=`/`table=` form, permuting into parent order."""
         given, actual = self._causes, parents
         if {id(c) for c in given} != {id(p) for p in actual}:
-            extra = [c.name for c in given if c not in actual]
-            missing = [p.name for p in actual if p not in given]
+            extra = [short(c.name) for c in given if c not in actual]
+            missing = [short(p.name) for p in actual if p not in given]
             detail = []
             if extra:
                 detail.append(f"{', '.join(repr(n) for n in extra)} "
@@ -268,10 +270,11 @@ class CPT:
             if missing:
                 detail.append(f"{', '.join(repr(n) for n in missing)} "
                               f"{'is' if len(missing) == 1 else 'are'} missing")
-            causes = ", ".join(p.name for p in actual) or "nothing"
+            causes = ", ".join(short(p.name) for p in actual) or "nothing"
             raise ValueError(
-                f"CPD for {child.name!r}: causes=[{', '.join(c.name for c in given)}] "
-                f"does not match its actual causes ({causes}) -- "
+                f"CPD for {short(child.name)!r}: causes="
+                f"[{', '.join(short(c.name) for c in given)}] "
+                f"does not match its actual causes ({causes}): "
                 f"{'; '.join(detail)}"
             )
 
@@ -298,16 +301,16 @@ def _walk(table, causes, child, prefix=()):
     head, rest = causes[0], causes[1:]
     if isinstance(table, (str, bytes)) or not hasattr(table, "__len__"):
         raise ValueError(
-            f"CPD for {child.name!r}: table={table!r} where "
+            f"CPD for {short(child.name)!r}: table={table!r} where "
             f"{len(causes)} more level{'' if len(causes) == 1 else 's'} of nesting "
             f"{'was' if len(causes) == 1 else 'were'} expected, indexed by "
-            f"{', '.join(c.name for c in causes)}"
+            f"{', '.join(short(c.name) for c in causes)}"
         )
     if len(table) != len(head.states):
         raise ValueError(
-            f"CPD for {child.name!r}: a level indexed by {head.name!r} has "
+            f"CPD for {short(child.name)!r}: a level indexed by {short(head.name)!r} has "
             f"{len(table)} entr{'y' if len(table) == 1 else 'ies'}, but "
-            f"{head.name!r} has {len(head.states)} states {head.states}"
+            f"{short(head.name)!r} has {len(head.states)} states {head.states}"
         )
     for i, sub in enumerate(table):
         yield from _walk(sub, rest, child, prefix + (i,))
@@ -339,7 +342,7 @@ class Table(CPD):
             )
             if assignment in self._rows:
                 raise ValueError(
-                    f"CPD for {self.child.name!r}: two rows both describe "
+                    f"CPD for {short(self.child.name)!r}: two rows both describe "
                     f"{self._label(assignment)}"
                 )
             self._rows[assignment] = self._normalise_value(assignment, value)
@@ -349,7 +352,7 @@ class Table(CPD):
             shown = ", ".join(self._label(a) for a in missing[:4])
             more = f" (and {len(missing) - 4} more)" if len(missing) > 4 else ""
             raise ValueError(
-                f"CPD for {self.child.name!r} is missing {len(missing)} row(s): "
+                f"CPD for {short(self.child.name)!r} is missing {len(missing)} row(s): "
                 f"{shown}{more}. Every combination of the causes needs a row."
             )
         self.validate()
@@ -369,9 +372,9 @@ class Table(CPD):
         if not isinstance(key, tuple):
             key = (key,)
         if len(key) != len(self.parents):
-            causes = ", ".join(p.name for p in self.parents) or "none"
+            causes = ", ".join(short(p.name) for p in self.parents) or "none"
             raise ValueError(
-                f"CPD for {self.child.name!r}: row key {key!r} has {len(key)} "
+                f"CPD for {short(self.child.name)!r}: row key {key!r} has {len(key)} "
                 f"entr{'y' if len(key) == 1 else 'ies'} but there "
                 f"{'is' if len(self.parents) == 1 else 'are'} "
                 f"{len(self.parents)} cause(s) ({causes})"
@@ -384,16 +387,16 @@ class Table(CPD):
                 dist = tuple(float(x) for x in value)
             except TypeError:
                 raise TypeError(
-                    f"CPD for {self.child.name!r}: row {self._label(assignment)} is "
+                    f"CPD for {short(self.child.name)!r}: row {self._label(assignment)} is "
                     f"{value!r}; expected a probability or one per state"
                 ) from None
             return dist
         p = float(value)
         if not self.child.is_binary:
             raise ValueError(
-                f"CPD for {self.child.name!r}: row {self._label(assignment)} is a "
-                f"single number, but {self.child.name!r} has "
-                f"{len(self.child.states)} states -- give a probability per state"
+                f"CPD for {short(self.child.name)!r}: row {self._label(assignment)} is a "
+                f"single number, but {short(self.child.name)!r} has "
+                f"{len(self.child.states)} states: give a probability per state"
             )
         return (1.0 - p, p)
 
@@ -406,5 +409,5 @@ class Table(CPD):
     def __repr__(self) -> str:
         if not self.parents:
             return f"Table.prior({self.child.name!r}, {self._rows[()]})"
-        names = ", ".join(p.name for p in self.parents)
+        names = ", ".join(short(p.name) for p in self.parents)
         return f"Table({self.child.name!r} | {names}; {len(self._rows)} rows)"

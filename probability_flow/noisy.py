@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from .cpd import CPD
 from .logical import _REQUIRED, _satisfying_indices
+from .variable import short
 
 
 class _NoisyCPD(CPD):
@@ -58,14 +59,14 @@ class _NoisyCPD(CPD):
         Its keys ARE the inputs: there is no separate list, and no default, so
         every input has to carry a number. That is deliberate. When the list and
         the dict were separate, an omitted key silently took a default meaning
-        something DIFFERENT in each class -- inert in Or, and still-required in
-        And -- which is correct arithmetic and an invitation to a typo.
+        something DIFFERENT in each class: inert in Or, and still-required in And,
+        which is correct arithmetic and an invitation to a typo.
 
         A key is a variable, or a (variable, when) pair naming the states that
         satisfy it. `when` must be HASHABLE there, so a tuple rather than a set:
         `(temp, ("warm", "hot"))`. That is the one cost of keying by the input --
-        `logical.*` takes `over=[...]` and accepts a set quite happily -- and it
-        is worth knowing because the failure is a bare `TypeError: unhashable
+        `logical.*` takes `over=[...]` and accepts a set quite happily. It is worth
+        knowing because the failure is a bare `TypeError: unhashable
         type: 'set'` raised by the dict literal, before this class sees anything.
         """
         activations = dict(activations)
@@ -88,7 +89,7 @@ class _NoisyCPD(CPD):
         for variable, a in zip(parents, values):
             if not 0.0 <= a <= 1.0:
                 raise ValueError(
-                    f"the activation for {variable.name!r} must be a probability "
+                    f"the activation for {short(variable.name)!r} must be a probability "
                     f"in [0, 1] (got {a}); it is P(this input does its job | it "
                     "is satisfied)"
                 )
@@ -101,7 +102,7 @@ class _NoisyCPD(CPD):
     def for_child(self, child):
         if not child.is_binary:
             raise ValueError(
-                f"{child.name!r} has states {child.states}; {type(self).__name__} is a "
+                f"{short(child.name)!r} has states {child.states}; {type(self).__name__} is a "
                 "true/false mechanism, so a multi-state child has no 'did its "
                 "job'. Use a Table."
             )

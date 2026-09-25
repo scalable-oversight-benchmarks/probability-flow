@@ -98,7 +98,7 @@ md("""
 
 py("""
 phish.set_prior(0.04)
-g.cpd(phish)
+phish.cpd
 """)
 
 md("""
@@ -225,7 +225,7 @@ with warnings.catch_warnings(record=True) as caught:
 print(caught[0].message)
 print()
 print(f"P(kid) before {before:.6f}, after {float(kid.posterior()):.6f}")
-print("LR of the new parent:", demo_ext.cpd(kid).likelihood_ratio(d2))
+print("LR of the new parent:", kid.cpd.likelihood_ratio(d2))
 """)
 
 md("""
@@ -241,6 +241,10 @@ is now advice rather than a wall.
 md("""
 ## 4. Two ways to write a CPD
 
+`CPT` takes **either** form: `CPT()` then `.when(...)` / `.otherwise(...)`, or
+`CPT(causes=[...], table=[...])` in one call. Those are the only two; there is
+nothing else to pass.
+
 **Row-wise**, naming each condition. Order-independent, and it says what it
 means. `.otherwise()` fills every row you did not name, which is the common
 shape — a few interesting rows and a default.
@@ -253,7 +257,7 @@ odd_login.set_cpd(CPT()
     .when({phish: False, vpn: True },  0.25)
     .otherwise(0.02))
 
-dict(g.cpd(odd_login).rows())
+dict(odd_login.cpd.rows())
 """)
 
 md("""
@@ -264,37 +268,22 @@ order. `table[phish][vpn]`.
 py("""
 odd_login.set_cpd(CPT(causes=[phish, vpn], table=[[0.02, 0.25],
                                                  [0.70, 0.85]]))
-dict(g.cpd(odd_login).rows())
+dict(odd_login.cpd.rows())
 """)
 
 md("""
 ### Why naming the causes is what makes the dense form safe
 
-The table is permuted into the graph's own parent order on the way in. So the
-**reversed** cause order with a **transposed** table is the same CPD — you do
-not have to know, or care, which order the edges happened to be added in.
-""")
-
-py("""
-before = float(odd_login.posterior())
-
-odd_login.set_cpd(CPT(causes=[vpn, phish], table=[[0.02, 0.70],     # transposed
-                                                  [0.25, 0.85]]))
-
-after = float(odd_login.posterior())
-print(f"{before:.10f}  vs  {after:.10f}   identical: {before == after}")
+The table is permuted into the graph's own parent order on the way in, so the
+**reversed** cause order with a **transposed** table is the same CPD. You do not
+have to know, or care, which order the edges happened to be added in — which is
+just as well, since parent order is the graph's and not yours.
 """)
 
 md("""
-A positional dict is accepted too, keyed by tuples of parent **states** in the
-graph's parent order. It is the terse one and the easy one to get wrong, because
-nothing in it says which parent is indexed first:
-""")
-
-py("""
-odd_login.set_cpd({(False, False): 0.02, (False, True): 0.25,
-                   (True,  False): 0.70, (True,  True): 0.85})
-float(odd_login.posterior())
+*A positional dict keyed by tuples of parent states is also accepted. It is the
+terse one and the easy one to get wrong, because nothing in it says which parent
+is indexed first, so it is a footnote rather than a recommendation.*
 """)
 
 md("""
@@ -382,11 +371,11 @@ And a CPD that is a **predicate**, not a table:
 
 py("""
 intrusion.set_cpd(logical.Or(over=[phish, vpn, insider]))
-g.cpd(intrusion)
+intrusion.cpd
 """)
 
 py("""
-for assignment, dist in g.cpd(intrusion).as_table().rows():
+for assignment, dist in intrusion.cpd.as_table().rows():
     print(assignment, "->", dist)
 """)
 
@@ -402,7 +391,7 @@ vectors = [phish, vpn, insider]
 for operator in (logical.And(vectors), logical.Or(vectors), logical.AtLeast(2, vectors),
                  logical.Exactly(1, vectors), logical.AtMost(1, vectors)):
     intrusion.set_cpd(operator)
-    true_rows = [a for a, d in g.cpd(intrusion).as_table().rows() if d[1] == 1.0]
+    true_rows = [a for a, d in intrusion.cpd.as_table().rows() if d[1] == 1.0]
     print(f"{str(operator):12} true for {len(true_rows)} of 8 rows: {true_rows}")
 """)
 
@@ -448,7 +437,7 @@ for v in (a, b, t):
     v.constitutes(d)
 d.set_cpd(logical.And(over=[a, (b, False), (t, {"normal", "spike"})]))
 
-for assignment, dist in demo.cpd(d).as_table().rows():
+for assignment, dist in d.cpd.as_table().rows():
     if dist[1] == 1.0:
         print("satisfied when:", assignment)
 """)
@@ -575,10 +564,10 @@ for v in (intrusion, maintenance, calibrated):
     v.causes(alert)                           # ALL the parents, before any numbers
 
 alert.set_cpd(IndependentEvidence(
-    baseline=0.02,                            # P(alert) with none of them
+    baseline=0.02,          # a PROBABILITY: P(alert) with every cause false
     likelihood_ratios={intrusion: 60.0, maintenance: 4.0, calibrated: 1.0},
 ))
-for assignment, dist in g.cpd(alert).as_table().rows():
+for assignment, dist in alert.cpd.as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
 """)
 
@@ -612,7 +601,7 @@ both just tables. Only one of them is an `IndependentEvidence`.
 """)
 
 py("""
-rows = dict(g.cpd(alert).as_table().rows())
+rows = dict(alert.cpd.as_table().rows())
 import math
 lo = lambda q: math.log(q / (1 - q))
 interaction = (lo(rows[(1, 1, 0)][1]) - lo(rows[(1, 0, 0)][1])
@@ -641,7 +630,7 @@ for v in (permit, inspection, bond):
     v.causes(works)
 
 works.set_cpd(noisy.And({permit: 0.95, inspection: 0.9, bond: 0.99}))
-for assignment, dist in gates.cpd(works).as_table().rows():
+for assignment, dist in works.cpd.as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
 """)
 
@@ -662,7 +651,7 @@ ring = alarm_g.add_variable("the alarm rings")
 burg.causes(ring); quake.causes(ring)
 
 ring.set_cpd(noisy.Or({burg: 0.9, quake: 0.3}, leak=0.001))
-for assignment, dist in alarm_g.cpd(ring).as_table().rows():
+for assignment, dist in ring.cpd.as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
 """)
 
@@ -685,7 +674,7 @@ def rows_of(cpd_for, definitional):
         node = h.add_variable("node")
         p.causes(node); q.causes(node)
     node.set_cpd(cpd_for([p, q]))
-    return dict(h.cpd(node).as_table().rows())
+    return dict(node.cpd.as_table().rows())
 
 same_and = rows_of(lambda ps: noisy.And({ps[0]: 1.0, ps[1]: 1.0}), False)
 det_and = rows_of(lambda ps: logical.And(over=ps), True)
@@ -746,7 +735,7 @@ precisely what destroys the neutral element.**
 """)
 
 py("""
-before = dict(gates.cpd(works).as_table().rows())[(1, 1, 1)][1]
+before = dict(works.cpd.as_table().rows())[(1, 1, 1)][1]
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     audit = gates.add_variable("audit passed")
@@ -756,7 +745,7 @@ print(caught[0].message)
 print()
 works.set_cpd(noisy.And(activations={permit: 0.95, inspection: 0.9,
                                     bond: 0.99, audit: 1.0}))
-after = dict(gates.cpd(works).as_table().rows())
+after = dict(works.cpd.as_table().rows())
 print(f"all four satisfied:      {after[(1, 1, 1, 1)][1]:.6f}  (was {before:.6f})")
 print(f"the newcomer unsatisfied: {after[(1, 1, 1, 0)][1]:.6f}  <- not the identity")
 """)

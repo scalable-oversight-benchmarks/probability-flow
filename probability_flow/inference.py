@@ -17,8 +17,10 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from .variable import short
+
 if TYPE_CHECKING:                    # import cycle at runtime, fine for annotations
-    from .variable import Variable
+    from .variable import Variable, short
 
 # 2**22 joint states ~ 4M rows: about a second, and a clear line to refuse past.
 MAX_JOINT_STATES = 1 << 22
@@ -52,7 +54,7 @@ class Distribution:
         """P(variable = its last state), the usual question of a binary variable."""
         if not self.variable.is_binary:
             raise ValueError(
-                f"{self.variable.name!r} has states {self.variable.states}; ask for a "
+                f"{short(self.variable.name)!r} has states {self.variable.states}; ask for a "
                 "specific one with .p(state)"
             )
         return self.probabilities[1]
@@ -67,7 +69,7 @@ class Distribution:
         """
         if not self.variable.is_binary:
             raise TypeError(
-                f"{self.variable.name!r} has states {self.variable.states}, so there "
+                f"{short(self.variable.name)!r} has states {self.variable.states}, so there "
                 "is no single probability to take. Use .p(state) for one of them, or "
                 ".probabilities for all."
             )
@@ -256,7 +258,7 @@ def _dropped_marginal(graph, node, totals, total) -> Distribution:
     parents = graph.parents(node)
     if len(parents) != 1:                      # unreachable via add_evidence
         raise AssertionError(
-            f"{node.name!r} is an Evidence node with {len(parents)} parents; the "
+            f"{short(node.name)!r} is an Evidence node with {len(parents)} parents; the "
             "dropped-marginal recovery assumes exactly one. add_evidence creates "
             "exactly one edge and graph.add refuses hand-built Evidence nodes, so "
             "reaching this means one of those guards was bypassed."

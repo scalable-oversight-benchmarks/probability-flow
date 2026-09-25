@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import json
 
+from .variable import short
+
 FORMAT = "probability-flow/causal-graph"
 VERSION = "1.0"
 
@@ -124,8 +126,8 @@ def _cpd_json(graph, variable) -> dict:
             "rows": _rows_json(cpd, parents, variable),
         }
     raise TypeError(
-        f"no serialisation for {type(cpd).__name__} (the CPD of {variable.name!r}). "
-        "The format is a tagged union and this class has no tag yet -- add one "
+        f"no serialisation for {type(cpd).__name__} (the CPD of {short(variable.name)!r}). "
+        "The format is a tagged union and this class has no tag yet: add one "
         "rather than falling back on as_table(), which would silently discard "
         "whatever structure the class carries."
     )
@@ -176,7 +178,7 @@ def _check_constitutive_zeros(graph) -> None:
     from .edges import Constitutive
     from .logical import Logical
     from .noisy import _NoisyCPD
-    from .variable import Definition
+    from .variable import Definition, short
 
     incomplete = {id(v) for v in graph.missing_cpds()}
     for v in graph.variables:
@@ -203,9 +205,9 @@ def _check_constitutive_zeros(graph) -> None:
                         for par, i in zip(graph.parents(v), assignment)
                     )
                     raise ValueError(
-                        f"{v.name!r} is definitional and row ({where}) holds "
+                        f"{short(v.name)!r} is definitional and row ({where}) holds "
                         f"{p!r} for state {v.states[state_i]!r}. A cell the "
-                        "definition makes impossible must be exactly 0.0 -- a "
+                        "definition makes impossible must be exactly 0.0: a "
                         "near-zero there is a different object: perturbing an "
                         "exact zero by 1e-6 can move a deductive answer by 0.6."
                     )
@@ -287,7 +289,7 @@ def _rows_from_json(rows, parents):
         if not isinstance(node, list) or len(node) != expected:
             raise ValueError(
                 f"rows: expected {expected} entries at depth {len(prefix)} "
-                f"(indexed by {parents[len(prefix)].name!r}), got "
+                f"(indexed by {short(parents[len(prefix)].name)!r}), got "
                 f"{len(node) if isinstance(node, list) else type(node).__name__}"
             )
         for i, sub in enumerate(node):
@@ -460,9 +462,9 @@ def from_json(text: str):
         actual = g.parents(v)
         if set(map(id, declared)) != set(map(id, actual)):
             raise ValueError(
-                f"CPD for {v.name!r} declares parents "
-                f"{[p.name for p in declared]} but its edges give "
-                f"{[p.name for p in actual]}"
+                f"CPD for {short(v.name)!r} declares parents "
+                f"{[short(p.name) for p in declared]} but its edges give "
+                f"{[short(p.name) for p in actual]}"
             )
         rows = _rows_from_json(cpd["rows"], declared)
         from .cpd import Table

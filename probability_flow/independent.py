@@ -34,6 +34,7 @@ from __future__ import annotations
 import math
 
 from .cpd import CPD
+from .variable import short
 
 
 class Gate:
@@ -138,7 +139,7 @@ class IndependentEvidence(CPD):
         for variable, lr in ratios.items():
             if not lr > 0.0:
                 raise ValueError(
-                    f"likelihood ratio for {variable.name!r} must be > 0 (got {lr})"
+                    f"likelihood ratio for {short(variable.name)!r} must be > 0 (got {lr})"
                 )
 
         gates = [gates] if isinstance(gates, Gate) else list(gates)
@@ -157,22 +158,22 @@ class IndependentEvidence(CPD):
         for gate in gates:
             if gate.source is gate.modulates:
                 raise ValueError(
-                    f"{gate.source.name!r} cannot gate its own edge")
+                    f"{short(gate.source.name)!r} cannot gate its own edge")
             if gate.modulates not in ratios:
                 raise ValueError(
-                    f"{gate.modulates.name!r} is gated but carries no likelihood "
+                    f"{short(gate.modulates.name)!r} is gated but carries no likelihood "
                     "ratio, so there is nothing for the gate to select. Give it "
                     "one, or gate a different input."
                 )
             if not gate.source.is_binary:
                 raise ValueError(
-                    f"gate {gate.source.name!r} has states {gate.source.states}; "
+                    f"gate {short(gate.source.name)!r} has states {gate.source.states}; "
                     "only binary gates are supported. The multiplexer generalises "
                     "to one LR per gate state, but that is not built."
                 )
             if id(gate.modulates) in modulated:
                 raise ValueError(
-                    f"two gates both modulate the {gate.modulates.name!r} edge. "
+                    f"two gates both modulate the {short(gate.modulates.name)!r} edge. "
                     "One gate per EDGE: two on one edge would need a rule for "
                     "combining them, and that is a modelling decision rather "
                     "than an arithmetic one. Put the compound condition in an "
@@ -196,7 +197,7 @@ class IndependentEvidence(CPD):
         """Bind to `child`. Written before the node exists, like the others."""
         if not child.is_binary:
             raise ValueError(
-                f"{child.name!r} has states {child.states}; independent evidence "
+                f"{short(child.name)!r} has states {child.states}; independent evidence "
                 "is additive in LOG-ODDS, which is a two-state notion, so a child "
                 "with more states has no single odds to add to. Use a Table."
             )
@@ -251,5 +252,5 @@ class IndependentEvidence(CPD):
     def __repr__(self) -> str:
         g = "".join(f", {gate!r}" for gate in self.gates)
         return (f"IndependentEvidence({self.child.name!r} | "
-                f"{', '.join(p.name for p in self.parents)}; "
+                f"{', '.join(short(p.name) for p in self.parents)}; "
                 f"baseline={self.baseline}{g})")

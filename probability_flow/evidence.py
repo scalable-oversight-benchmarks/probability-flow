@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import math
 
-from .variable import Variable
+from .variable import Variable, short
 
 
 class Evidence(Variable):
@@ -71,14 +71,14 @@ class Evidence(Variable):
         """
         if not self.is_binary:
             raise ValueError(
-                f"{self.name!r} has outcomes {self.states}, so {what} is not a "
+                f"{short(self.name)!r} has outcomes {self.states}, so {what} is not a "
                 "single number; read the CPD directly"
             )
         if not self.about.is_binary:
             raise ValueError(
-                f"{self.about.name!r} has states {self.about.states}, so {what} is "
+                f"{short(self.about.name)!r} has states {self.about.states}, so {what} is "
                 f"not defined: there is no single 'given {self.about.name} holds'. "
-                "Read the CPD directly -- it has one row per state."
+                "Read the CPD directly: it has one row per state."
             )
 
     @property

@@ -45,6 +45,7 @@ can attack.
 from __future__ import annotations
 
 from .cpd import CPD
+from .variable import short
 
 _REQUIRED = object()
 
@@ -135,7 +136,7 @@ class Logical(CPD):
         """Bind to `child`. A definition is written before the node exists."""
         if not child.is_binary:
             raise ValueError(
-                f"{child.name!r} has states {child.states}; a definition is a "
+                f"{short(child.name)!r} has states {child.states}; a definition is a "
                 "predicate, so it is true or false. Give a multi-state node a "
                 "Table, or model the predicate as a binary node of its own."
             )
@@ -321,7 +322,7 @@ def _satisfying_indices(variable, when):
     if when is _REQUIRED:
         if not variable.is_binary:
             raise ValueError(
-                f"{variable.name!r} has states {variable.states}, so 'satisfied' "
+                f"{short(variable.name)!r} has states {variable.states}, so 'satisfied' "
                 f"is not obvious: say which states count, e.g. "
                 f"({variable.name}, {variable.states[-1]!r}). Only a binary "
                 "variable defaults to True."
@@ -334,7 +335,7 @@ def _satisfying_indices(variable, when):
 
     if not when:
         raise ValueError(
-            f"no state of {variable.name!r} satisfies the constituent, so it can "
+            f"no state of {short(variable.name)!r} satisfies the constituent, so it can "
             "never contribute; drop it rather than writing it in as dead weight"
         )
     indices = []
@@ -342,11 +343,11 @@ def _satisfying_indices(variable, when):
         i = variable.index(state)         # by value, and it raises on a stranger
         if i in indices:
             raise ValueError(
-                f"state {state!r} of {variable.name!r} is listed twice")
+                f"state {state!r} of {short(variable.name)!r} is listed twice")
         indices.append(i)
     if len(indices) == len(variable.states):
         raise ValueError(
-            f"every state of {variable.name!r} satisfies the constituent, so the "
+            f"every state of {short(variable.name)!r} satisfies the constituent, so the "
             "operator cannot see it. Drop it, or name the states that count."
         )
     return tuple(sorted(indices))
@@ -362,12 +363,12 @@ def _bind(cpd, child, parents):
     declared = {id(p) for p in cpd.parents}
     actual = {id(p) for p in parents}
     if declared != actual:
-        missing = [p.name for p in parents if id(p) not in declared]
-        extra = [p.name for p in cpd.parents if id(p) not in actual]
+        missing = [short(p.name) for p in parents if id(p) not in declared]
+        extra = [short(p.name) for p in cpd.parents if id(p) not in actual]
         raise ValueError(
-            f"the {type(cpd).__name__} for {child.name!r} is over "
-            f"[{', '.join(p.name for p in cpd.parents)}] but its inputs "
-            f"are [{', '.join(p.name for p in parents)}]"
+            f"the {type(cpd).__name__} for {short(child.name)!r} is over "
+            f"[{', '.join(short(p.name) for p in cpd.parents)}] but its inputs "
+            f"are [{', '.join(short(p.name) for p in parents)}]"
             + (f"; missing {missing}" if missing else "")
             + (f"; not an input: {extra}" if extra else "")
             + ". Every input edge must appear, and only those."

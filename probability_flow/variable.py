@@ -22,6 +22,17 @@ from __future__ import annotations
 #: every caller would reach for first.
 BINARY: "tuple[bool, bool]" = (False, True)
 
+
+def short(name, limit: int = 30) -> str:
+    """A node name clipped for an error message.
+
+    Names here are whole sentences, and quoting one unclipped in the middle of a
+    message makes the message unreadable. 30 characters keeps enough to
+    recognise which node is meant.
+    """
+    name = str(name)
+    return name if len(name) <= limit else name[: limit - 1] + "\u2026"
+
 #: `None` is reserved. A variable's states may be anything else: booleans,
 #: strings, numbers, whatever reads best for the model: and the library is
 #: agnostic about which. `None` alone is special, because it is what an
@@ -70,7 +81,7 @@ class Variable:
                 f"{name!r}: None is reserved and cannot be a state. It is what an "
                 "unobserved observation reads as, so a state named None would be "
                 "indistinguishable from nobody having looked. Every other value is "
-                "fine -- use a string, a number, or anything else that reads well."
+                "fine: use a string, a number, or anything else that reads well."
             )
         # The private slots directly: `name` and `id` are properties whose
         # setters talk to the graph, and there is no graph yet.
@@ -136,7 +147,7 @@ class Variable:
                 f"{self._name!r} already has id {self._id!r} and belongs to a "
                 "graph; ids are stable by construction. That stability is what "
                 "lets a consumer rename and describe nodes without invalidating "
-                "references -- set `name` or `description` instead."
+                "references: set `name` or `description` instead."
             )
         self._id = new
 
@@ -169,7 +180,7 @@ class Variable:
         """
         if state is None:
             raise ValueError(
-                f"{self.name!r}: None is not a state -- it is reserved for an "
+                f"{short(self.name)!r}: None is not a state: it is reserved for an "
                 "unobserved observation"
             )
         wanted_bool = isinstance(state, bool)
@@ -180,13 +191,13 @@ class Variable:
                 return i
         if wanted_bool:
             raise ValueError(
-                f"{self.name!r} has states {self.states}; a bool is only meaningful "
+                f"{short(self.name)!r} has states {self.states}; a bool is only meaningful "
                 "for a variable whose states are True and False. (True == 1 in "
                 "Python, so this would otherwise have silently matched a numeric "
                 "state.)"
             )
         raise KeyError(
-            f"{self.name!r} has no state {state!r}; states are {self.states}. "
+            f"{short(self.name)!r} has no state {state!r}; states are {self.states}. "
             "States are given by value, never by position."
         )
 
@@ -231,7 +242,7 @@ class Variable:
     def graph(self):
         if self._graph is None:
             raise ValueError(
-                f"{self.name!r} has not been added to a graph yet; use "
+                f"{short(self.name)!r} has not been added to a graph yet; use "
                 "graph.add(variable) or graph.add_variable(name)"
             )
         return self._graph
@@ -250,19 +261,19 @@ class Variable:
         if p_if is not None or p_if_not is not None:
             if p_if is None or p_if_not is None:
                 raise ValueError(
-                    f"{self.name!r}.causes({effect.name!r}, ...): give both p_if and "
+                    f"{short(self.name)!r}.causes({short(effect.name)!r}, ...): give both p_if and "
                     "p_if_not, or neither"
                 )
             # checked BEFORE the edge is added, so this is the error you actually
             # meet rather than a later guard firing on the same mistake
             existing = [p for p in self.graph.parents(effect) if p is not self]
             if existing:
-                others = ", ".join(p.name for p in existing)
+                others = ", ".join(short(p.name) for p in existing)
                 raise ValueError(
-                    f"cannot set {effect.name!r} from the {self.name!r} edge alone: "
+                    f"cannot set {short(effect.name)!r} from the {short(self.name)!r} edge alone: "
                     f"it is also caused by {others}. Two causes need a rule for how "
-                    f"they combine, which two numbers cannot express -- set "
-                    f"{effect.name!r}'s CPD over all its causes instead."
+                    f"they combine, which two numbers cannot express: set "
+                    f"{short(effect.name)!r}'s CPD over all its causes instead."
                 )
             # build and validate before mutating, so a bad pair does not leave a
             # dangling edge behind
@@ -309,11 +320,11 @@ class Variable:
         # not before the first mutation in this function.
         if isinstance(self, Evidence):
             raise ValueError(
-                f"{self.name!r} is an observation, so it cannot carry one of its "
-                f"own. What an instrument reads is directly observable -- "
+                f"{short(self.name)!r} is an observation, so it cannot carry one of its "
+                f"own. What an instrument reads is directly observable: "
                 f"{self.name}.observe(...) records it. If you want to model "
                 f"uncertainty ABOUT the instrument, that is a new explicit "
-                f"variable (its calibration, say) with {self.name!r} among its "
+                f"variable (its calibration, say) with {short(self.name)!r} among its "
                 "effects."
             )
 
@@ -321,7 +332,8 @@ class Variable:
         name = f"{self.name}:{label}"
         if self.has_evidence:
             raise ValueError(
-                f"{self.name!r} already has virtual evidence ({self.evidence.name!r}). "
+                f"{short(self.name)!r} already has virtual evidence "
+                f"({short(self.evidence.name)!r}). "
                 "A variable carries at most one, so that `.evidence` always means the "
                 "same thing. For a second source of evidence, add an ordinary effect "
                 "with causes() and observe that."
@@ -330,28 +342,28 @@ class Variable:
         categorical = outcomes is not None or table is not None
         if binary == categorical:
             raise ValueError(
-                f"{self.name!r}.add_evidence({label!r}): give either "
+                f"{short(self.name)!r}.add_evidence({label!r}): give either "
                 "p_if/p_if_not (a binary observation) or outcomes/table (a "
                 "categorical one), not both and not neither"
             )
         if binary:
             if p_if is None or p_if_not is None:
                 raise ValueError(
-                    f"{self.name!r}.add_evidence({label!r}): give both p_if and "
+                    f"{short(self.name)!r}.add_evidence({label!r}): give both p_if and "
                     "p_if_not, or neither"
                 )
             if not self.is_binary:
                 raise ValueError(
-                    f"{self.name!r}.add_evidence({label!r}): p_if/p_if_not describe "
-                    f"an observation of a TRUE/FALSE variable, but {self.name!r} has "
+                    f"{short(self.name)!r}.add_evidence({label!r}): p_if/p_if_not describe "
+                    f"an observation of a TRUE/FALSE variable, but {short(self.name)!r} has "
                     f"states {self.states}. Give outcomes and a table with one "
-                    f"distribution per state of {self.name!r}."
+                    f"distribution per state of {short(self.name)!r}."
                 )
             node = Evidence(self, label, name)
         else:
             if outcomes is None or table is None:
                 raise ValueError(
-                    f"{self.name!r}.add_evidence({label!r}): a categorical "
+                    f"{short(self.name)!r}.add_evidence({label!r}): a categorical "
                     "observation needs both outcomes and table"
                 )
             node = Evidence(self, label, name, states=tuple(outcomes))
@@ -388,7 +400,7 @@ class Variable:
             if isinstance(c, Evidence):
                 return c
         raise ValueError(
-            f"{self.name!r} has no virtual evidence; declare it first with "
+            f"{short(self.name)!r} has no virtual evidence; declare it first with "
             f"{self.name}.add_evidence(p_if=..., p_if_not=...)"
         )
 

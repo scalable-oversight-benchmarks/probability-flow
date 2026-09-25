@@ -24,7 +24,7 @@ import warnings
 from .cpd import CPD, CPT, Table
 from .edges import Causal, Constitutive, Edge
 from .logical import _bind as _bind_unbound
-from .variable import BINARY, Definition, Variable
+from .variable import BINARY, Definition, Variable, short
 
 
 class CausalGraph:
@@ -63,10 +63,10 @@ class CausalGraph:
         from .evidence import Evidence
         if isinstance(variable, Evidence):
             raise ValueError(
-                f"{variable.name!r} is an Evidence node: add it with "
+                f"{short(variable.name)!r} is an Evidence node: add it with "
                 f"{variable.about.name}.add_evidence(...) rather than by hand. "
                 "A variable carries at most one, and that is a modelling "
-                "constraint rather than a namespacing convenience -- virtual "
+                "constraint rather than a namespacing convenience: virtual "
                 "evidence models the uncertainty of OBSERVING a variable, not "
                 "additional facts about it. A second source of evidence is a "
                 "second thing to model: an explicit variable with its own channel."
@@ -82,17 +82,17 @@ class CausalGraph:
         mutation-leak class the guard exists to prevent.
         """
         if variable.name in self._by_name:
-            raise ValueError(f"a variable named {variable.name!r} is already here")
+            raise ValueError(f"a variable named {short(variable.name)!r} is already here")
         if variable.id is None:
             variable.id = f"v{len(self._variables)}"
         if variable.id in self._by_id:
             raise ValueError(
                 f"a variable with id {variable.id!r} is already here "
-                f"({self._by_id[variable.id].name!r})"
+                f"({short(self._by_id[variable.id].name)!r})"
             )
         if variable._graph is not None:
             raise ValueError(
-                f"{variable.name!r} already belongs to another graph; a variable "
+                f"{short(variable.name)!r} already belongs to another graph; a variable "
                 "belongs to exactly one"
             )
         variable._graph = self
@@ -116,25 +116,25 @@ class CausalGraph:
         self._require(cause)
         self._require(effect)
         if cause is effect:
-            raise ValueError(f"{cause.name!r} cannot cause itself")
+            raise ValueError(f"{short(cause.name)!r} cannot cause itself")
         if cause in self._parents[id(effect)]:
             raise ValueError(
-                f"{cause.name!r} -> {effect.name!r} is already here. If you meant to "
-                f"give it strengths, set {effect.name!r}'s CPD -- causes(p_if=...) "
+                f"{short(cause.name)!r} -> {short(effect.name)!r} is already here. If you meant to "
+                f"give it strengths, set {short(effect.name)!r}'s CPD: causes(p_if=...) "
                 "only creates the edge and its CPD together, so it cannot add "
                 "numbers to an edge that already exists."
             )
         from .evidence import Evidence
         if isinstance(cause, Evidence):
             raise ValueError(
-                f"{cause.name!r} is an observation, so it cannot cause anything. "
+                f"{short(cause.name)!r} is an observation, so it cannot cause anything. "
                 "Observations are leaves: that is what makes an unobserved one "
                 "cost nothing and change nothing."
             )
         if self._reaches(effect, cause):
             raise ValueError(
-                f"{cause.name!r} -> {effect.name!r} would close a cycle "
-                f"({effect.name!r} already causes {cause.name!r}); a causal graph "
+                f"{short(cause.name)!r} -> {short(effect.name)!r} would close a cycle "
+                f"({short(effect.name)!r} already causes {short(cause.name)!r}); a causal graph "
                 "must be acyclic"
             )
         edge = kind(cause, effect)
@@ -176,21 +176,21 @@ class CausalGraph:
         if cpd.extensible:
             self._cpds[id(effect)] = cpd.extended_to(parents)
             warnings.warn(
-                f"{effect.name!r} gained the parent {added.name!r}, and its "
+                f"{short(effect.name)!r} gained the parent {short(added.name)!r}, and its "
                 f"{type(cpd).__name__} was EXTENDED with a likelihood ratio of 1.0 "
                 f"-- which "
                 f"contributes nothing, so every answer is unchanged. Give "
-                f"{added.name!r} a likelihood ratio if it should carry evidence.",
+                f"{short(added.name)!r} a likelihood ratio if it should carry evidence.",
                 stacklevel=4,
             )
             return
         del self._cpds[id(effect)]
         warnings.warn(
-            f"{effect.name!r} gained the parent {added.name!r}, and its "
-            f"{type(cpd).__name__} was CLEARED -- it was written for "
-            f"({', '.join(p.name for p in parents if p is not added) or 'nothing'})"
+            f"{short(effect.name)!r} gained the parent {short(added.name)!r}, and its "
+            f"{type(cpd).__name__} was CLEARED: it was written for "
+            f"({', '.join(short(p.name) for p in parents if p is not added) or 'nothing'})"
             f" and cannot describe {len(parents)} parents. Set a new CPD for "
-            f"{effect.name!r} over ({', '.join(p.name for p in parents)}); until "
+            f"{short(effect.name)!r} over ({', '.join(short(p.name) for p in parents)}); until "
             "you do, every query on this graph will fail.",
             stacklevel=4,
         )
@@ -208,16 +208,16 @@ class CausalGraph:
         edge_is_constitutive = isinstance(edge, Constitutive)
         if edge_is_constitutive and not target_is_definitional:
             raise ValueError(
-                f"constitutive edge {edge.source.name!r} -> {effect.name!r}: "
-                f"{effect.name!r} is not definitional. A constitutive edge says the "
+                f"constitutive edge {short(edge.source.name)!r} -> {short(effect.name)!r}: "
+                f"{short(effect.name)!r} is not definitional. A constitutive edge says the "
                 "source is part of what the target MEANS, which only makes sense for "
                 "a definitional node. Create it with add_definition(), or use "
                 "causes() if this is an ordinary cause."
             )
         if target_is_definitional and not edge_is_constitutive:
             raise ValueError(
-                f"{edge.kind} edge {edge.source.name!r} -> {effect.name!r}: "
-                f"{effect.name!r} is definitional, so everything pointing into it "
+                f"{edge.kind} edge {short(edge.source.name)!r} -> {short(effect.name)!r}: "
+                f"{short(effect.name)!r} is definitional, so everything pointing into it "
                 "must be constitutive. A definitional node is what its constituents "
                 "mean, so it cannot also be caused. Use constitutes()."
             )
@@ -246,20 +246,20 @@ class CausalGraph:
         self._require(variable)
         if isinstance(variable, Definition):
             raise ValueError(
-                f"{variable.name!r} is definitional, so it has no prior of its own: "
+                f"{short(variable.name)!r} is definitional, so it has no prior of its own: "
                 "it is whatever its constituents are. Give it a CPD over them."
             )
         parents = self._parents[id(variable)]
         if parents:
             raise ValueError(
-                f"{variable.name!r} is caused by "
-                f"{', '.join(p.name for p in parents)}, so it has no prior of its "
-                "own -- give it a CPD conditioned on its causes via set_cpd()"
+                f"{short(variable.name)!r} is caused by "
+                f"{', '.join(short(p.name) for p in parents)}, so it has no prior of its "
+                "own: give it a CPD conditioned on its causes via set_cpd()"
             )
         if not variable.is_binary and isinstance(value, (int, float)) \
                 and not isinstance(value, bool):
             raise ValueError(
-                f"{variable.name!r} has states {variable.states}, so its prior is "
+                f"{short(variable.name)!r} has states {variable.states}, so its prior is "
                 f"one probability per state, not a single number. Pass a sequence "
                 f"of {len(variable.states)} probabilities summing to 1, in the "
                 f"order the states are declared."
@@ -288,7 +288,7 @@ class CausalGraph:
                     conditions, value = entry
                 except (TypeError, ValueError):
                     raise TypeError(
-                        f"CPD for {variable.name!r}: expected (conditions, value) "
+                        f"CPD for {short(variable.name)!r}: expected (conditions, value) "
                         f"pairs, got {entry!r}"
                     ) from None
                 builder.when(conditions, value)
@@ -303,7 +303,7 @@ class CausalGraph:
                 cpd = _bind_unbound(cpd, variable, parents)
             elif cpd.child is not variable:
                 raise ValueError(
-                    f"that CPD is for {cpd.child.name!r}, not {variable.name!r}"
+                    f"that CPD is for {short(cpd.child.name)!r}, not {short(variable.name)!r}"
                 )
             if tuple(cpd.parents) != parents:
                 # Same set, different order: permute it, exactly as
@@ -323,7 +323,7 @@ class CausalGraph:
         try:
             return self._cpds[id(variable)]
         except KeyError:
-            raise KeyError(f"{variable.name!r} has no CPD yet") from None
+            raise KeyError(f"{short(variable.name)!r} has no CPD yet") from None
 
     #: interchange -------------------------------------------------------
 
@@ -389,7 +389,7 @@ class CausalGraph:
         if name in self._by_id:
             raise KeyError(
                 f"{name!r} is an ID, not a name. Use g[{name!r}] or "
-                f"by_id({name!r}) -- it is {self._by_id[name].name!r}."
+                f"by_id({name!r}): it is {short(self._by_id[name].name)!r}."
             ) from None
         raise KeyError(
             f"no variable named {name!r}; this graph has "
@@ -415,7 +415,7 @@ class CausalGraph:
             pass
         if ident in self._by_name:
             raise KeyError(
-                f"{ident!r} is a NAME, not an id -- the subscript takes ids. "
+                f"{ident!r} is a NAME, not an id: the subscript takes ids. "
                 f"Use by_name({ident!r}), or g[{self._by_name[ident].id!r}]."
             ) from None
         raise KeyError(
@@ -441,8 +441,8 @@ class CausalGraph:
             clash = self._by_id.get(new)
             if clash is not None and clash is not variable:
                 raise ValueError(
-                    f"cannot give {variable.name!r} the id {new!r}: it belongs to "
-                    f"{clash.name!r}"
+                    f"cannot give {short(variable.name)!r} the id {new!r}: it belongs to "
+                    f"{short(clash.name)!r}"
                 )
             self._by_id.pop(variable._id, None)
             variable._id = new
@@ -463,7 +463,7 @@ class CausalGraph:
             raise ValueError(
                 f"cannot rename {variable._name!r} to {new!r}: a variable with "
                 f"that name is already here (id {clash.id!r}). Names are unique "
-                "within a graph -- `add` refuses a duplicate, and a rename that "
+                "within a graph: `add` refuses a duplicate, and a rename that "
                 "could do what `add` forbids would leave the name index unable to "
                 "represent the result."
             )
@@ -497,7 +497,7 @@ class CausalGraph:
             return self._edges[(id(cause), id(effect))]
         except KeyError:
             raise KeyError(
-                f"no edge {cause.name!r} -> {effect.name!r}"
+                f"no edge {short(cause.name)!r} -> {short(effect.name)!r}"
             ) from None
 
     def topological_order(self) -> "tuple[Variable, ...]":
@@ -531,12 +531,12 @@ class CausalGraph:
         for v in self._variables:
             if isinstance(v, Definition) and not self._parents[id(v)]:
                 raise ValueError(
-                    f"{v.name!r} is definitional but nothing constitutes it. A thing "
+                    f"{short(v.name)!r} is definitional but nothing constitutes it. A thing "
                     "defined by nothing is not defined."
                 )
         missing = self.missing_cpds()
         if missing:
-            names = ", ".join(repr(v.name) for v in missing)
+            names = ", ".join(repr(short(v.name)) for v in missing)
             raise ValueError(
                 f"{len(missing)} variable(s) still need a CPD: {names}. "
                 "Uncaused variables take set_prior(); caused ones take set_cpd()."
@@ -549,7 +549,7 @@ class CausalGraph:
             raise TypeError(f"expected a Variable, got {type(variable).__name__}")
         if id(variable) not in self._parents:
             raise ValueError(
-                f"{variable.name!r} is not in this graph (a Variable belongs to the "
+                f"{short(variable.name)!r} is not in this graph (a Variable belongs to the "
                 "graph it was added to; two variables with the same name are two "
                 "variables)"
             )

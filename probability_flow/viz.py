@@ -86,9 +86,8 @@ def to_text(graph, observations=None) -> str:
     effective = _observed_states(graph, observations)
     if not graph.is_complete:
         missing = ", ".join(repr(v.name) for v in graph.missing_cpds())
-        lines.append(f"  incomplete -- no CPD for: {missing}")
+        lines.append(f"  incomplete: no CPD for: {missing}")
 
-    layer = depths(graph)
     for v in graph.topological_order():
         parents = graph.parents(v)
         origin = (
@@ -98,7 +97,7 @@ def to_text(graph, observations=None) -> str:
         mark = _evidence_note(v, effective)
         if not mark and id(v) in effective:
             mark = f"  [observed {effective[id(v)]!r}]"
-        lines.append(f"\n  {v.name}  (layer {layer[id(v)]}, {origin}){mark}")
+        lines.append(f"\n  {v.name}  ({origin}){mark}")
         if belief is not None:
             d = belief[v]
             shown = ", ".join(
