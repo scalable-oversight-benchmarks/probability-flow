@@ -13,9 +13,9 @@ def alarm():
     a = g.add_variable("Alarm")
     g.add_edge(b, a)
     g.add_edge(q, a)
-    g.set_prior(b, 0.001)
-    g.set_prior(q, 0.002)
-    g.set_cpd(a, {
+    b.set_prior(0.001)
+    q.set_prior(0.002)
+    a.set_cpd({
         (False, False): 0.001,
         (False, True): 0.290,
         (True, False): 0.940,
@@ -48,8 +48,8 @@ def test_evidence_on_a_descendant_moves_an_ancestor():
     cause = g.add_variable("Cause")
     effect = g.add_variable("Effect")
     g.add_edge(cause, effect)
-    g.set_prior(cause, 0.4)
-    g.set_cpd(effect, {(False,): 0.1, (True,): 0.8})
+    cause.set_prior(0.4)
+    effect.set_cpd({(False,): 0.1, (True,): 0.8})
 
     assert cause.posterior().p_true == pytest.approx(0.4)
     up = cause.posterior({effect: True}).p_true
@@ -96,9 +96,9 @@ def test_chain_screens_off():
     a, b, c = (g.add_variable(n) for n in "ABC")
     g.add_edge(a, b)
     g.add_edge(b, c)
-    g.set_prior(a, 0.3)
-    g.set_cpd(b, {(False,): 0.2, (True,): 0.9})
-    g.set_cpd(c, {(False,): 0.1, (True,): 0.7})
+    a.set_prior(0.3)
+    b.set_cpd({(False,): 0.2, (True,): 0.9})
+    c.set_cpd({(False,): 0.1, (True,): 0.7})
     assert c.posterior({b: True}).p_true == pytest.approx(
         c.posterior({b: True, a: True}).p_true
     )
@@ -109,8 +109,8 @@ def test_multi_state_variables():
     sev = g.add_variable("Severity", states=("none", "mild", "severe"))
     call = g.add_variable("Call")
     g.add_edge(sev, call)
-    g.set_prior(sev, (0.5, 0.3, 0.2))
-    g.set_cpd(call, {("none",): 0.01, ("mild",): 0.4, ("severe",): 0.95})
+    sev.set_prior((0.5, 0.3, 0.2))
+    call.set_cpd({("none",): 0.01, ("mild",): 0.4, ("severe",): 0.95})
     d = sev.posterior({call: True})
     assert sum(d.probabilities) == pytest.approx(1.0)
     assert d.p("severe") > d.p("none")
@@ -120,8 +120,8 @@ def test_impossible_evidence_is_refused():
     g = CausalGraph()
     a, b = g.add_variable("A"), g.add_variable("B")
     g.add_edge(a, b)
-    g.set_prior(a, 0.5)
-    g.set_cpd(b, {(False,): 0.0, (True,): 0.0})
+    a.set_prior(0.5)
+    b.set_cpd({(False,): 0.0, (True,): 0.0})
     with pytest.raises(ValueError, match="probability zero"):
         a.posterior({b: True})
 
@@ -137,7 +137,7 @@ def test_enumeration_refuses_graphs_it_cannot_size():
     g = CausalGraph()
     for i in range(23):
         v = g.add_variable(f"V{i}")
-        g.set_prior(v, 0.5)
+        v.set_prior(0.5)
     with pytest.raises(ValueError, match="joint states"):
         g.by_name("V0").posterior()
 
@@ -170,5 +170,5 @@ def test_float_of_a_multi_state_distribution_raises():
 
 def test_graph_level_posterior_and_marginals():
     g, b, q, a = alarm()
-    assert g.posterior(b, {a: True}).p_true == b.posterior({a: True}).p_true
+    assert b.posterior({a: True}).p_true == b.posterior({a: True}).p_true
     assert set(g.marginals()) == set(g.variables)

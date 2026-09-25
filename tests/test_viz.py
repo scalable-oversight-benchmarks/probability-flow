@@ -11,9 +11,9 @@ def alarm():
     a = g.add_variable("Alarm")
     g.add_edge(b, a)
     g.add_edge(q, a)
-    g.set_prior(b, 0.001)
-    g.set_prior(q, 0.002)
-    g.set_cpd(a, {
+    b.set_prior(0.001)
+    q.set_prior(0.002)
+    a.set_cpd({
         (False, False): 0.001, (False, True): 0.290,
         (True, False): 0.940, (True, True): 0.950,
     })

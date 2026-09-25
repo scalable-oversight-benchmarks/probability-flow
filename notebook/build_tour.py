@@ -359,10 +359,24 @@ insider = g.add_variable("An insider copied the files")
 insider.set_prior(0.02)
 
 intrusion = g.add_definition("There was an intrusion")
+intrusion.set_cpd(logical.Or())          # an OR of whatever constitutes it
 for vector in (phish, vpn, insider):
     vector.constitutes(intrusion)
 
-g.parents(intrusion), type(g.edge(phish, intrusion)).__name__
+intrusion.parents, type(g.edge(phish, intrusion)).__name__
+""")
+
+md("""
+**The operator can be declared before its constituents.** `logical.Or()` with no
+inputs says *an OR of whatever constitutes this node*, and each `constitutes`
+extends it. Declaring it afterwards works too, and adopts whatever is already
+there — `And` and `Or` mean the same thing over any set, so there is nothing to
+invent either way.
+
+That is the same property as `restricted_to` in §6c, and it is why only these
+two have it. A `k` counts against a particular number of inputs, so extending
+`Exactly(1)` would silently re-read `k` against a new denominator; those clear
+instead, with a warning saying why.
 """)
 
 md("""
@@ -370,8 +384,7 @@ And a CPD that is a **predicate**, not a table:
 """)
 
 py("""
-intrusion.set_cpd(logical.Or(over=[phish, vpn, insider]))
-intrusion.cpd
+intrusion.cpd        # already an Or over the three, from the declaration above
 """)
 
 py("""
@@ -799,7 +812,7 @@ observation moves you** — in both directions.
 
 py("""
 for label, w in (("hard  (1.0)", 1.0), ("soft  (60.0)", 60.0)):
-    g2.set_cpd(al, alert_cpd(w))
+    al.set_cpd(alert_cpd(w))
     base = float(intr.posterior())
     on = float(intr.posterior({al: True, calib: True}))
     off = float(intr.posterior({al: True, calib: False}))
@@ -1135,9 +1148,9 @@ pa, pb = perm.add_variable("a"), perm.add_variable("b")
 pa.set_prior(0.5); pb.set_prior(0.5)
 pc = perm.add_variable("c")
 pa.causes(pc); pb.causes(pc)
-perm.set_cpd(pc, Table(pc, [pb, pa], {(True, True): 0.9, (True, False): 0.5,
+pc.set_cpd(Table(pc, [pb, pa], {(True, True): 0.9, (True, False): 0.5,
                                       (False, True): 0.2, (False, False): 0.1}))
-print("graph parent order:", [v.name for v in perm.parents(pc)])
+print("graph parent order:", [v.name for v in pc.parents])
 print("P(c | a=True, b=False) =", float(pc.posterior({pa: True, pb: False})))
 """)
 
@@ -1240,7 +1253,7 @@ try:
     h2 = CausalGraph("bad rows")
     z = h2.add_variable("z")
     z.set_prior(0.6)
-    h2.set_cpd(z, {(): (0.6, 0.6)})
+    z.set_cpd({(): (0.6, 0.6)})
 except ValueError as e:
     print(e)
 """)

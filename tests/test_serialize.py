@@ -30,7 +30,7 @@ def _structure(g):
         g.name,
         [(v.name, v.states, v.observed, type(v).__name__) for v in g.variables],
         sorted((e.source.name, e.target.name, e.kind) for e in g.edges()),
-        sorted((v.name, type(g.cpd(v)).__name__, tuple(g.cpd(v).rows()))
+        sorted((v.name, type(v.cpd).__name__, tuple(v.cpd.rows()))
                for v in g.variables if v not in g.missing_cpds()),
     )
 
@@ -41,7 +41,7 @@ def test_the_example_round_trips_on_structure_and_cpd_type():
     assert _structure(back) == _structure(g)
     for v in g.variables:
         if v not in g.missing_cpds():
-            assert type(back.cpd(back.by_name(v.name))) is type(g.cpd(v))
+            assert type(back.by_name(v.name).cpd) is type(v.cpd)
 
 
 def test_the_example_round_trips_on_every_posterior():
@@ -59,17 +59,17 @@ def test_all_three_observation_states_survive(state):
     g, _s, someone, *_ = the_example()
     taken = g.by_name("The key was taken from the drawer")
     taken.evidence.observe(state)
-    before = float(g.posterior(taken))
+    before = float(taken.posterior())
     back = CausalGraph.from_json(g.to_json())
     assert back.by_name("The key was taken from the drawer:locksmith").observed == state
     taken_back = back.by_name("The key was taken from the drawer")
-    assert float(back.posterior(taken_back)) == pytest.approx(before)
+    assert float(taken_back.posterior()) == pytest.approx(before)
 
 
 def test_the_definitional_zeros_are_still_exact_after_a_round_trip():
     g, _s, someone, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    rows = dict(back.cpd(back.by_name("Exactly one person was in the house")).rows())
+    rows = dict(back.by_name("Exactly one person was in the house").cpd.rows())
     assert rows[(0, 0)][1] == 0.0           # exactly, not nearly
     assert rows[(1, 1)][1] == 0.0
     assert rows[(1, 0)][1] == 1.0
@@ -84,7 +84,7 @@ def test_declared_cause_order_survives():
     assert entry["cpd"]["parents"] == [ids["Weather that afternoon"],
                                        ids["Hour the drawer was last seen shut"]]
     back = CausalGraph.from_json(g.to_json())
-    assert [p.name for p in back.parents(back.by_name("The side door was unlocked"))] == [
+    assert [p.name for p in back.by_name("The side door was unlocked").parents] == [
         "Weather that afternoon", "Hour the drawer was last seen shut"]
 
 
@@ -137,7 +137,7 @@ def test_a_structured_cpd_is_refused_rather_than_flattened():
     b.set_prior(0.4)
     a.causes(c)
     b.causes(c)
-    g.set_cpd(c, Doubling(c, (a, b), 0.8))
+    c.set_cpd(Doubling(c, (a, b), 0.8))
     with pytest.raises(TypeError, match="no serialisation for Doubling"):
         g.to_json()
 
@@ -212,7 +212,7 @@ def test_no_prior_field_and_no_node_types_are_emitted():
 def test_the_gated_cpd_round_trips_with_its_gate_intact():
     g, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    cpd = back.cpd(back.by_name("The drawer was open before anyone arrived"))
+    cpd = back.by_name("The drawer was open before anyone arrived").cpd
     assert type(cpd).__name__ == "IndependentEvidence"
     assert len(cpd.gates) == 1
     gate, = cpd.gates
@@ -232,8 +232,8 @@ def test_the_gate_still_gates_after_a_round_trip():
     says = back.by_name("Dara says the drawer was already open")
     owes = back.by_name("Dara owes the family money")
 
-    ungated = float(back.posterior(c, observations={says: True, owes: False}))
-    gated = float(back.posterior(c, observations={says: True, owes: True}))
+    ungated = float(c.posterior(observations={says: True, owes: False}))
+    gated = float(c.posterior(observations={says: True, owes: True}))
     assert ungated > 0.6
     assert gated < ungated            # the gate removes Dara's reason
     assert gated == pytest.approx(0.2232, abs=1e-3)
@@ -336,11 +336,11 @@ def test_parent_order_follows_variable_position_not_edge_insertion():
     second.set_prior(0.5)
     second.causes(kid)                     # the LATER variable, edged first
     first.causes(kid)
-    assert g.parents(kid) == (first, second)
+    assert kid.parents == (first, second)
 
     # and a CPD naming the other order is permuted rather than refused
     kid.set_cpd(CPT(causes=[second, first], table=[[0.1, 0.2], [0.3, 0.4]]))
-    assert dict(g.cpd(kid).rows())[(1, 0)] == pytest.approx((0.8, 0.2))
+    assert dict(kid.cpd.rows())[(1, 0)] == pytest.approx((0.8, 0.2))
 
 
 # -- the definitional label: redundant, and validated ------------------------

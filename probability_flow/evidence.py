@@ -85,12 +85,12 @@ class Evidence(Variable):
     def p_if(self) -> float:
         """P(this observation is positive | the variable it is about is true)."""
         self._require_binary("p_if")
-        return self.graph.cpd(self).distribution((1,))[1]
+        return self.graph._cpd(self).distribution((1,))[1]
 
     @property
     def p_if_not(self) -> float:
         self._require_binary("p_if_not")
-        return self.graph.cpd(self).distribution((0,))[1]
+        return self.graph._cpd(self).distribution((0,))[1]
 
     @property
     def likelihood_ratio(self) -> float:

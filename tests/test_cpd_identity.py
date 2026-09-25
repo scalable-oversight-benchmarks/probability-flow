@@ -114,5 +114,5 @@ def test_a_structured_cpd_works_in_a_real_graph():
     b.set_prior(0.4)
     a.causes(c)
     b.causes(c)
-    g.set_cpd(c, Doubling(c, (a, b), 0.8))
+    c.set_cpd(Doubling(c, (a, b), 0.8))
     assert 0.0 < float(c.posterior()) < 1.0

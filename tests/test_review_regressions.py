@@ -108,7 +108,7 @@ def test_a_what_if_can_un_observe_without_touching_the_graph():
     wit.observe(True)
 
     assert float(w.posterior()) == pytest.approx(0.818181, abs=1e-5)
-    assert float(g.posterior(w, {wit: None})) == pytest.approx(0.5)
+    assert float(w.posterior({wit: None})) == pytest.approx(0.5)
     assert wit.observed is True          # graph untouched
 
 
@@ -144,9 +144,9 @@ def test_a_position_is_never_an_accepted_input():
     dose.causes(eff)
     eff.set_cpd(CPT(causes=[dose], table=[0.1, 0.4, 0.8]))
 
-    assert float(g.posterior(eff, {dose: 20})) == pytest.approx(0.4)
+    assert float(eff.posterior({dose: 20})) == pytest.approx(0.4)
     with pytest.raises(KeyError, match="never by position"):
-        g.posterior(eff, {dose: 1})
+        eff.posterior({dose: 1})
     with pytest.raises(KeyError, match="never by position"):
         eff.set_cpd(CPT().when({dose: 1}, 0.5).otherwise(0.2))
 
@@ -185,7 +185,7 @@ def test_the_query_keyword_is_observations_with_no_alias():
     x.set_prior(0.5)
     e = x.add_evidence("a", p_if=0.9, p_if_not=0.1)
 
-    assert float(g.posterior(x, observations={e: True})) == pytest.approx(0.9)
+    assert float(x.posterior(observations={e: True})) == pytest.approx(0.9)
     assert float(x.posterior(observations={e: False})) == pytest.approx(0.1)
     assert set(g.marginals(observations={e: True})) == set(g.variables)
     assert "observed" in to_text(g, observations={e: True})
@@ -300,7 +300,7 @@ def test_a_none_override_displays_as_unobserved():
     g, x, f, e = clinic_with_detector()
     text = to_text(g, observations={e: None})
     assert "unobserved" in _line(text, "X:det")
-    assert float(g.posterior(x, observations={e: None})) == pytest.approx(0.5)
+    assert float(x.posterior(observations={e: None})) == pytest.approx(0.5)
 
 
 def test_a_plainly_observed_variable_is_marked():
@@ -400,9 +400,9 @@ def test_a_ready_made_cpd_is_permuted_rather_than_refused():
     rows = {(True, True): 0.9, (True, False): 0.5,
             (False, True): 0.5, (False, False): 0.1}
 
-    g.set_cpd(z, Table(z, [y, x], rows))               # reversed
-    got = dict(g.cpd(z).rows())
-    assert g.parents(z) == (x, y)
+    z.set_cpd(Table(z, [y, x], rows))               # reversed
+    got = dict(z.cpd.rows())
+    assert z.parents == (x, y)
     assert got[(1, 0)] == pytest.approx((0.5, 0.5))     # x=True, y=False
     assert got[(0, 1)] == pytest.approx((0.5, 0.5))
     assert got[(1, 1)] == pytest.approx((0.1, 0.9))
@@ -419,7 +419,7 @@ def test_a_cpd_over_the_wrong_parents_is_still_refused():
     rows = {(True, True): 0.9, (True, False): 0.5,
             (False, True): 0.5, (False, False): 0.1}
     with pytest.raises(ValueError, match="condition on exactly the variable's parents"):
-        g.set_cpd(z, Table(z, [x, y], rows))
+        z.set_cpd(Table(z, [x, y], rows))
 
 
 # -- second review of the storage question: a live underflow bug ---------
@@ -450,7 +450,7 @@ def test_many_surprising_observations_do_not_underflow(n):
     that. Q is independent of every observation, so the answer is its prior.
     """
     g, q, obs = _independent_observations(n)
-    assert float(g.posterior(q, observations=obs)) == pytest.approx(0.4)
+    assert float(q.posterior(observations=obs)) == pytest.approx(0.4)
 
 
 def test_surprising_observations_that_bear_on_the_query_are_still_right():
@@ -467,7 +467,7 @@ def test_surprising_observations_that_bear_on_the_query_are_still_right():
 
     odds = 1.0 * (1e-28 / 1e-32) ** 11          # hand Bayes
     expected = odds / (1 + odds)
-    got = float(g.posterior(c, observations={k: True for k in kids}))
+    got = float(c.posterior(observations={k: True for k in kids}))
     assert got == pytest.approx(expected)
 
 
@@ -479,7 +479,7 @@ def test_a_genuine_zero_evidence_case_still_raises():
     a.causes(b)
     b.set_cpd({(True,): 0.0, (False,): 0.0})
     with pytest.raises(ValueError, match="probability zero"):
-        g.posterior(a, observations={b: True})
+        a.posterior(observations={b: True})
 
 
 def test_the_textbook_value_is_unchanged_by_the_log_domain():
@@ -492,4 +492,4 @@ def test_the_textbook_value_is_unchanged_by_the_log_domain():
     b.causes(a)
     q.causes(a)
     a.set_cpd(CPT(causes=[b, q], table=[[0.001, 0.29], [0.94, 0.95]]))
-    assert float(g.posterior(b, observations={a: True})) == 0.373551228281836
+    assert float(b.posterior(observations={a: True})) == 0.373551228281836

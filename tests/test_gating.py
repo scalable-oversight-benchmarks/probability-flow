@@ -117,6 +117,6 @@ def test_several_gates_round_trip():
     assert '"gates"' in doc
     assert to_json(from_json(doc)) == doc
     back = from_json(doc)
-    cpd = back.cpd(back.by_name("H"))
+    cpd = back.by_name("H").cpd
     assert len(cpd.gates) == 2
     assert sorted(g.likelihood_ratio_when_gated for g in cpd.gates) == [1.0, 12.0]

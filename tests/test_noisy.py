@@ -31,7 +31,7 @@ def test_noisy_and_is_the_product_over_satisfied_inputs():
     acts = {"A": 0.95, "B": 0.9, "C": 0.99}
     g, (a, b, c), h = three(
         lambda ps: noisy.And({p: acts[p.name] for p in ps}))
-    for assignment, dist in g.cpd(h).as_table().rows():
+    for assignment, dist in h.cpd.as_table().rows():
         want = 0.0 if not all(assignment) else 0.95 * 0.9 * 0.99
         assert dist[1] == pytest.approx(want)
 
@@ -40,7 +40,7 @@ def test_noisy_or_is_one_minus_the_product_of_failures():
     g, (a, b, c), h = three(
         lambda ps: noisy.Or({ps[0]: 0.9, ps[1]: 0.3, ps[2]: 0.0}, leak=0.001))
     acts = [0.9, 0.3, 0.0]
-    for assignment, dist in g.cpd(h).as_table().rows():
+    for assignment, dist in h.cpd.as_table().rows():
         q = 0.999
         for on, act in zip(assignment, acts):
             if on:
@@ -61,7 +61,7 @@ def test_all_activations_one_reproduces_the_deterministic_operator():
         b.causes(h)
         acts = {a: 1.0, b: 1.0}
         h.set_cpd(noisy_cls(acts))
-        noisy_rows = dict(g.cpd(h).as_table().rows())
+        noisy_rows = dict(h.cpd.as_table().rows())
 
         d = CausalGraph("det")
         x, y = d.add_variable("A"), d.add_variable("B")
@@ -71,7 +71,7 @@ def test_all_activations_one_reproduces_the_deterministic_operator():
         x.constitutes(dh)
         y.constitutes(dh)
         dh.set_cpd(logical_cls(over=[x, y]))
-        det_rows = dict(d.cpd(dh).as_table().rows())
+        det_rows = dict(dh.cpd.as_table().rows())
 
         assert noisy_rows == det_rows, noisy_cls.__name__
 
@@ -88,7 +88,7 @@ def test_necessity_is_hard_at_every_activation(activations):
     conjunct REFUTES EXACTLY, whatever else is hidden."""
     g, (a, b, c), h = three(
         lambda ps: noisy.And({p: activations[p.name] for p in ps}))
-    for assignment, dist in g.cpd(h).as_table().rows():
+    for assignment, dist in h.cpd.as_table().rows():
         if not all(assignment):
             assert dist == (1.0, 0.0)
     assert float(h.posterior({a: False})) == 0.0
@@ -142,8 +142,8 @@ def test_noisy_or_extends_because_activation_zero_is_the_identity():
 
     g.check()
     assert float(h.posterior()) == before
-    assert g.cpd(h).activation(b) == 0.0
-    assert g.cpd(h).leak == 0.01
+    assert h.cpd.activation(b) == 0.0
+    assert h.cpd.leak == 0.01
 
 
 def test_noisy_and_CLEARS_because_necessity_destroys_the_identity():
@@ -157,7 +157,7 @@ def test_noisy_and_CLEARS_because_necessity_destroys_the_identity():
     a.causes(h)
     b.causes(h)
     h.set_cpd(noisy.And({a: 0.9, b: 0.95}))
-    both_on = dict(g.cpd(h).as_table().rows())[(1, 1)][1]
+    both_on = dict(h.cpd.as_table().rows())[(1, 1)][1]
     assert both_on == pytest.approx(0.855)
 
     with pytest.warns(UserWarning, match="And was CLEARED"):
@@ -165,7 +165,7 @@ def test_noisy_and_CLEARS_because_necessity_destroys_the_identity():
 
     # what it WOULD have been, had it extended at activation 1.0
     h.set_cpd(noisy.And({a: 0.9, b: 0.95, c: 1.0}))
-    rows = dict(g.cpd(h).as_table().rows())
+    rows = dict(h.cpd.as_table().rows())
     assert rows[(1, 1, 1)][1] == pytest.approx(0.855)     # unchanged...
     assert rows[(1, 1, 0)][1] == 0.0                      # ...but this one is not
 
@@ -207,7 +207,7 @@ def test_negated_and_multi_state_inputs_survive():
     a.causes(h)
     t.causes(h)
     h.set_cpd(noisy.And({(a, False): 0.9, (t, ("warm", "hot")): 0.8}))
-    rows = dict(g.cpd(h).as_table().rows())
+    rows = dict(h.cpd.as_table().rows())
     assert rows[(0, 1)][1] == pytest.approx(0.72)      # A False, T warm
     assert rows[(1, 1)][1] == 0.0                      # A True -> not satisfied
     doc = to_json(g)

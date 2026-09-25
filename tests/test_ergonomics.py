@@ -37,7 +37,7 @@ def test_the_three_spellings_agree():
     q2.causes(a2)
     b2.set_prior(0.001)
     q2.set_prior(0.002)
-    g2.set_cpd(a2, {(True, True): 0.950, (True, False): 0.940,
+    a2.set_cpd({(True, True): 0.950, (True, False): 0.940,
                     (False, True): 0.290, (False, False): 0.001})
     positional = b2.posterior({a2: True}).p_true
 

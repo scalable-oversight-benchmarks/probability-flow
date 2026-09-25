@@ -207,6 +207,11 @@ class Or(_NoisyCPD):
 
     extensible = True
 
+    def extension_note(self, added) -> str:
+        return (f"it was EXTENDED with an activation of 0.0, which never fires, "
+                f"so every answer is unchanged. Give {short(added.name)!r} an "
+                "activation if it should.")
+
     def extended_to(self, parents):
         """A new input joins with activation `0.0`, contributing a factor of 1."""
         new = [p for p in parents if id(p) not in self.activations]

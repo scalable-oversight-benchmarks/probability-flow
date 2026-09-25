@@ -80,7 +80,7 @@ def _cpd_json(graph, variable) -> dict:
     from .logical import Logical
     from .noisy import _NoisyCPD
 
-    cpd = graph.cpd(variable)
+    cpd = graph._cpd(variable)
     if isinstance(cpd, _NoisyCPD):
         out = {
             "type": "noisy_and" if isinstance(cpd, _noisy.And) else "noisy_or",
@@ -187,22 +187,22 @@ def _check_constitutive_zeros(graph) -> None:
         if id(v) in incomplete:
             # A skeleton is a legal document, and a definitional node in one has
             # no cells to check. Without this, emitting any partial graph that
-            # contains a definitional node raised KeyError from graph.cpd().
+            # contains a definitional node raised KeyError from graph._cpd().
             continue
-        if not all(isinstance(graph.edge(p, v), Constitutive) for p in graph.parents(v)):
+        if not all(isinstance(graph.edge(p, v), Constitutive) for p in graph._parents(v)):
             continue
-        if isinstance(graph.cpd(v), (Logical, _NoisyCPD)):
+        if isinstance(graph._cpd(v), (Logical, _NoisyCPD)):
             # A Logical CPD does not author cells: its zeros are exact by
             # construction, and any non-zero there is a DECLARED leak, which is
             # the one case this check must not fire on. The check remains for
             # hand-built tables, which is the only place the hazard now lives.
             continue
-        for assignment, dist in graph.cpd(v).as_table().rows():
+        for assignment, dist in graph._cpd(v).as_table().rows():
             for state_i, p in enumerate(dist):
                 if 0.0 < p < 1e-9:
                     where = ", ".join(
                         f"{par.name}={par.states[i]!r}"
-                        for par, i in zip(graph.parents(v), assignment)
+                        for par, i in zip(graph._parents(v), assignment)
                     )
                     raise ValueError(
                         f"{short(v.name)!r} is definitional and row ({where}) holds "
@@ -412,7 +412,7 @@ def from_json(text: str):
                 built = noisy.And(activations)
             else:
                 built = noisy.Or(activations, float(cpd.get("leak", 0.0)))
-            g.set_cpd(v, built)
+            g._set_cpd(v, built)
             continue
         if cpd.get("type") == "logical":
             from .logical import OPERATORS
@@ -432,7 +432,7 @@ def from_json(text: str):
             leak = float(cpd.get("leak", 0.0))
             built = (cls(cpd["k"], over, leak) if "k" in cpd
                      else cls(over, leak))
-            g.set_cpd(v, built)
+            g._set_cpd(v, built)
             continue
         if cpd.get("type") == "independent_evidence":
             from .independent import Gate, IndependentEvidence
@@ -447,7 +447,7 @@ def from_json(text: str):
                      float(gs.get("likelihood_ratio_when_gated", 1.0)))
                 for gs in cpd.get("gates", [])
             ]
-            g.set_cpd(v, IndependentEvidence(cpd["baseline"], ratios, gates))
+            g._set_cpd(v, IndependentEvidence(cpd["baseline"], ratios, gates))
             continue
         if cpd.get("type") != "table":
             raise ValueError(
@@ -459,7 +459,7 @@ def from_json(text: str):
             )
         parents = [_resolve(by_id, p, "cpd parents") for p in cpd["parents"]]
         declared = tuple(parents)
-        actual = g.parents(v)
+        actual = g._parents(v)
         if set(map(id, declared)) != set(map(id, actual)):
             raise ValueError(
                 f"CPD for {short(v.name)!r} declares parents "
@@ -468,7 +468,7 @@ def from_json(text: str):
             )
         rows = _rows_from_json(cpd["rows"], declared)
         from .cpd import Table
-        g.set_cpd(v, Table(v, declared, rows, _keys_are_indices=True))
+        g._set_cpd(v, Table(v, declared, rows, _keys_are_indices=True))
 
     # observations last: they are state, not structure
     for spec in doc.get("variables", []):

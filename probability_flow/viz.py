@@ -18,7 +18,7 @@ def depths(graph) -> "dict[int, int]":
     """Longest path from a root to each variable: the drawing layer."""
     depth: "dict[int, int]" = {}
     for v in graph.topological_order():
-        parents = graph.parents(v)
+        parents = graph._parents(v)
         depth[id(v)] = 1 + max((depth[id(p)] for p in parents), default=-1)
     return depth
 
@@ -89,7 +89,7 @@ def to_text(graph, observations=None) -> str:
         lines.append(f"  incomplete: no CPD for: {missing}")
 
     for v in graph.topological_order():
-        parents = graph.parents(v)
+        parents = graph._parents(v)
         origin = (
             "root (uncaused)" if not parents
             else "caused by " + ", ".join(p.name for p in parents)
@@ -105,7 +105,7 @@ def to_text(graph, observations=None) -> str:
             )
             lines.append(f"      P = {shown}")
         try:
-            cpd = graph.cpd(v)
+            cpd = graph._cpd(v)
         except KeyError:
             lines.append("      (no CPD)")
             continue

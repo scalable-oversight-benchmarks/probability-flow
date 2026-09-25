@@ -96,6 +96,18 @@ class CPD(ABC):
     #: is cleared with a warning rather than silently reinterpreted.
     extensible = False
 
+    def extension_note(self, added) -> "str | None":
+        """What to warn about after taking `added`, or None if nothing needs
+        saying. Extending is silent where the result is the only thing the
+        author could have meant."""
+        return None
+
+    def clearing_reason(self) -> str:
+        """Why this CPD cannot take another parent, for the warning."""
+        return (f"it was written for "
+                f"({', '.join(short(p.name) for p in self.parents) or 'nothing'}) "
+                f"and cannot describe {len(self.parents) + 1} parents")
+
     def extended_to(self, parents) -> "CPD":
         """This CPD conditioned on `parents`, which adds one to its current set."""
         raise ValueError(

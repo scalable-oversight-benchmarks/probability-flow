@@ -216,6 +216,18 @@ for s in (alice, bob, carol):
 theft.set_cpd(logical.Exactly(1, over=[alice, bob, carol]))
 ```
 
+**`And` and `Or` may be declared before their constituents**, since both mean the
+same thing over any set and there is nothing to invent:
+
+```python
+theft.set_cpd(logical.Or())        # an OR of whatever constitutes it
+alice.constitutes(theft)           # each one extends it
+bob.constitutes(theft)
+```
+
+That is the same property as `restricted_to`: a `k` counts against a particular
+number of inputs, so `Exactly(1)` is cleared with a warning rather than extended.
+
 A definitional node's incoming edges are all `constitutive`, it carries no prior,
 and a constitutive edge may point nowhere else. It carries no prior for the same
 reason anything with parents does not: **a prior is the zero-parent CPD**, and a

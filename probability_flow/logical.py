@@ -76,13 +76,8 @@ class Logical(CPD):
     #: Or qualify.
     restrictable = False
 
-    def __init__(self, over, leak: float = 0.0):
+    def __init__(self, over=(), leak: float = 0.0):
         over = list(over)
-        if not over:
-            raise ValueError(
-                "a logical CPD needs at least one input: a node defined "
-                "over nothing is a constant"
-            )
         parents, satisfying = [], []
         for entry in over:
             variable, when = entry if isinstance(entry, tuple) else (entry, _REQUIRED)
@@ -95,8 +90,8 @@ class Logical(CPD):
             )
 
         n = len(parents)
-        verdicts = {self.holds(c, n) for c in range(n + 1)}
-        if len(verdicts) == 1:
+        verdicts = {self.holds(c, n) for c in range(n + 1)} if n else {None}
+        if n and len(verdicts) == 1:
             raise ValueError(
                 f"{self!s} over {n} constituent(s) is always "
                 f"{verdicts.pop()}, so the node does not depend on them. That is "
@@ -142,6 +137,50 @@ class Logical(CPD):
             )
         self.child = child
         return self
+
+    @property
+    def extensible(self):
+        """Whether a new input can be added without inventing anything.
+
+        The same property as `restrictable`, and for the same reason. And is
+        `count == n` and Or is `count >= 1`, so both mean the same thing over
+        any set: adding an input needs no new number, only the input. Every k
+        counts against a particular n, so extending one silently re-reads k
+        against a new denominator, exactly as restricting one does.
+
+        Note this is a weaker test than the one IndependentEvidence passes.
+        There, extending is the IDENTITY: LR 1.0 changes no answer. Here it
+        changes answers, and should: you added a constituent to a conjunction.
+        What matters is that there is nothing to invent, so the result is the
+        only thing the author could have meant.
+        """
+        return self.restrictable
+
+    def extended_to(self, parents):
+        """This CPD over `parents`, which adds inputs to its current set."""
+        known = {self._key(p): i for i, p in enumerate(self.parents)}
+        satisfying = []
+        for p in parents:
+            k = self._key(p)
+            if k in known:
+                satisfying.append(self._satisfying[known[k]])
+                continue
+            if not p.is_binary:
+                raise ValueError(
+                    f"{short(p.name)!r} has states {p.states}, so which of them "
+                    f"satisfies {short(self.child.name)!r} is not obvious. Set a "
+                    "new CPD naming them, e.g. "
+                    f"{type(self).__name__}(over=[..., ({p.name}, {p.states[-1]!r})])."
+                )
+            satisfying.append(_satisfying_indices(p, _REQUIRED))
+        out = type(self).__new__(type(self))
+        out.child = self.child
+        out.leak = self.leak
+        out.parents = tuple(parents)
+        out._satisfying = tuple(satisfying)
+        if hasattr(self, "k"):
+            out.k = self.k
+        return out
 
     def reorder(self, parents):
         return self._respun(parents, self._permutation(parents))
@@ -278,6 +317,11 @@ class _Counted(Logical):
         self.k = k
         super().__init__(over, leak)
 
+    def clearing_reason(self) -> str:
+        return (f"k counts against a particular number of inputs, so {self!s} "
+                f"over {len(self.parents)} and over {len(self.parents) + 1} are "
+                "different claims")
+
     def __str__(self) -> str:
         return f"{type(self).__name__}({self.k})"
 
@@ -360,6 +404,11 @@ def _bind(cpd, child, parents):
     thing it describes: logical.*, noisy.* and IndependentEvidence. Each names
     its own inputs, so the order it was authored in is not an input.
     """
+    if not cpd.parents and parents:
+        # An input-less declaration: `logical.Or()` says "an OR of whatever
+        # constitutes this node", so it adopts whatever is already there. The
+        # constituents may also arrive afterwards, one at a time, and extend it.
+        cpd = cpd.extended_to(parents)
     declared = {id(p) for p in cpd.parents}
     actual = {id(p) for p in parents}
     if declared != actual:

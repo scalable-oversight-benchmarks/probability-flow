@@ -161,9 +161,9 @@ def _enumerate(graph, observations):
     ranges = [
         (fixed[id(v)],) if id(v) in fixed else range(len(v.states)) for v in order
     ]
-    cpds = [graph.cpd(v) for v in order]
+    cpds = [graph._cpd(v) for v in order]
     parent_slots = [
-        tuple(order.index(p) for p in graph.parents(v)) for v in order
+        tuple(order.index(p) for p in graph._parents(v)) for v in order
     ]
 
     totals = {id(v): [0.0] * len(v.states) for v in order}
@@ -255,7 +255,7 @@ def _dropped_marginal(graph, node, totals, total) -> Distribution:
     P(node | parent) against the parent's posterior. Exact, because the node is
     childless and nothing else depends on it.
     """
-    parents = graph.parents(node)
+    parents = graph._parents(node)
     if len(parents) != 1:                      # unreachable via add_evidence
         raise AssertionError(
             f"{short(node.name)!r} is an Evidence node with {len(parents)} parents; the "
@@ -264,7 +264,7 @@ def _dropped_marginal(graph, node, totals, total) -> Distribution:
             "reaching this means one of those guards was bypassed."
         )
     (parent,) = parents
-    cpd = graph.cpd(node)
+    cpd = graph._cpd(node)
     weights = [t / total for t in totals[id(parent)]]
     out = [0.0] * len(node.states)
     for i, w in enumerate(weights):

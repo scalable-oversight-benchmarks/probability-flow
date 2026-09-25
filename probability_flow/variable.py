@@ -31,7 +31,7 @@ def short(name, limit: int = 30) -> str:
     recognise which node is meant.
     """
     name = str(name)
-    return name if len(name) <= limit else name[: limit - 1] + "\u2026"
+    return name if len(name) <= limit else name[:limit] + "..."
 
 #: `None` is reserved. A variable's states may be anything else: booleans,
 #: strings, numbers, whatever reads best for the model: and the library is
@@ -266,7 +266,7 @@ class Variable:
                 )
             # checked BEFORE the edge is added, so this is the error you actually
             # meet rather than a later guard firing on the same mistake
-            existing = [p for p in self.graph.parents(effect) if p is not self]
+            existing = [p for p in self.graph._parents(effect) if p is not self]
             if existing:
                 others = ", ".join(short(p.name) for p in existing)
                 raise ValueError(
@@ -396,7 +396,7 @@ class Variable:
         with its own channel. See `add_evidence`.
         """
         from .evidence import Evidence
-        for c in self.graph.children(self):
+        for c in self.graph._children(self):
             if isinstance(c, Evidence):
                 return c
         raise ValueError(
@@ -408,7 +408,7 @@ class Variable:
     def has_evidence(self) -> bool:
         """Whether virtual evidence has been declared: checks without raising."""
         from .evidence import Evidence
-        return any(isinstance(c, Evidence) for c in self.graph.children(self))
+        return any(isinstance(c, Evidence) for c in self.graph._children(self))
 
     def constitutes(self, node: "Variable") -> "Variable":
         """Declare that this variable is part of what `node` *means*.
@@ -423,23 +423,23 @@ class Variable:
 
     def set_prior(self, value) -> None:
         """P(this).  Only for an uncaused variable: see `CausalGraph.set_prior`."""
-        self.graph.set_prior(self, value)
+        self.graph._set_prior(self, value)
 
     def set_cpd(self, spec) -> None:
         """P(this | its causes).  See `CausalGraph.set_cpd` for what `spec` may be."""
-        self.graph.set_cpd(self, spec)
+        self.graph._set_cpd(self, spec)
 
     @property
     def parents(self) -> "tuple[Variable, ...]":
-        return self.graph.parents(self)
+        return self.graph._parents(self)
 
     @property
     def children(self) -> "tuple[Variable, ...]":
-        return self.graph.children(self)
+        return self.graph._children(self)
 
     @property
     def cpd(self):
-        return self.graph.cpd(self)
+        return self.graph._cpd(self)
 
     def posterior(self, observations=None):
         """P(this | evidence): the graph-level `posterior(graph, this, ...)`."""

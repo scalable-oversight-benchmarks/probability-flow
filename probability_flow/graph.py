@@ -44,8 +44,8 @@ class CausalGraph:
         #: what makes "regenerate the affected twelve" possible instead of
         #: "regenerate everything".
         self.produced_by: dict = {}
-        self._parents: "dict[int, list[Variable]]" = {}
-        self._children: "dict[int, list[Variable]]" = {}
+        self._parent_list: "dict[int, list[Variable]]" = {}
+        self._child_list: "dict[int, list[Variable]]" = {}
         self._cpds: "dict[int, CPD]" = {}
         self._edges: "dict[tuple[int, int], Edge]" = {}
 
@@ -100,8 +100,8 @@ class CausalGraph:
         self._by_name[variable.name] = variable
         self._by_id[variable.id] = variable
         self._position[id(variable)] = len(self._variables) - 1
-        self._parents[id(variable)] = []
-        self._children[id(variable)] = []
+        self._parent_list[id(variable)] = []
+        self._child_list[id(variable)] = []
         return variable
 
     def add_definition(self, name, states=BINARY) -> Definition:
@@ -117,7 +117,7 @@ class CausalGraph:
         self._require(effect)
         if cause is effect:
             raise ValueError(f"{short(cause.name)!r} cannot cause itself")
-        if cause in self._parents[id(effect)]:
+        if cause in self._parent_list[id(effect)]:
             raise ValueError(
                 f"{short(cause.name)!r} -> {short(effect.name)!r} is already here. If you meant to "
                 f"give it strengths, set {short(effect.name)!r}'s CPD: causes(p_if=...) "
@@ -146,10 +146,10 @@ class CausalGraph:
         # made the same graph serialise two ways. Position order is a function of
         # the graph. Both variables are already in the graph here, so their
         # positions are fixed and this sort is stable for the life of the edge.
-        self._parents[id(effect)].append(cause)
-        self._parents[id(effect)].sort(key=self._position_of)
-        self._children[id(cause)].append(effect)
-        self._children[id(cause)].sort(key=self._position_of)
+        self._parent_list[id(effect)].append(cause)
+        self._parent_list[id(effect)].sort(key=self._position_of)
+        self._child_list[id(cause)].append(effect)
+        self._child_list[id(cause)].sort(key=self._position_of)
         self._edges[(id(cause), id(effect))] = edge
         self._reconcile_cpd(effect, cause)
         return edge
@@ -172,26 +172,25 @@ class CausalGraph:
         cpd = self._cpds.get(id(effect))
         if cpd is None:
             return
-        parents = tuple(self._parents[id(effect)])
+        parents = tuple(self._parent_list[id(effect)])
         if cpd.extensible:
             self._cpds[id(effect)] = cpd.extended_to(parents)
-            warnings.warn(
-                f"{short(effect.name)!r} gained the parent {short(added.name)!r}, and its "
-                f"{type(cpd).__name__} was EXTENDED with a likelihood ratio of 1.0 "
-                f"-- which "
-                f"contributes nothing, so every answer is unchanged. Give "
-                f"{short(added.name)!r} a likelihood ratio if it should carry evidence.",
-                stacklevel=4,
-            )
+            note = cpd.extension_note(added)
+            if note:
+                warnings.warn(
+                    f"{short(effect.name)!r} gained the parent "
+                    f"{short(added.name)!r}, and its {type(cpd).__name__} "
+                    f"{note}",
+                    stacklevel=4,
+                )
             return
         del self._cpds[id(effect)]
         warnings.warn(
-            f"{short(effect.name)!r} gained the parent {short(added.name)!r}, and its "
-            f"{type(cpd).__name__} was CLEARED: it was written for "
-            f"({', '.join(short(p.name) for p in parents if p is not added) or 'nothing'})"
-            f" and cannot describe {len(parents)} parents. Set a new CPD for "
-            f"{short(effect.name)!r} over ({', '.join(short(p.name) for p in parents)}); until "
-            "you do, every query on this graph will fail.",
+            f"{short(effect.name)!r} gained the parent {short(added.name)!r}, "
+            f"and its {type(cpd).__name__} was CLEARED: "
+            f"{cpd.clearing_reason()}. Set a new CPD for {short(effect.name)!r} "
+            f"over ({', '.join(short(p.name) for p in parents)}); until you do, "
+            "every query on this graph will fail.",
             stacklevel=4,
         )
 
@@ -232,12 +231,12 @@ class CausalGraph:
             if id(v) in seen:
                 continue
             seen.add(id(v))
-            stack.extend(self._children[id(v)])
+            stack.extend(self._child_list[id(v)])
         return False
 
     #: parameters --------------------------------------------------------
 
-    def set_prior(self, variable: Variable, value) -> None:
+    def _set_prior(self, variable: Variable, value) -> None:
         """P(variable), for a variable with no causes.
 
         Raises if it has any, since a caused variable's probability depends on its
@@ -249,7 +248,7 @@ class CausalGraph:
                 f"{short(variable.name)!r} is definitional, so it has no prior of its own: "
                 "it is whatever its constituents are. Give it a CPD over them."
             )
-        parents = self._parents[id(variable)]
+        parents = self._parent_list[id(variable)]
         if parents:
             raise ValueError(
                 f"{short(variable.name)!r} is caused by "
@@ -266,7 +265,7 @@ class CausalGraph:
             )
         self._cpds[id(variable)] = Table.prior(variable, value)
 
-    def set_cpd(self, variable: Variable, cpd_or_rows) -> None:
+    def _set_cpd(self, variable: Variable, cpd_or_rows) -> None:
         """P(variable | its causes).
 
         Accepts any of:
@@ -278,7 +277,7 @@ class CausalGraph:
         - a ready-made `CPD` (a compact parameterised form, say).
         """
         self._require(variable)
-        parents = tuple(self._parents[id(variable)])
+        parents = tuple(self._parent_list[id(variable)])
         if isinstance(cpd_or_rows, CPT):
             cpd = cpd_or_rows.build(variable, parents)
         elif isinstance(cpd_or_rows, list):
@@ -318,7 +317,7 @@ class CausalGraph:
             cpd = Table(variable, parents, cpd_or_rows)
         self._cpds[id(variable)] = cpd
 
-    def cpd(self, variable: Variable) -> CPD:
+    def _cpd(self, variable: Variable) -> CPD:
         self._require(variable)
         try:
             return self._cpds[id(variable)]
@@ -340,7 +339,7 @@ class CausalGraph:
 
     #: asking -----------------------------------------------------------
 
-    def posterior(self, query: Variable, observations=None):
+    def _posterior(self, query: Variable, observations=None):
         """P(query | evidence).  The same call as `inference.posterior`."""
         from .inference import _posterior
         return _posterior(self, query, observations)
@@ -363,7 +362,7 @@ class CausalGraph:
         return iter(self._variables)
 
     def __contains__(self, variable) -> bool:
-        return isinstance(variable, Variable) and id(variable) in self._parents
+        return isinstance(variable, Variable) and id(variable) in self._parent_list
 
     def by_id(self, id: str) -> Variable:
         """Look a variable up by its stable id.  `g[id]` is the same call."""
@@ -475,17 +474,17 @@ class CausalGraph:
         """Where a variable sits in insertion order: the graph's own ordering."""
         return self._position[id(variable)]
 
-    def parents(self, variable: Variable) -> "tuple[Variable, ...]":
+    def _parents(self, variable: Variable) -> "tuple[Variable, ...]":
         self._require(variable)
-        return tuple(self._parents[id(variable)])
+        return tuple(self._parent_list[id(variable)])
 
-    def children(self, variable: Variable) -> "tuple[Variable, ...]":
+    def _children(self, variable: Variable) -> "tuple[Variable, ...]":
         self._require(variable)
-        return tuple(self._children[id(variable)])
+        return tuple(self._child_list[id(variable)])
 
     def roots(self) -> "tuple[Variable, ...]":
         """The uncaused variables: exactly the ones that carry a prior."""
-        return tuple(v for v in self._variables if not self._parents[id(v)])
+        return tuple(v for v in self._variables if not self._parent_list[id(v)])
 
     def edges(self) -> "tuple[Edge, ...]":
         """Every edge, as `Edge` objects, in the order they were added."""
@@ -502,12 +501,12 @@ class CausalGraph:
 
     def topological_order(self) -> "tuple[Variable, ...]":
         """Causes before effects.  Ties broken by insertion order, so it is stable."""
-        remaining = {id(v): len(self._parents[id(v)]) for v in self._variables}
+        remaining = {id(v): len(self._parent_list[id(v)]) for v in self._variables}
         order, ready = [], [v for v in self._variables if remaining[id(v)] == 0]
         while ready:
             v = ready.pop(0)
             order.append(v)
-            for c in self._children[id(v)]:
+            for c in self._child_list[id(v)]:
                 remaining[id(c)] -= 1
                 if remaining[id(c)] == 0:
                     ready.append(c)
@@ -529,10 +528,20 @@ class CausalGraph:
         if not self._variables:
             raise ValueError("this graph has no variables")
         for v in self._variables:
-            if isinstance(v, Definition) and not self._parents[id(v)]:
+            if isinstance(v, Definition) and not self._parent_list[id(v)]:
                 raise ValueError(
                     f"{short(v.name)!r} is definitional but nothing constitutes it. A thing "
                     "defined by nothing is not defined."
+                )
+        from .logical import Logical
+        for v in self._variables:
+            cpd = self._cpds.get(id(v))
+            if isinstance(cpd, Logical) and not cpd.parents:
+                raise ValueError(
+                    f"{short(v.name)!r} has a {type(cpd).__name__} over no "
+                    "inputs. Declaring the operator before the constituents is "
+                    "fine, but something has to constitute the node before it "
+                    "can be asked anything."
                 )
         missing = self.missing_cpds()
         if missing:
@@ -547,7 +556,7 @@ class CausalGraph:
     def _require(self, variable) -> None:
         if not isinstance(variable, Variable):
             raise TypeError(f"expected a Variable, got {type(variable).__name__}")
-        if id(variable) not in self._parents:
+        if id(variable) not in self._parent_list:
             raise ValueError(
                 f"{short(variable.name)!r} is not in this graph (a Variable belongs to the "
                 "graph it was added to; two variables with the same name are two "

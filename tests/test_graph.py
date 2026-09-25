@@ -8,8 +8,8 @@ def chain():
     a = g.add_variable("A")
     b = g.add_variable("B")
     g.add_edge(a, b)
-    g.set_prior(a, 0.3)
-    g.set_cpd(b, {(False,): 0.1, (True,): 0.9})
+    a.set_prior(0.3)
+    b.set_cpd({(False,): 0.1, (True,): 0.9})
     return g, a, b
 
 
@@ -39,7 +39,7 @@ def test_prior_on_a_caused_variable_is_refused():
     a, b = g.add_variable("A"), g.add_variable("B")
     g.add_edge(a, b)
     with pytest.raises(ValueError, match="has no prior of its own"):
-        g.set_prior(b, 0.5)
+        b.set_prior(0.5)
 
 
 def test_adding_a_parent_clears_a_table_with_a_warning():
@@ -50,16 +50,16 @@ def test_adding_a_parent_clears_a_table_with_a_warning():
     a.set_prior(0.3)
     b.set_prior(0.4)
     g.add_edge(a, c)
-    g.set_cpd(c, {(False,): 0.1, (True,): 0.9})
+    c.set_cpd({(False,): 0.1, (True,): 0.9})
     g.check()                                     # complete before
 
     with pytest.warns(UserWarning, match="was CLEARED"):
         g.add_edge(b, c)
 
-    assert g.parents(c) == (a, b)
+    assert c.parents == (a, b)
     with pytest.raises(ValueError, match=r"still need a CPD: 'C'"):
         g.check()                                 # and loudly incomplete after
-    g.set_cpd(c, {(False, False): 0.1, (False, True): 0.2,
+    c.set_cpd({(False, False): 0.1, (False, True): 0.2,
                   (True, False): 0.3, (True, True): 0.9})
     g.check()
 
@@ -68,7 +68,7 @@ def test_the_warning_says_what_was_cleared_and_what_to_do():
     g = CausalGraph()
     a, b, c = (g.add_variable(n) for n in "ABC")
     g.add_edge(a, c)
-    g.set_cpd(c, {(False,): 0.1, (True,): 0.9})
+    c.set_cpd({(False,): 0.1, (True,): 0.9})
     with pytest.warns(UserWarning) as caught:
         g.add_edge(b, c)
     message = str(caught[0].message)
@@ -87,34 +87,93 @@ def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
     a.set_prior(0.3)
     b.set_prior(0.4)
     g.add_edge(a, c)
-    g.set_cpd(c, IndependentEvidence(baseline=0.05, likelihood_ratios={a: 9.0}))
+    c.set_cpd(IndependentEvidence(baseline=0.05, likelihood_ratios={a: 9.0}))
     before = float(c.posterior())
 
     with pytest.warns(UserWarning, match="was EXTENDED"):
         g.add_edge(b, c)
 
-    assert g.parents(c) == (a, b)
+    assert c.parents == (a, b)
     g.check()                                     # no CPD was lost
     assert float(c.posterior()) == before       # and no answer moved
-    assert g.cpd(c).likelihood_ratio(b) == 1.0
+    assert c.cpd.likelihood_ratio(b) == 1.0
 
 
-def test_a_definition_is_cleared_rather_than_extended():
-    """A new constituent changes the proposition, so there is no identity."""
-
+def test_And_and_Or_EXTEND_when_a_constituent_is_added():
+    """There is nothing to invent: And is count == n and Or is count >= 1, so
+    both mean the same thing over any set. The same property as restrictable."""
     g = CausalGraph()
     a, b, c = (g.add_variable(n) for n in "ABC")
     for v in (a, b, c):
-        v.set_prior(0.5) if v is not c else None
+        v.set_prior(0.5)
     d = g.add_definition("D")
     a.constitutes(d)
     b.constitutes(d)
     d.set_cpd(logical.And(over=[a, b]))
 
-    c.set_prior(0.5)
-    with pytest.warns(UserWarning, match="And was CLEARED"):
+    c.constitutes(d)                       # silent: unambiguous
+    assert d.parents == (a, b, c)
+    assert float(d.posterior()) == pytest.approx(0.125)
+
+
+def test_a_COUNTED_operator_is_cleared_instead():
+    """k counts against a particular n, so extending re-reads it against a new
+    denominator, exactly as restricting one does."""
+    g = CausalGraph()
+    a, b, c = (g.add_variable(n) for n in "ABC")
+    for v in (a, b, c):
+        v.set_prior(0.5)
+    d = g.add_definition("D")
+    a.constitutes(d)
+    b.constitutes(d)
+    d.set_cpd(logical.Exactly(1, over=[a, b]))
+
+    with pytest.warns(UserWarning, match="k counts against a particular number"):
         c.constitutes(d)
-    assert g.parents(d) == (a, b, c)
+    assert d.parents == (a, b, c)
+
+
+def test_the_operator_may_be_declared_before_its_constituents():
+    """`logical.Or()` says "an OR of whatever constitutes this node"."""
+    g = CausalGraph()
+    d = g.add_definition("D")
+    d.set_cpd(logical.Or())                # legal, and incomplete
+
+    with pytest.raises(ValueError, match="nothing constitutes it"):
+        d.posterior()                      # refused at query time, not before
+
+    for name in "ABC":
+        v = g.add_variable(name)
+        v.set_prior(0.1)
+        v.constitutes(d)
+    assert [p.name for p in d.parents] == ["A", "B", "C"]
+    assert float(d.posterior()) == pytest.approx(1 - 0.9 ** 3)
+
+
+def test_an_input_less_declaration_adopts_constituents_already_there():
+    g = CausalGraph()
+    a, b = g.add_variable("A"), g.add_variable("B")
+    a.set_prior(0.5)
+    b.set_prior(0.5)
+    d = g.add_definition("D")
+    a.constitutes(d)
+    b.constitutes(d)
+    d.set_cpd(logical.Or())                # adopts A and B
+    assert d.parents == (a, b)
+    assert float(d.posterior()) == pytest.approx(0.75)
+
+
+def test_extending_with_a_multi_state_constituent_is_refused():
+    g = CausalGraph()
+    a = g.add_variable("A")
+    t = g.add_variable("T", states=("cold", "warm", "hot"))
+    a.set_prior(0.5)
+    t.set_prior((0.5, 0.3, 0.2))
+    d = g.add_definition("D")
+    a.constitutes(d)
+    d.set_cpd(logical.Or(over=[a]))
+    with pytest.raises(ValueError, match="which of them satisfies"):
+        t.constitutes(d)
 
 
 def test_cpd_must_condition_on_exactly_the_parents():
@@ -125,7 +184,7 @@ def test_cpd_must_condition_on_exactly_the_parents():
                               [(False, False), (False, True),
                                (True, False), (True, True)]})
     with pytest.raises(ValueError, match="exactly the variable's parents"):
-        g.set_cpd(c, stray)
+        c.set_cpd(stray)
 
 
 def test_duplicate_names_are_refused():
@@ -143,11 +202,18 @@ def test_duplicate_edges_are_refused():
         g.add_edge(a, b)
 
 
-def test_foreign_variables_are_refused():
+def test_a_variable_from_ANOTHER_graph_is_refused():
     g, a, b = chain()
-    other = Variable("A")
+    elsewhere = CausalGraph("elsewhere")
+    stranger = elsewhere.add_variable("Stranger")
     with pytest.raises(ValueError, match="not in this graph"):
-        g.parents(other)
+        g.add_edge(stranger, b)
+
+
+def test_a_variable_in_no_graph_says_so():
+    other = Variable("A")
+    with pytest.raises(ValueError, match="not been added to a graph"):
+        other.parents
 
 
 def test_topological_order_puts_causes_first():

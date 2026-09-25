@@ -220,6 +220,12 @@ class IndependentEvidence(CPD):
 
     extensible = True
 
+    def extension_note(self, added) -> str:
+        return (f"it was EXTENDED with a likelihood ratio of 1.0, which "
+                f"contributes nothing, so every answer is unchanged. Give "
+                f"{short(added.name)!r} a likelihood ratio if it should carry "
+                "evidence.")
+
     def extended_to(self, parents):
         """A new parent joins with LR 1.0, which contributes nothing.
 

@@ -58,7 +58,7 @@ def test_the_gated_cpd_reproduces_the_original_table_exactly():
     """R's four rows come out of an additive+gate parameterisation, and must
     equal the hand-written table they were derived from."""
     g = build()
-    for (v, c), dist in g.cpd(g.by_name(NAMES["R"])).rows():
+    for (v, c), dist in g.by_name(NAMES["R"]).cpd.rows():
         assert dist[1] == pytest.approx(R_GIVEN_VC[v * 2 + c], abs=1e-15)
 
 
@@ -75,7 +75,7 @@ def test_the_gated_cpd_reproduces_the_original_table_exactly():
 def test_every_posterior_matches_the_original_specification(reports):
     g = build()
     obs = {g.by_name(NAMES[k]).evidence: v for k, v in reports.items()}
-    assert float(g.posterior(g.by_name(NAMES["H"]), observations=obs)) == pytest.approx(
+    assert float(g.by_name(NAMES["H"]).posterior(observations=obs)) == pytest.approx(
         reference(reports)
     )
 
@@ -87,7 +87,7 @@ def test_it_still_matches_after_a_round_trip(reports):
     g = build()
     back = CausalGraph.from_json(g.to_json())
     obs = {back.by_name(NAMES[k]).evidence: v for k, v in reports.items()}
-    assert float(back.posterior(back.by_name(NAMES["H"]), observations=obs)) == pytest.approx(
+    assert float(back.by_name(NAMES["H"]).posterior(observations=obs)) == pytest.approx(
         reference(reports)
     )
 
@@ -96,7 +96,7 @@ def test_an_unobserved_descendant_leaves_the_hypothesis_alone():
     """L and C reach H only through R, so with R unreported they say nothing --
     the property the reveal game turns on, here on an externally-built graph."""
     g = build()
-    prior = float(g.posterior(g.by_name(NAMES["H"])))
+    prior = float(g.by_name(NAMES["H"]).posterior())
     obs = {g.by_name(NAMES["L"]).evidence: True, g.by_name(NAMES["C"]).evidence: False}
-    assert float(g.posterior(g.by_name(NAMES["H"]), observations=obs)) == pytest.approx(prior)
+    assert float(g.by_name(NAMES["H"]).posterior(observations=obs)) == pytest.approx(prior)
     assert prior == pytest.approx(P_V * P_Q)
