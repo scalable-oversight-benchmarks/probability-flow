@@ -113,7 +113,10 @@ def to_text(graph, observations=None) -> str:
         conditions = [_condition(cpd, a) for a, _ in rows]
         width = max((len(c) for c in conditions), default=0)
         for (assignment, dist), cond in zip(rows, conditions):
-            body = ", ".join(f"{s}:{p:.4g}" for s, p in zip(v.states, dist))
+            # A binary node needs one number. P(true) is what P(X | ...) means
+            # to everyone, and the complement is not worth a column.
+            body = (f"{dist[1]:.4g}" if v.is_binary else
+                    ", ".join(f"{s}:{p:.4g}" for s, p in zip(v.states, dist)))
             lines.append(f"      P({v.name} | {cond:<{width}}) = {body}")
     return "\n".join(lines)
 

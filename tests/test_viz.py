@@ -123,3 +123,32 @@ def test_cpd_conditions_line_up():
     assert len(rows) == 6
     columns = {ln.index(") = ") for ln in rows}
     assert len(columns) == 1, f"the `=` lands in {len(columns)} different columns"
+
+
+def test_a_binary_node_shows_one_number_per_row():
+    """P(X | ...) = 0.9 is what everyone reads it as. The complement is not
+    worth a column, and `False:0.1, True:0.9` takes a beat to parse."""
+    from probability_flow import CausalGraph, to_text
+
+    g = CausalGraph("binary")
+    rain = g.add_variable("Rain")
+    rain.set_prior(0.2)
+    wet = g.add_variable("Wet")
+    rain.causes(wet, p_if=0.9, p_if_not=0.1)
+
+    rows = [ln.strip() for ln in to_text(g).splitlines() if ln.strip().startswith("P(Wet")]
+    assert rows == ["P(Wet | Rain=False) = 0.1", "P(Wet | Rain=True ) = 0.9"]
+
+
+def test_a_multi_state_node_still_names_every_state():
+    from probability_flow import CPT, CausalGraph, to_text
+
+    g = CausalGraph("multi")
+    rain = g.add_variable("Rain")
+    rain.set_prior(0.2)
+    p = g.add_variable("Puddles", states=("none", "some", "deep"))
+    rain.causes(p)
+    p.set_cpd(CPT(causes=[rain], table=[(0.8, 0.18, 0.02), (0.1, 0.45, 0.45)]))
+
+    rows = [ln for ln in to_text(g).splitlines() if "P(Puddles | Rain=True" in ln]
+    assert "none:0.1, some:0.45, deep:0.45" in rows[0]
