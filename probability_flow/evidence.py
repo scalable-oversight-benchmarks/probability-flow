@@ -1,4 +1,5 @@
-"""Virtual evidence: the possibility of an observation, and the observation.
+"""Virtual evidence, in Pearl's sense: the possibility of an observation, and
+the observation.
 
 Two steps, deliberately separate.
 

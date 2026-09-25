@@ -320,13 +320,13 @@ logit P(child) = logit(baseline) + SUM_i s_i log LR_i
                                  + s_A log( gate ? LR'_A : LR_A )
 ```
 
-**Hard gating is `likelihood_ratio_when_gated=1.0`, not `0`.** The gated edge contributes nothing,
+**Hard gating is `lr_when_gated=1.0`, not `0`.** The gated edge contributes nothing,
 which is what removing a reason means — an undercutter does not make a conclusion
 impossible. `0` is refused: it would mean `log 0`, and a `-inf` meeting a `+inf`
 from another edge is `nan`. The form never needs a zero, so that path does not
 exist here.
 
-**A gate is a multiplexer, not an attenuator.** `likelihood_ratio_when_gated`
+**A gate is a multiplexer, not an attenuator.** `lr_when_gated`
 *replaces* the edge's
 LR rather than scaling it, so `LR' > LR` **strengthens** the edge and
 `LR' < 1 < LR` **reverses** it. Gating generalises undercutting rather than only

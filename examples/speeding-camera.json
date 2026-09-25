@@ -256,7 +256,7 @@
           {
             "source": "v3",
             "modulates": "v2",
-            "likelihood_ratio_when_gated": 441.00000000000006
+            "lr_when_gated": 441.00000000000006
           }
         ]
       }

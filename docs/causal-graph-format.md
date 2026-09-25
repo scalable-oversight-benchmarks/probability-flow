@@ -317,7 +317,7 @@ then `v3` (hour: 9/13/17). Every reference is an **id**.
          "baseline": 0.02,
          "likelihood_ratios": {"v2": 1.5154639175257731, "v3": 1.0},
          "gates": [{"source": "v3", "modulates": "v2",
-                    "likelihood_ratio_when_gated": 441.00000000000006}]}}
+                    "lr_when_gated": 441.00000000000006}]}}
 ```
 
 Verbatim from the speeding-camera document: `v5` is *the camera recorded a
@@ -357,7 +357,7 @@ logit P(child) = logit(baseline) + SUM_i s_i log LR_i
   naming the edge whose ratio it selects. That annotation is **not derivable
   from the numbers** — "G gates A" and "A is irrelevant" produce identical
   tables — so it is stored.
-- **Hard gating is `likelihood_ratio_when_gated: 1.0`, not `0`.** The gated edge then contributes
+- **Hard gating is `lr_when_gated: 1.0`, not `0`.** The gated edge then contributes
   nothing, which is what removing a reason means. A value of `0` is refused: it
   would mean `log 0`, and a `-inf` meeting a `+inf` from another edge is `nan`.
 - Binary child and binary gate.
@@ -388,9 +388,9 @@ undercut by U1; B supports H but is undercut by U2" is written directly:
 
 ```json
 "gates": [{"source": "v4", "modulates": "v2",
-           "likelihood_ratio_when_gated": 1.0},
+           "lr_when_gated": 1.0},
           {"source": "v5", "modulates": "v3",
-           "likelihood_ratio_when_gated": 1.0}]
+           "lr_when_gated": 1.0}]
 ```
 
 *This relaxes an earlier rule.* The field was a single gate object (singular,
@@ -411,7 +411,7 @@ is rejected outright. **Both shipped documents contain gates**, so this is not
 hypothetical: ignoring the field silently discards an undercutter in the
 spare-key graph and the calibration multiplexer in the externally-validated one.
 
-**A gate is a multiplexer, not an attenuator.** `likelihood_ratio_when_gated`
+**A gate is a multiplexer, not an attenuator.** `lr_when_gated`
 *replaces* the edge's
 likelihood ratio rather than scaling it, so gating **generalises undercutting**:
 
@@ -424,7 +424,7 @@ LR' < 1 < LR     REVERSED -- a reason becomes a reason against
 
 The speeding-camera document uses the strengthening case: calibration raises the
 speed edge from `LR 1.52` to `LR 441`. The only constraint is
-`likelihood_ratio_when_gated > 0`, and
+`lr_when_gated > 0`, and
 that is about `log 0` rather than about direction.
 
 ### `logical`
@@ -782,11 +782,11 @@ documents has `1.0` in `likelihood_ratios`, i.e. is a pure gate — and any grap
 larger than the examples.
 
 *Soft gates used to be on this list and should not have been.* The
-speeding-camera gate carries `likelihood_ratio_when_gated: 441.0`, and it is not
+speeding-camera gate carries `lr_when_gated: 441.0`, and it is not
 merely soft but
 **enabling**: calibration raises the speed edge from `LR 1.52` to `LR 441`
 instead of removing it. That is the externally-validated document, so it is the
 best-evidenced behaviour in the repository, and the doc was calling it untested.
-The spare-key document covers the hard case, `likelihood_ratio_when_gated: 1.0`,
+The spare-key document covers the hard case, `lr_when_gated: 1.0`,
 twice. Both
 directions of the multiplexer are exercised.

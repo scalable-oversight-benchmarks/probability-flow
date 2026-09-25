@@ -374,6 +374,15 @@ class CausalGraph:
                 f"{sorted(self._by_id) or 'none'}"
             ) from None
 
+    @staticmethod
+    def _listing(items) -> str:
+        """One quoted item per line. These lists are node names, which are whole
+        sentences, so a comma-joined run of them is unreadable in a traceback."""
+        items = sorted(items)
+        if not items:
+            return "This graph has none."
+        return "This graph has:\n" + "\n".join(f"  - {i!r}" for i in items)
+
     def by_name(self, name: str) -> Variable:
         """Look a variable up by its display name.
 
@@ -391,8 +400,7 @@ class CausalGraph:
                 f"by_id({name!r}): it is {short(self._by_id[name].name)!r}."
             ) from None
         raise KeyError(
-            f"no variable named {name!r}; this graph has "
-            f"{', '.join(sorted(self._by_name)) or 'none'}"
+            f"no variable named {name!r}. {self._listing(self._by_name)}"
         ) from None
 
     def __getitem__(self, ident: str) -> Variable:
@@ -418,8 +426,7 @@ class CausalGraph:
                 f"Use by_name({ident!r}), or g[{self._by_name[ident].id!r}]."
             ) from None
         raise KeyError(
-            f"no variable with id {ident!r}; this graph has "
-            f"{', '.join(sorted(self._by_id)) or 'none'}"
+            f"no variable with id {ident!r}. {self._listing(self._by_id)}"
         ) from None
 
     def _reassign_id(self, variable: Variable, new: str) -> None:

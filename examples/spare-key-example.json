@@ -378,7 +378,7 @@
           {
             "source": "v8",
             "modulates": "v7",
-            "likelihood_ratio_when_gated": 1.0
+            "lr_when_gated": 1.0
           }
         ]
       }
@@ -422,7 +422,7 @@
           {
             "source": "v11",
             "modulates": "v10",
-            "likelihood_ratio_when_gated": 1.0
+            "lr_when_gated": 1.0
           }
         ]
       }

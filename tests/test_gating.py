@@ -23,8 +23,8 @@ def _two_undercutters(w1=1.0, w2=1.0):
         v.causes(h)
     h.set_cpd(IndependentEvidence(baseline=0.05,
         likelihood_ratios={a: 8.0, b: 6.0},
-        gates=[Gate(u1, modulates=a, likelihood_ratio_when_gated=w1),
-               Gate(u2, modulates=b, likelihood_ratio_when_gated=w2)]))
+        gates=[Gate(u1, modulates=a, lr_when_gated=w1),
+               Gate(u2, modulates=b, lr_when_gated=w2)]))
     return g, (a, b, u1, u2), h
 
 
@@ -84,7 +84,7 @@ def test_one_source_may_gate_two_different_edges():
 
 
 def test_a_gate_can_strengthen_and_can_reverse_an_edge():
-    """`likelihood_ratio_when_gated` REPLACES the edge's LR, so gating generalises undercutting."""
+    """`lr_when_gated` REPLACES the edge's LR, so gating generalises undercutting."""
     from probability_flow import Gate, IndependentEvidence
 
     def with_gate(gate_lr):
@@ -96,7 +96,7 @@ def test_a_gate_can_strengthen_and_can_reverse_an_edge():
         a.causes(h)
         u.causes(h)
         h.set_cpd(IndependentEvidence(baseline=0.2, likelihood_ratios={a: 3.0},
-            gates=[Gate(u, modulates=a, likelihood_ratio_when_gated=gate_lr)]))
+            gates=[Gate(u, modulates=a, lr_when_gated=gate_lr)]))
         return (float(h.posterior({a: True, u: False})),
                 float(h.posterior({a: True, u: True})))
 
@@ -119,4 +119,4 @@ def test_several_gates_round_trip():
     back = from_json(doc)
     cpd = back.by_name("H").cpd
     assert len(cpd.gates) == 2
-    assert sorted(g.likelihood_ratio_when_gated for g in cpd.gates) == [1.0, 12.0]
+    assert sorted(g.lr_when_gated for g in cpd.gates) == [1.0, 12.0]

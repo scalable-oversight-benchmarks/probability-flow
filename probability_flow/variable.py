@@ -290,6 +290,9 @@ class Variable:
                      p_if_not: float = None, outcomes=None, table=None):
         """Declare that an observation of this variable is possible.
 
+        This is Pearl's VIRTUAL EVIDENCE. The word is not in the method name,
+        which is short on purpose, but it is what to search for.
+
         Hangs a childless `Evidence` node off this one and returns it. Declaring
         the possibility changes nothing until somebody observes it.
 

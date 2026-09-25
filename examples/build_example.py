@@ -133,14 +133,14 @@ def build() -> CausalGraph:
     ines_eyesight.causes(ines_account)
     ines_account.set_cpd(IndependentEvidence(baseline=0.10,
         likelihood_ratios={ines_says: 8.0},
-        gates=[Gate(ines_eyesight, modulates=ines_says, likelihood_ratio_when_gated=1.0)],
+        gates=[Gate(ines_eyesight, modulates=ines_says, lr_when_gated=1.0)],
     ))
     # drawer_open's structure is complete only now, so its CPD is written once
     # over all three parents. Structure before parameters.
     ines_account.causes(drawer_open)
     drawer_open.set_cpd(IndependentEvidence(baseline=0.15,
         likelihood_ratios={dara_says: 9.0, ines_account: 5.0},
-        gates=[Gate(dara_owes, modulates=dara_says, likelihood_ratio_when_gated=1.0)],
+        gates=[Gate(dara_owes, modulates=dara_says, lr_when_gated=1.0)],
     ))
 
     # -- a directly OBSERVED ordinary variable -----------------------------

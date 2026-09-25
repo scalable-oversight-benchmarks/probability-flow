@@ -205,7 +205,7 @@ md("""
 
 **Extend where the extension is the identity; clear where it is not.** An
 additive form is `logit p = logit p0 + sum_i s_i log LR_i`, so a new parent is a
-new term and `log 1 = 0` — it joins with a weight of `1.0`, contributes nothing,
+new term and `log 1 = 0` — it joins with an LR of `1.0`, contributes nothing,
 and every answer the CPD gave before is unchanged. Nothing is lost, so nothing is
 destroyed:
 """)
@@ -766,29 +766,29 @@ print(f"the newcomer unsatisfied: {after[(1, 1, 1, 0)][1]:.6f}  <- not the ident
 md("""
 ## 8. Gating
 
-A gate is an ordinary parent edge whose job is to **select which weight another
-edge uses**. Here: the alert only means much if the detector is calibrated.
+A gate is an ordinary parent edge whose job is to **select which likelihood
+ratio another edge uses**. Here: the alert only means much if the detector is calibrated.
 """)
 
 py("""
 g2 = CausalGraph("gating")
-intr = g2.add_variable("There was an intrusion")
-maint = g2.add_variable("A maintenance window was running")
-calib = g2.add_variable("The detector is calibrated")
-al = g2.add_variable("The SIEM raised an alert")
-intr.set_prior(0.05); maint.set_prior(0.20); calib.set_prior(0.80)
-for v in (intr, maint, calib):
-    v.causes(al)
+intrusion_g = g2.add_variable("There was an intrusion")
+maintenance_g = g2.add_variable("A maintenance window was running")
+calibrated_g = g2.add_variable("The detector is calibrated")
+alert_g = g2.add_variable("The SIEM raised an alert")
+intrusion_g.set_prior(0.05); maintenance_g.set_prior(0.20); calibrated_g.set_prior(0.80)
+for v in (intrusion_g, maintenance_g, calibrated_g):
+    v.causes(alert_g)
 
-def alert_cpd(gate_weight):
+def alert_cpd(gate_lr):
     return IndependentEvidence(baseline=0.02,
-        likelihood_ratios={intr: 3.0, maint: 4.0},       # uncalibrated strength
-        gates=[Gate(calib, modulates=intr, likelihood_ratio_when_gated=gate_weight)],
+        likelihood_ratios={intrusion_g: 3.0, maintenance_g: 4.0},       # uncalibrated strength
+        gates=[Gate(calibrated_g, modulates=intrusion_g, lr_when_gated=gate_lr)],
     )
 """)
 
 md("""
-**Hard gating is `weight=1.0`, not `0`.** The gated edge then contributes
+**Hard gating is `lr_when_gated=1.0`, not `0`.** The gated edge then contributes
 nothing, which is what *removing a reason* means — an undercutter does not make
 the conclusion impossible. `0` would mean `log 0`, and a `-inf` meeting a `+inf`
 from another edge is `nan`; the form never needs a zero, so that path does not
@@ -797,7 +797,7 @@ exist:
 
 py("""
 try:
-    Gate(calib, modulates=intr, likelihood_ratio_when_gated=0.0)
+    Gate(calibrated_g, modulates=intrusion_g, lr_when_gated=0.0)
 except ValueError as e:
     print(e)
 """)
@@ -812,17 +812,18 @@ observation moves you** — in both directions.
 
 py("""
 for label, w in (("hard  (1.0)", 1.0), ("soft  (60.0)", 60.0)):
-    al.set_cpd(alert_cpd(w))
-    base = float(intr.posterior())
-    on = float(intr.posterior({al: True, calib: True}))
-    off = float(intr.posterior({al: True, calib: False}))
+    alert_g.set_cpd(alert_cpd(w))
+    base = float(intrusion_g.posterior())
+    on = float(intrusion_g.posterior({alert_g: True, calibrated_g: True}))
+    off = float(intrusion_g.posterior({alert_g: True, calibrated_g: False}))
     print(f"{label}:  P(intrusion) = {base:.4f}   "
           f"| alert & calibrated = {on:.4f}   | alert & NOT calibrated = {off:.4f}")
 """)
 
 md("""
 With the hard gate, calibration only ever *subtracts* — an alert from a
-calibrated detector is worth nothing, because that is what `weight=1.0` means.
+calibrated detector is worth nothing, because that is what `lr_when_gated=1.0`
+means.
 With the soft gate the same alert is strong evidence when calibrated and weak
 evidence when not. The hard gate has no way to express that: it has one setting
 and it is "off".
@@ -834,8 +835,8 @@ claim about the ontology:
 py("""
 try:
     IndependentEvidence(baseline=0.02,
-                        likelihood_ratios={intr: 3.0},
-                        gates=[Gate(calib, modulates=calib, likelihood_ratio_when_gated=2.0)])
+                        likelihood_ratios={intrusion_g: 3.0},
+                        gates=[Gate(calibrated_g, modulates=calibrated_g, lr_when_gated=2.0)])
 except ValueError as e:
     print(e)
 """)
@@ -847,7 +848,7 @@ Put the real gated CPD on the main graph:
 py("""
 alert.set_cpd(IndependentEvidence(baseline=0.02,
     likelihood_ratios={intrusion: 3.0, maintenance: 4.0},
-    gates=[Gate(calibrated, modulates=intrusion, likelihood_ratio_when_gated=60.0)],
+    gates=[Gate(calibrated, modulates=intrusion, lr_when_gated=60.0)],
 ))
 float(intrusion.posterior({alert: True, calibrated: True}))
 """)
@@ -855,8 +856,11 @@ float(intrusion.posterior({alert: True, calibrated: True}))
 md("""
 ## 9. Virtual evidence
 
-An *instrument* that reports on a variable, rather than the variable itself. It
-is a childless child, declared in one call:
+**Pearl's virtual evidence**: an *instrument* that reports on a variable, rather
+than the variable itself. The word "virtual" is not in the API — `add_evidence`
+and `.evidence` are short on purpose — but it is the right name for the thing,
+and it is what to search the literature for. It is a childless child, declared
+in one call:
 """)
 
 py("""
@@ -890,7 +894,7 @@ Observation is **three-state**, and `None` is not a synonym for `False`:
 py("""
 for state in (True, False, None):
     analyst.observe(state)
-    print(f"analyst.observe({state!r}):  P(intrusion) = {float(intrusion.posterior()):.4f}")
+    print(f"analyst.observe({state!r}):  P(intrusion) = {float(intrusion.posterior()):.5f}")
 """)
 
 md("""
@@ -1289,7 +1293,7 @@ H = idiom.add_variable("H")
 A.causes(H); either.causes(H)
 H.set_cpd(IndependentEvidence(baseline=0.05,
                               likelihood_ratios={A: 8.0},
-                              gates=[Gate(either, modulates=A, likelihood_ratio_when_gated=1.0)]))
+                              gates=[Gate(either, modulates=A, lr_when_gated=1.0)]))
 
 for u1, u2 in ((False, False), (True, False), (False, True), (True, True)):
     obs = {A: True, U1: u1, U2: u2}
@@ -1313,8 +1317,8 @@ for v in (a2, b2, u1, u2):
     v.causes(h2)
 h2.set_cpd(IndependentEvidence(baseline=0.05,
                                likelihood_ratios={a2: 8.0, b2: 6.0},
-                               gates=[Gate(u1, modulates=a2, likelihood_ratio_when_gated=1.0),
-                                      Gate(u2, modulates=b2, likelihood_ratio_when_gated=1.0)]))
+                               gates=[Gate(u1, modulates=a2, lr_when_gated=1.0),
+                                      Gate(u2, modulates=b2, lr_when_gated=1.0)]))
 for label, s1, s2 in (("neither fires", False, False),
                       ("U1 fires     ", True, False),
                       ("U2 fires     ", False, True),

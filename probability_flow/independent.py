@@ -40,7 +40,7 @@ from .variable import short
 class Gate:
     """`source` selects which likelihood ratio the `modulates` edge uses.
 
-    `likelihood_ratio_when_gated` REPLACES the edge's own LR rather than scaling
+    `lr_when_gated` REPLACES the edge's own LR rather than scaling
     it, so this is a multiplexer and not an attenuator:
 
         LR' = 1.0        hard gating: the edge contributes nothing
@@ -63,28 +63,28 @@ class Gate:
     `modulated_likelihood_ratio`, which invites reading 441 as unconditional.
     """
 
-    __slots__ = ("source", "modulates", "likelihood_ratio_when_gated")
+    __slots__ = ("source", "modulates", "lr_when_gated")
 
     def __init__(self, source, modulates,
-                 likelihood_ratio_when_gated: float = 1.0):
-        if not likelihood_ratio_when_gated > 0.0:
+                 lr_when_gated: float = 1.0):
+        if not lr_when_gated > 0.0:
             raise ValueError(
-                f"likelihood_ratio_when_gated must be > 0 (got "
-                f"{likelihood_ratio_when_gated}). "
+                f"lr_when_gated must be > 0 (got "
+                f"{lr_when_gated}). "
                 "A value of 0 would mean "
                 "log 0, and an additive form cannot hold a -inf without meeting a "
                 "+inf from another edge, which is nan. Hard gating is "
-                "likelihood_ratio_when_gated=1.0: "
+                "lr_when_gated=1.0: "
                 "the edge contributes nothing, which is what removing a reason "
                 "means."
             )
         self.source = source
         self.modulates = modulates
-        self.likelihood_ratio_when_gated = float(likelihood_ratio_when_gated)
+        self.lr_when_gated = float(lr_when_gated)
 
     def __repr__(self) -> str:
-        kind = ("hard" if self.likelihood_ratio_when_gated == 1.0
-                else f"soft, LR'={self.likelihood_ratio_when_gated}")
+        kind = ("hard" if self.lr_when_gated == 1.0
+                else f"soft, LR'={self.lr_when_gated}")
         return (f"Gate({self.source.name!r} modulates "
                 f"{self.modulates.name!r} -> child, {kind})")
 
@@ -190,7 +190,7 @@ class IndependentEvidence(CPD):
         self._log_baseline = math.log(self.baseline / (1.0 - self.baseline))
         self._log_w = {k: math.log(v) for k, v in self.likelihood_ratios.items()}
         #: id of a modulated edge's source -> (gate source, log of the gated LR)
-        self._gated = {id(g.modulates): (g.source, math.log(g.likelihood_ratio_when_gated))
+        self._gated = {id(g.modulates): (g.source, math.log(g.lr_when_gated))
                        for g in self.gates}
 
     def for_child(self, child):
