@@ -92,7 +92,7 @@ def to_text(graph, observations=None) -> str:
         parents = graph._parents(v)
         origin = (
             "root (uncaused)" if not parents
-            else "caused by " + ", ".join(p.name for p in parents)
+            else "caused by " + ", ".join(repr(p.name) for p in parents)
         )
         mark = _evidence_note(v, effective)
         if not mark and id(v) in effective:
@@ -100,9 +100,12 @@ def to_text(graph, observations=None) -> str:
         lines.append(f"\n  {v.name}  ({origin}){mark}")
         if belief is not None:
             d = belief[v]
-            shown = ", ".join(
-                f"{s}={p:.4f}" for s, p in zip(v.states, d.probabilities)
-            )
+            # One number for a binary node, as in the rows below. And %.4g
+            # rather than %.4f, which rounded a rare thing to 0.0000 and its
+            # complement to 1.0000 on the line above its own CPD.
+            shown = (f"{d.probabilities[1]:.4g}" if v.is_binary else
+                     ", ".join(f"{s}={p:.4g}"
+                               for s, p in zip(v.states, d.probabilities)))
             lines.append(f"      P = {shown}")
         try:
             cpd = graph._cpd(v)
@@ -117,7 +120,7 @@ def to_text(graph, observations=None) -> str:
             # to everyone, and the complement is not worth a column.
             body = (f"{dist[1]:.4g}" if v.is_binary else
                     ", ".join(f"{s}:{p:.4g}" for s, p in zip(v.states, dist)))
-            lines.append(f"      P({v.name} | {cond:<{width}}) = {body}")
+            lines.append(f"      P({v.name!r} | {cond:<{width}}) = {body}")
     return "\n".join(lines)
 
 
@@ -131,7 +134,7 @@ def _condition(cpd, assignment) -> str:
     if not cpd.parents:
         return "nothing"
     return ", ".join(
-        f"{p.name}={str(p.states[i]):<{max(len(str(s)) for s in p.states)}}"
+        f"{p.name!r}={str(p.states[i]):<{max(len(str(s)) for s in p.states)}}"
         for p, i in zip(cpd.parents, assignment)
     )
 

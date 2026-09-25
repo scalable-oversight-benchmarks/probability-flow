@@ -31,9 +31,9 @@ def test_to_text_shows_structure_parameters_and_beliefs():
     g, b, q, a = alarm()
     out = to_text(g)
     assert "root (uncaused)" in out
-    assert "caused by Burglary, Earthquake" in out
-    assert "P(Alarm | Burglary=True , Earthquake=False)" in out
-    assert "P = False=0.9990, True=0.0010" in out
+    assert "caused by 'Burglary', 'Earthquake'" in out
+    assert "P('Alarm' | 'Burglary'=True , 'Earthquake'=False)" in out
+    assert "P = 0.001" in out
 
 
 def test_to_text_marks_observations():
@@ -99,8 +99,8 @@ def test_to_text_shows_every_state_of_a_multi_state_variable():
     ocean.causes(hurr)
     hurr.set_cpd(CPT(causes=[ocean], table=[0.1, 0.25, 0.35]))
     out = to_text(g)
-    assert "cold=0.5000, warm=0.3000, hot=0.2000" in out
-    assert "P(Hurricane | Ocean=warm)" in out
+    assert "cold=0.5, warm=0.3, hot=0.2" in out
+    assert "P('Hurricane' | 'Ocean'=warm)" in out
 
 
 def test_cpd_conditions_line_up():
@@ -119,7 +119,7 @@ def test_cpd_conditions_line_up():
     w.causes(c)
     c.set_cpd(CPT(causes=[a, w], table=[[0.1, 0.2, 0.3], [0.4, 0.5, 0.9]]))
 
-    rows = [ln for ln in to_text(g).splitlines() if ln.strip().startswith("P(C |")]
+    rows = [ln for ln in to_text(g).splitlines() if ln.strip().startswith("P('C'")]
     assert len(rows) == 6
     columns = {ln.index(") = ") for ln in rows}
     assert len(columns) == 1, f"the `=` lands in {len(columns)} different columns"
@@ -136,8 +136,8 @@ def test_a_binary_node_shows_one_number_per_row():
     wet = g.add_variable("Wet")
     rain.causes(wet, p_if=0.9, p_if_not=0.1)
 
-    rows = [ln.strip() for ln in to_text(g).splitlines() if ln.strip().startswith("P(Wet")]
-    assert rows == ["P(Wet | Rain=False) = 0.1", "P(Wet | Rain=True ) = 0.9"]
+    rows = [ln.strip() for ln in to_text(g).splitlines() if ln.strip().startswith("P('Wet'")]
+    assert rows == ["P('Wet' | 'Rain'=False) = 0.1", "P('Wet' | 'Rain'=True ) = 0.9"]
 
 
 def test_a_multi_state_node_still_names_every_state():
@@ -150,5 +150,5 @@ def test_a_multi_state_node_still_names_every_state():
     rain.causes(p)
     p.set_cpd(CPT(causes=[rain], table=[(0.8, 0.18, 0.02), (0.1, 0.45, 0.45)]))
 
-    rows = [ln for ln in to_text(g).splitlines() if "P(Puddles | Rain=True" in ln]
+    rows = [ln for ln in to_text(g).splitlines() if "P('Puddles' | 'Rain'=True" in ln]
     assert "none:0.1, some:0.45, deep:0.45" in rows[0]
