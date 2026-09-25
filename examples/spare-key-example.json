@@ -1,6 +1,6 @@
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.0",
+  "version": "1.0.1",
   "name": "Did someone take the spare key?",
   "produced_by": {
     "library": "probability-flow 1.0.0.dev0",

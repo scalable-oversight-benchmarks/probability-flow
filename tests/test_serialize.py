@@ -151,7 +151,7 @@ def test_a_structured_cpd_is_refused_rather_than_flattened():
     lambda t: t.replace('"causal"', '"enabling"'),           # unknown edge kind
     lambda t: t.replace('"table"', '"noisy_or"'),            # unknown CPD tag
     lambda t: t.replace('"id": "v4"', '"id": "v99"', 1),      # dangling reference
-    lambda t: t.replace('"version": "1.0"', '"version": "9.0"'),
+    lambda t: t.replace('"version": "1.0.1"', '"version": "9.0"'),
     lambda t: t.replace("0.05", "not-a-number"),             # corrupt value
 ])
 def test_a_malformed_document_yields_no_graph_at_all(mangle):
@@ -190,7 +190,7 @@ def test_the_document_declares_its_format_and_version():
     g, *_ = the_example()
     doc = json.loads(g.to_json())
     assert doc["format"] == "probability-flow/causal-graph"
-    assert doc["version"] == "1.0"
+    assert doc["version"] == "1.0.1"
 
 
 def test_no_prior_field_and_no_node_types_are_emitted():

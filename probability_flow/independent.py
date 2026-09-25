@@ -215,8 +215,16 @@ class IndependentEvidence(CPD):
                 log_odds += gated[1]
             else:
                 log_odds += self._log_w[id(p)]
-        p_true = 1.0 / (1.0 + math.exp(-log_odds))
-        return (1.0 - p_true, p_true)
+        # Compute the SMALL tail directly. `1 - sigmoid(x)` subtracts a number
+        # near 1 from 1, so the complement is gone by 37 nats: 1 + exp(-40)
+        # rounds to 1.0 and the false branch becomes exactly 0.0, which nothing
+        # can move afterwards. Taking the small side directly holds it to about
+        # 740 nats, which is float64's whole range.
+        if log_odds >= 0.0:
+            small = math.exp(-log_odds) / (1.0 + math.exp(-log_odds))
+            return (small, 1.0 - small)
+        small = math.exp(log_odds) / (1.0 + math.exp(log_odds))
+        return (1.0 - small, small)
 
     extensible = True
 

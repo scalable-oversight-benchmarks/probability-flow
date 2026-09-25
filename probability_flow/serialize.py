@@ -28,7 +28,7 @@ import json
 from .variable import short
 
 FORMAT = "probability-flow/causal-graph"
-VERSION = "1.0"
+VERSION = "1.0.1"
 
 #: Readers should reject a document whose major version they do not know.
 #: Adding a CPD union member, an edge kind, or an optional field is a MINOR
@@ -320,11 +320,16 @@ def from_json(text: str):
         raise ValueError(
             f"not a {FORMAT} document (format field is {doc.get('format')!r})"
         )
-    major = str(doc.get("version", "")).split(".")[0]
-    if major != VERSION.split(".")[0]:
+    # The WHOLE version, not just the major. While the format is pre-stable
+    # every change to it has been breaking, so a major-only check would pass a
+    # 1.0 reader on a 1.0.1 document and then fail it on an unknown operator
+    # value, which is the confusing half of no check at all.
+    if str(doc.get("version", "")) != VERSION:
         raise ValueError(
-            f"document version {doc.get('version')!r} has a different major "
-            f"version from this reader ({VERSION})"
+            f"document version {doc.get('version')!r} is not {VERSION!r}. "
+            "While this format is pre-stable, any version difference is treated "
+            "as incompatible: every change so far has renamed or repurposed a "
+            "field, so an older reader cannot read a newer document."
         )
 
     g = CausalGraph(doc.get("name"))

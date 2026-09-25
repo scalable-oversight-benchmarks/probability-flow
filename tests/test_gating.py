@@ -120,3 +120,47 @@ def test_several_gates_round_trip():
     cpd = back.by_name("H").cpd
     assert len(cpd.gates) == 2
     assert sorted(g.lr_when_gated for g in cpd.gates) == [1.0, 12.0]
+
+
+def test_a_strong_node_does_not_become_absorbing():
+    """`1 - sigmoid(x)` subtracts a number near 1 from 1, so past about 37 nats
+    the false branch became exactly 0.0 and nothing could move it again. Five
+    parents at LR 1e4 is 46 nats, which is not an exotic graph.
+    """
+    from probability_flow import IndependentEvidence
+
+    g = CausalGraph("strong")
+    parents = [g.add_variable(f"r{i}") for i in range(5)]
+    for v in parents:
+        v.set_prior(0.5)
+    h = g.add_variable("H")
+    for v in parents:
+        v.causes(h)
+    h.set_cpd(IndependentEvidence(baseline=0.5,
+                                  likelihood_ratios={v: 1e4 for v in parents}))
+
+    false_branch, _ = dict(h.cpd.as_table().rows())[(1, 1, 1, 1, 1)]
+    assert false_branch > 0.0
+    assert false_branch == pytest.approx(1e-20, rel=1e-9)
+
+    # and the node is still reachable by evidence against it
+    doubter = h.add_evidence("doubter", p_if=1e-30, p_if_not=1.0)
+    obs = {v: True for v in parents}
+    obs[doubter] = True
+    assert 0.0 < float(h.posterior(obs)) < 1.0
+
+
+def test_the_usable_range_is_float64_wide():
+    """Roughly 740 nats rather than 37."""
+    from probability_flow import IndependentEvidence
+
+    g = CausalGraph("wide")
+    a = g.add_variable("a")
+    a.set_prior(0.5)
+    h = g.add_variable("H")
+    a.causes(h)
+    import math
+    h.set_cpd(IndependentEvidence(baseline=0.5,
+                                  likelihood_ratios={a: math.exp(700)}))
+    false_branch, _ = dict(h.cpd.as_table().rows())[(1,)]
+    assert false_branch > 0.0

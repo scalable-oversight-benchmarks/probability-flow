@@ -43,7 +43,7 @@ competes for the word. 0.x wrote `type: "root"` for the *debated* node.
 ```json
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.0",
+  "version": "1.0.1",
   "name": "Did someone take the spare key?",
   "produced_by": {
     "library": "probability-flow 1.0.0.dev0",
@@ -60,9 +60,16 @@ competes for the word. 0.x wrote `type: "root"` for the *debated* node.
 **the seed where one exists**. The seed is what makes *"regenerate the affected
 twelve"* possible instead of *"regenerate everything"*.
 
-Reject a document whose **major** version you do not know. Adding a CPD union
-member, an edge kind, or an optional field is a minor bump and stays readable;
-removing or repurposing a field is a major bump.
+**While this format is pre-stable, reject any version you do not know exactly.**
+Not the major part, the whole string. The intended rule, once there are two
+readers and the format stops moving, is that adding a CPD union member, an edge
+kind or an optional field is a minor bump and stays readable, while removing or
+repurposing a field is a major bump. That rule is not in force yet, because
+every change so far has renamed or repurposed something: `weights` became
+`likelihood_ratios`, a gate's `weight` became `lr_when_gated`, the CPD tag
+`definition` became `logical`, its `all` / `any` operators became `and` / `or`,
+and `states` became optional. A `1.0` reader cannot read a `1.0.1` document, so
+a major-only check would pass and then fail somewhere less obvious.
 
 ## Identity
 
