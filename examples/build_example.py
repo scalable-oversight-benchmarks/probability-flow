@@ -75,7 +75,7 @@ def build() -> CausalGraph:
     ]))
 
     # -- a DEFINITIONAL node, TYPE TAGGED -----------------------------------
-    exactly_one = g.add_definitional("Exactly one person was in the house")
+    exactly_one = g.add_definition("Exactly one person was in the house")
     exactly_one.description = (
         "True when precisely one of Dara or Ines was present. This is not a "
         "cause of anything -- it is another way of saying what the two of them "

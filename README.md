@@ -69,7 +69,7 @@ inventing one. `.otherwise()` fills every row you did not name, which is the
 common shape: a few interesting rows and a default.
 
 Everything has a graph-level spelling too (`g.add_edge`, `g.set_cpd`,
-`posterior(g, v, observations)`); the variable-level ones are the same calls with the
+`v.posterior(observations)`); the variable-level ones are the same calls with the
 graph filled in.
 
 **Looking a variable back up: `g["v0"]` takes the stable id**, and `g.by_name(...)`
@@ -209,7 +209,7 @@ the key" does not happen because of "A took it", "B took it", "C took it"; it is
 another way of saying them.
 
 ```python
-theft = g.add_definitional("someone_took_it")
+theft = g.add_definition("someone_took_it")
 for s in (alice, bob, carol):
     s.constitutes(theft)
 

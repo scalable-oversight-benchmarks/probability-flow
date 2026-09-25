@@ -75,7 +75,7 @@ def build() -> CausalGraph:
 
     # H is DEFINITIONAL: exceeding the limit IS travelling above it while it is
     # the limit. Not caused by V and Q -- constituted by them, with exact zeros.
-    H = g.add_definitional("The car exceeded the speed limit")
+    H = g.add_definition("The car exceeded the speed limit")
     H.description = (
         "The claim under debate. It is not caused by the speed and the limit -- "
         "it is another way of saying them both, which is why the arrows into it "

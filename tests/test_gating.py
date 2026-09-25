@@ -5,7 +5,7 @@ Split out when the one-gate-per-node rule was relaxed to one-gate-per-edge.
 
 import pytest
 
-from probability_flow import CausalGraph, posterior
+from probability_flow import CausalGraph
 
 # -- the relaxation: one gate per EDGE, not per node -------------------------
 
@@ -32,10 +32,10 @@ def test_two_undercutters_on_one_conclusion_need_no_interposed_node():
     """This shape used to require A -> A' -> H. It is written directly now."""
     g, (a, b, u1, u2), h = _two_undercutters()
     on = {a: True, b: True}
-    neither = float(posterior(g, h, {**on, u1: False, u2: False}))
-    just_u1 = float(posterior(g, h, {**on, u1: True, u2: False}))
-    just_u2 = float(posterior(g, h, {**on, u1: False, u2: True}))
-    both = float(posterior(g, h, {**on, u1: True, u2: True}))
+    neither = float(h.posterior({**on, u1: False, u2: False}))
+    just_u1 = float(h.posterior({**on, u1: True, u2: False}))
+    just_u2 = float(h.posterior({**on, u1: False, u2: True}))
+    both = float(h.posterior({**on, u1: True, u2: True}))
 
     assert neither > just_u1 > both                 # U1 removes A's support
     assert neither > just_u2 > both                 # U2 removes B's
@@ -47,8 +47,8 @@ def test_each_gate_only_touches_its_own_edge():
     g, (a, b, u1, u2), h = _two_undercutters()
     # with A absent, U1 has nothing to gate and must change nothing
     without_a = {a: False, b: True}
-    assert (float(posterior(g, h, {**without_a, u1: False, u2: False}))
-            == float(posterior(g, h, {**without_a, u1: True, u2: False})))
+    assert (float(h.posterior({**without_a, u1: False, u2: False}))
+            == float(h.posterior({**without_a, u1: True, u2: False})))
 
 
 def test_two_gates_on_the_SAME_edge_are_refused():
@@ -79,8 +79,8 @@ def test_one_source_may_gate_two_different_edges():
     h.set_cpd(IndependentEvidence(baseline=0.05, likelihood_ratios={a: 8.0, b: 6.0},
         gates=[Gate(u, modulates=a), Gate(u, modulates=b)]))
     on = {a: True, b: True}
-    assert float(posterior(g, h, {**on, u: True})) == pytest.approx(0.05)
-    assert float(posterior(g, h, {**on, u: False})) > 0.05
+    assert float(h.posterior({**on, u: True})) == pytest.approx(0.05)
+    assert float(h.posterior({**on, u: False})) > 0.05
 
 
 def test_a_gate_can_strengthen_and_can_reverse_an_edge():
@@ -97,8 +97,8 @@ def test_a_gate_can_strengthen_and_can_reverse_an_edge():
         u.causes(h)
         h.set_cpd(IndependentEvidence(baseline=0.2, likelihood_ratios={a: 3.0},
             gates=[Gate(u, modulates=a, likelihood_ratio_when_gated=gate_lr)]))
-        return (float(posterior(g, h, {a: True, u: False})),
-                float(posterior(g, h, {a: True, u: True})))
+        return (float(h.posterior({a: True, u: False})),
+                float(h.posterior({a: True, u: True})))
 
     ungated, _ = with_gate(1.0)
     assert ungated == pytest.approx(0.4286, abs=1e-4)

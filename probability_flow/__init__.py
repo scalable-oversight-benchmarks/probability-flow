@@ -32,10 +32,10 @@ from .edges import Causal, Constitutive, Edge
 from .evidence import Evidence
 from .graph import CausalGraph
 from .independent import Gate, IndependentEvidence
-from .inference import Distribution, marginals, posterior
+from .inference import Distribution
 from .logical import Logical
 from .serialize import FORMAT, VERSION, from_json, to_json
-from .variable import BINARY, Definitional, Variable
+from .variable import BINARY, Definition, Variable
 from .viz import render, to_text
 
 __version__ = "1.0.0.dev0"
@@ -44,7 +44,7 @@ __all__ = [
     "__version__",
     "CausalGraph",
     "Variable",
-    "Definitional",
+    "Definition",
     "Edge",
     "Causal",
     "Constitutive",
@@ -58,8 +58,6 @@ __all__ = [
     "IndependentEvidence",
     "Gate",
     "Evidence",
-    "posterior",
-    "marginals",
     "Distribution",
     "to_json",
     "from_json",

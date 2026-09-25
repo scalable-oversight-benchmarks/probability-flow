@@ -9,7 +9,6 @@ from probability_flow import (
     from_json,
     logical,
     noisy,
-    posterior,
     to_json,
 )
 
@@ -68,7 +67,7 @@ def test_all_activations_one_reproduces_the_deterministic_operator():
         x, y = d.add_variable("A"), d.add_variable("B")
         x.set_prior(0.5)
         y.set_prior(0.5)
-        dh = d.add_definitional("H")
+        dh = d.add_definition("H")
         x.constitutes(dh)
         y.constitutes(dh)
         dh.set_cpd(logical_cls(over=[x, y]))
@@ -92,7 +91,7 @@ def test_necessity_is_hard_at_every_activation(activations):
     for assignment, dist in g.cpd(h).as_table().rows():
         if not all(assignment):
             assert dist == (1.0, 0.0)
-    assert float(posterior(g, h, {a: False})) == 0.0
+    assert float(h.posterior({a: False})) == 0.0
 
 
 def test_a_noisy_or_is_exact_on_neither_side():
@@ -105,7 +104,7 @@ def test_a_noisy_or_is_exact_on_neither_side():
     g, (a, b, c), h = three(
         lambda ps: noisy.Or({ps[0]: 0.6, ps[1]: 0.5, ps[2]: 0.4}))
 
-    satisfied = float(posterior(g, h, {a: True}))
+    satisfied = float(h.posterior({a: True}))
     assert satisfied > 0.6                     # a lower bound, not the value
     assert satisfied < 1.0                     # and not settled
 
@@ -114,15 +113,15 @@ def test_a_noisy_or_is_exact_on_neither_side():
     xs = [d.add_variable(n) for n in "ABC"]
     for v, p in zip(xs, (0.6, 0.5, 0.4)):
         v.set_prior(p)
-    dh = d.add_definitional("H")
+    dh = d.add_definition("H")
     for v in xs:
         v.constitutes(dh)
     dh.set_cpd(logical.Or(over=xs))
-    assert float(posterior(d, dh, {xs[0]: True})) == 1.0
+    assert float(dh.posterior({xs[0]: True})) == 1.0
 
     # and an unsatisfied input tells a noisy.Or nothing about the rest
-    unsatisfied = float(posterior(g, h, {a: False}))
-    without_a = float(posterior(g, h, {a: False, b: False, c: False}))
+    unsatisfied = float(h.posterior({a: False}))
+    without_a = float(h.posterior({a: False, b: False, c: False}))
     assert unsatisfied > without_a
 
 
@@ -136,13 +135,13 @@ def test_noisy_or_extends_because_activation_zero_is_the_identity():
     h = g.add_variable("H")
     a.causes(h)
     h.set_cpd(noisy.Or({a: 0.8}, leak=0.01))
-    before = float(posterior(g, h))
+    before = float(h.posterior())
 
     with pytest.warns(UserWarning, match="was EXTENDED"):
         b.causes(h)
 
     g.check()
-    assert float(posterior(g, h)) == before
+    assert float(h.posterior()) == before
     assert g.cpd(h).activation(b) == 0.0
     assert g.cpd(h).leak == 0.01
 
@@ -191,7 +190,7 @@ def test_a_noisy_and_may_define_a_definitional_node_without_tripping_the_backsto
     a, b = g.add_variable("A"), g.add_variable("B")
     a.set_prior(0.5)
     b.set_prior(0.5)
-    d = g.add_definitional("D")
+    d = g.add_definition("D")
     a.constitutes(d)
     b.constitutes(d)
     d.set_cpd(noisy.And({a: 0.9, b: 0.9}))

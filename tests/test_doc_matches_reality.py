@@ -111,7 +111,7 @@ def test_a_disclaimed_tag_is_still_one_the_emitter_can_produce():
     g = CausalGraph("t")
     a, b = g.add_variable("a"), g.add_variable("b")
     a.set_prior(0.5), b.set_prior(0.5)
-    d = g.add_definitional("d")
+    d = g.add_definition("d")
     a.constitutes(d), b.constitutes(d)
     d.set_cpd(logical.And(over=[a, b]))
     assert '"type": "logical"' in to_json(g)

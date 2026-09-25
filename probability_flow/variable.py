@@ -401,7 +401,7 @@ class Variable:
     def constitutes(self, node: "Variable") -> "Variable":
         """Declare that this variable is part of what `node` *means*.
 
-        Returns `node`.  The target must be a `Definitional` variable, and all of
+        Returns `node`.  The target must be a `Definition` variable, and all of
         its incoming edges must be constitutive: so a node is either defined by
         its inputs or caused by them, never both.
         """
@@ -431,8 +431,8 @@ class Variable:
 
     def posterior(self, observations=None):
         """P(this | evidence): the graph-level `posterior(graph, this, ...)`."""
-        from .inference import posterior
-        return posterior(self.graph, self, observations)
+        from .inference import _posterior
+        return _posterior(self.graph, self, observations)
 
     def __repr__(self) -> str:
         if self.is_binary:
@@ -440,7 +440,7 @@ class Variable:
         return f"Variable({self.name!r}, states={self.states!r})"
 
 
-class Definitional(Variable):
+class Definition(Variable):
     """A variable that *is* its constituents rather than being caused by them.
 
     "Someone took the key" is definitional over "A took it", "B took it", "C took

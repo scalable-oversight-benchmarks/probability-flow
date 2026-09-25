@@ -13,7 +13,7 @@ from probability_flow import (
     Causal,
     CausalGraph,
     Constitutive,
-    Definitional,
+    Definition,
     Edge,
     Variable,
 )
@@ -26,7 +26,7 @@ def spare_key():
     b = g.add_variable("B took it")
     a.set_prior(0.2)
     b.set_prior(0.3)
-    someone = g.add_definitional("Someone took it")
+    someone = g.add_definition("Someone took it")
     a.constitutes(someone)
     b.constitutes(someone)
     someone.set_cpd(CPT(causes=[a, b], table=[[0.0, 1.0], [1.0, 1.0]]))    # OR
@@ -40,7 +40,7 @@ def spare_key():
 
 def test_edge_kinds_are_subclasses_so_the_set_is_open():
     assert issubclass(Causal, Edge) and issubclass(Constitutive, Edge)
-    assert issubclass(Definitional, Variable)
+    assert issubclass(Definition, Variable)
 
     class Enabling(Edge):          # nothing tests for "one of exactly three"
         kind = "enabling"
@@ -80,7 +80,7 @@ def test_a_constitutive_edge_must_point_into_a_definitional_node():
 
 def test_a_definitional_node_takes_only_constitutive_edges():
     g = CausalGraph()
-    a, d = g.add_variable("A"), g.add_definitional("D")
+    a, d = g.add_variable("A"), g.add_definition("D")
     with pytest.raises(ValueError, match="must be constitutive"):
         a.causes(d)
 
@@ -88,7 +88,7 @@ def test_a_definitional_node_takes_only_constitutive_edges():
 def test_mixing_is_refused_in_either_order():
     g = CausalGraph()
     x, y = g.add_variable("X"), g.add_variable("Y")
-    d = g.add_definitional("D")
+    d = g.add_definition("D")
     x.constitutes(d)
     with pytest.raises(ValueError, match="must be constitutive"):
         y.causes(d)
@@ -103,14 +103,14 @@ def test_mixing_is_refused_in_either_order():
 
 def test_a_definitional_node_has_no_prior():
     g = CausalGraph()
-    d = g.add_definitional("D")
+    d = g.add_definition("D")
     with pytest.raises(ValueError, match="is definitional, so it has no prior"):
         d.set_prior(0.5)
 
 
 def test_a_definitional_node_needs_constituents():
     g = CausalGraph()
-    g.add_definitional("Empty")
+    g.add_definition("Empty")
     with pytest.raises(ValueError, match="nothing constitutes it"):
         g.check()
 

@@ -80,7 +80,7 @@ def test_the_warning_says_what_was_cleared_and_what_to_do():
 
 def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
     """Extend where the extension is the identity: LR 1.0 contributes nothing."""
-    from probability_flow import IndependentEvidence, posterior
+    from probability_flow import IndependentEvidence
 
     g = CausalGraph()
     a, b, c = (g.add_variable(n) for n in "ABC")
@@ -88,14 +88,14 @@ def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
     b.set_prior(0.4)
     g.add_edge(a, c)
     g.set_cpd(c, IndependentEvidence(baseline=0.05, likelihood_ratios={a: 9.0}))
-    before = float(posterior(g, c))
+    before = float(c.posterior())
 
     with pytest.warns(UserWarning, match="was EXTENDED"):
         g.add_edge(b, c)
 
     assert g.parents(c) == (a, b)
     g.check()                                     # no CPD was lost
-    assert float(posterior(g, c)) == before       # and no answer moved
+    assert float(c.posterior()) == before       # and no answer moved
     assert g.cpd(c).likelihood_ratio(b) == 1.0
 
 
@@ -106,7 +106,7 @@ def test_a_definition_is_cleared_rather_than_extended():
     a, b, c = (g.add_variable(n) for n in "ABC")
     for v in (a, b, c):
         v.set_prior(0.5) if v is not c else None
-    d = g.add_definitional("D")
+    d = g.add_definition("D")
     a.constitutes(d)
     b.constitutes(d)
     d.set_cpd(logical.And(over=[a, b]))

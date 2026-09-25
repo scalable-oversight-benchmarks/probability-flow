@@ -176,11 +176,11 @@ def _check_constitutive_zeros(graph) -> None:
     from .edges import Constitutive
     from .logical import Logical
     from .noisy import _NoisyCPD
-    from .variable import Definitional
+    from .variable import Definition
 
     incomplete = {id(v) for v in graph.missing_cpds()}
     for v in graph.variables:
-        if not isinstance(v, Definitional):
+        if not isinstance(v, Definition):
             continue
         if id(v) in incomplete:
             # A skeleton is a legal document, and a definitional node in one has
@@ -219,7 +219,7 @@ def to_json(graph, *, indent: int = 2) -> str:
     the numbers exist is a legitimate thing to want.
     """
     from .evidence import Evidence
-    from .variable import Definitional
+    from .variable import Definition
 
     _check_constitutive_zeros(graph)
 
@@ -230,7 +230,7 @@ def to_json(graph, *, indent: int = 2) -> str:
             entry["description"] = v.description
         if v.is_observed:
             entry["observed"] = v.observed
-        if isinstance(v, Definitional):
+        if isinstance(v, Definition):
             entry["definitional"] = True
         if isinstance(v, Evidence):
             entry["evidence_for"] = node_ref(v.about)
@@ -307,7 +307,7 @@ def from_json(text: str):
     from .edges import Causal, Constitutive
     from .evidence import Evidence
     from .graph import CausalGraph
-    from .variable import Definitional, Variable
+    from .variable import Definition, Variable
 
     doc = json.loads(text)
     if doc.get("format") != FORMAT:
@@ -325,7 +325,7 @@ def from_json(text: str):
     by_id: dict = {}
     kinds = {"causal": Causal, "constitutive": Constitutive}
 
-    # variables. Definitional-ness is derived from the edges, so the edge list
+    # variables. Definition-ness is derived from the edges, so the edge list
     # has to be consulted before any node is created.
     edge_specs = doc.get("edges", [])
     definitional = {
@@ -355,7 +355,7 @@ def from_json(text: str):
                 "redundant: a label that disagrees with the structure is a "
                 "malformed document, exactly like a dangling reference."
             )
-        cls = Definitional if derived or labelled else Variable
+        cls = Definition if derived or labelled else Variable
         v = cls(name, states, id=vid, description=spec.get("description"))
         by_id[vid] = g.add(v)
 

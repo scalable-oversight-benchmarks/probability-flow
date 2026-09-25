@@ -24,11 +24,16 @@ import warnings
 from .cpd import CPD, CPT, Table
 from .edges import Causal, Constitutive, Edge
 from .logical import _bind as _bind_unbound
-from .variable import BINARY, Definitional, Variable
+from .variable import BINARY, Definition, Variable
 
 
 class CausalGraph:
     def __init__(self, name: "str | None" = None):
+        #: What this graph is about, as a title or as the question under debate.
+        #: Optional, display only, and never interpreted: it reaches the `repr`,
+        #: `to_text`, `render` and the document's `name` field, and nothing
+        #: reads it back. Both shipped examples use a question rather than a
+        #: title, which is a convention of those documents and not of the format.
         self.name = name
         self._variables: "list[Variable]" = []
         self._by_name: "dict[str, Variable]" = {}
@@ -99,9 +104,9 @@ class CausalGraph:
         self._children[id(variable)] = []
         return variable
 
-    def add_definitional(self, name, states=BINARY) -> Definitional:
-        """Create a `Definitional` variable and add it.  See `variable.Definitional`."""
-        return self.add(Definitional(name, states))
+    def add_definition(self, name, states=BINARY) -> Definition:
+        """Create a `Definition` variable and add it.  See `variable.Definition`."""
+        return self.add(Definition(name, states))
 
     def add_edge(self, cause: Variable, effect: Variable, kind=Causal) -> Edge:
         """Add an edge `cause -> effect`, of `kind` (a subclass of `Edge`).
@@ -199,14 +204,14 @@ class CausalGraph:
         constitutive.  So a node's incoming edges are either all constitutive or
         none are.
         """
-        target_is_definitional = isinstance(effect, Definitional)
+        target_is_definitional = isinstance(effect, Definition)
         edge_is_constitutive = isinstance(edge, Constitutive)
         if edge_is_constitutive and not target_is_definitional:
             raise ValueError(
                 f"constitutive edge {edge.source.name!r} -> {effect.name!r}: "
                 f"{effect.name!r} is not definitional. A constitutive edge says the "
                 "source is part of what the target MEANS, which only makes sense for "
-                "a definitional node. Create it with add_definitional(), or use "
+                "a definitional node. Create it with add_definition(), or use "
                 "causes() if this is an ordinary cause."
             )
         if target_is_definitional and not edge_is_constitutive:
@@ -239,7 +244,7 @@ class CausalGraph:
         causes, so a bare prior for it would be meaningless.  Use `set_cpd`.
         """
         self._require(variable)
-        if isinstance(variable, Definitional):
+        if isinstance(variable, Definition):
             raise ValueError(
                 f"{variable.name!r} is definitional, so it has no prior of its own: "
                 "it is whatever its constituents are. Give it a CPD over them."
@@ -337,13 +342,13 @@ class CausalGraph:
 
     def posterior(self, query: Variable, observations=None):
         """P(query | evidence).  The same call as `inference.posterior`."""
-        from .inference import posterior
-        return posterior(self, query, observations)
+        from .inference import _posterior
+        return _posterior(self, query, observations)
 
     def marginals(self, observations=None):
         """P(v | evidence) for every variable, in one pass."""
-        from .inference import marginals
-        return marginals(self, observations)
+        from .inference import _marginals
+        return _marginals(self, observations)
 
     #: queries about shape ----------------------------------------------
 
@@ -524,7 +529,7 @@ class CausalGraph:
         if not self._variables:
             raise ValueError("this graph has no variables")
         for v in self._variables:
-            if isinstance(v, Definitional) and not self._parents[id(v)]:
+            if isinstance(v, Definition) and not self._parents[id(v)]:
                 raise ValueError(
                     f"{v.name!r} is definitional but nothing constitutes it. A thing "
                     "defined by nothing is not defined."

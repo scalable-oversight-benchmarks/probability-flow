@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from probability_flow import CausalGraph, marginals, posterior
+from probability_flow import CausalGraph
 
 
 def alarm():
@@ -26,19 +26,19 @@ def alarm():
 
 def test_matches_the_textbook_alarm_value():
     g, b, q, a = alarm()
-    assert posterior(g, b, {a: True}).p_true == pytest.approx(0.3736, abs=5e-5)
+    assert b.posterior({a: True}).p_true == pytest.approx(0.3736, abs=5e-5)
 
 
 def test_prior_is_recovered_with_no_evidence():
     g, b, q, a = alarm()
-    assert posterior(g, b).p_true == pytest.approx(0.001)
+    assert b.posterior().p_true == pytest.approx(0.001)
 
 
 def test_explaining_away():
     """A confirmed earthquake should explain the alarm and lower the burglary."""
     g, b, q, a = alarm()
-    alone = posterior(g, b, {a: True}).p_true
-    with_quake = posterior(g, b, {a: True, q: True}).p_true
+    alone = b.posterior({a: True}).p_true
+    with_quake = b.posterior({a: True, q: True}).p_true
     assert with_quake < alone
 
 
@@ -51,8 +51,8 @@ def test_evidence_on_a_descendant_moves_an_ancestor():
     g.set_prior(cause, 0.4)
     g.set_cpd(effect, {(False,): 0.1, (True,): 0.8})
 
-    assert posterior(g, cause).p_true == pytest.approx(0.4)
-    up = posterior(g, cause, {effect: True}).p_true
+    assert cause.posterior().p_true == pytest.approx(0.4)
+    up = cause.posterior({effect: True}).p_true
     assert up > 0.4
     # Bayes by hand: .4*.8 / (.4*.8 + .6*.1)
     assert up == pytest.approx(0.32 / (0.32 + 0.06))
@@ -60,33 +60,33 @@ def test_evidence_on_a_descendant_moves_an_ancestor():
 
 def test_observed_variable_is_a_point_mass():
     g, b, q, a = alarm()
-    assert posterior(g, a, {a: True}).p_true == pytest.approx(1.0)
+    assert a.posterior({a: True}).p_true == pytest.approx(1.0)
 
 
 def test_marginals_agree_with_posterior_for_every_variable():
     g, b, q, a = alarm()
     ev = {a: True}
-    every = marginals(g, ev)
+    every = g.marginals(ev)
     for v in g.variables:
         assert every[v].probabilities == pytest.approx(
-            posterior(g, v, ev).probabilities
+            v.posterior(ev).probabilities
         )
 
 
 def test_marginals_sum_to_one():
     g, b, q, a = alarm()
-    for d in marginals(g).values():
+    for d in g.marginals().values():
         assert sum(d.probabilities) == pytest.approx(1.0)
 
 
 def test_d_separation_shows_up_as_independence():
     """Two causes of a common effect are independent until it is observed."""
     g, b, q, a = alarm()
-    assert posterior(g, q).p_true == pytest.approx(
-        posterior(g, q, {b: True}).p_true
+    assert q.posterior().p_true == pytest.approx(
+        q.posterior({b: True}).p_true
     )
-    assert posterior(g, q, {a: True}).p_true != pytest.approx(
-        posterior(g, q, {a: True, b: True}).p_true
+    assert q.posterior({a: True}).p_true != pytest.approx(
+        q.posterior({a: True, b: True}).p_true
     )
 
 
@@ -99,8 +99,8 @@ def test_chain_screens_off():
     g.set_prior(a, 0.3)
     g.set_cpd(b, {(False,): 0.2, (True,): 0.9})
     g.set_cpd(c, {(False,): 0.1, (True,): 0.7})
-    assert posterior(g, c, {b: True}).p_true == pytest.approx(
-        posterior(g, c, {b: True, a: True}).p_true
+    assert c.posterior({b: True}).p_true == pytest.approx(
+        c.posterior({b: True, a: True}).p_true
     )
 
 
@@ -111,7 +111,7 @@ def test_multi_state_variables():
     g.add_edge(sev, call)
     g.set_prior(sev, (0.5, 0.3, 0.2))
     g.set_cpd(call, {("none",): 0.01, ("mild",): 0.4, ("severe",): 0.95})
-    d = posterior(g, sev, {call: True})
+    d = sev.posterior({call: True})
     assert sum(d.probabilities) == pytest.approx(1.0)
     assert d.p("severe") > d.p("none")
 
@@ -123,14 +123,14 @@ def test_impossible_evidence_is_refused():
     g.set_prior(a, 0.5)
     g.set_cpd(b, {(False,): 0.0, (True,): 0.0})
     with pytest.raises(ValueError, match="probability zero"):
-        posterior(g, a, {b: True})
+        a.posterior({b: True})
 
 
 def test_incomplete_graph_is_refused():
     g = CausalGraph()
     a = g.add_variable("A")
     with pytest.raises(ValueError, match="still need a CPD"):
-        posterior(g, a)
+        a.posterior()
 
 
 def test_enumeration_refuses_graphs_it_cannot_size():
@@ -139,24 +139,24 @@ def test_enumeration_refuses_graphs_it_cannot_size():
         v = g.add_variable(f"V{i}")
         g.set_prior(v, 0.5)
     with pytest.raises(ValueError, match="joint states"):
-        posterior(g, g.by_name("V0"))
+        g.by_name("V0").posterior()
 
 
 def test_results_report_exactness():
     g, b, q, a = alarm()
-    assert posterior(g, b, {a: True}).is_exact is True
+    assert b.posterior({a: True}).is_exact is True
 
 
 def test_distribution_accessors():
     g, b, q, a = alarm()
-    d = posterior(g, b, {a: True})
+    d = b.posterior({a: True})
     assert d.p(True) == d.p_true
     assert math.isclose(sum(d.as_dict().values()), 1.0)
 
 
 def test_float_of_a_binary_distribution_is_p_true():
     g, b, q, a = alarm()
-    d = posterior(g, b, {a: True})
+    d = b.posterior({a: True})
     assert float(d) == d.p_true
 
 
@@ -170,5 +170,5 @@ def test_float_of_a_multi_state_distribution_raises():
 
 def test_graph_level_posterior_and_marginals():
     g, b, q, a = alarm()
-    assert g.posterior(b, {a: True}).p_true == posterior(g, b, {a: True}).p_true
+    assert g.posterior(b, {a: True}).p_true == b.posterior({a: True}).p_true
     assert set(g.marginals()) == set(g.variables)

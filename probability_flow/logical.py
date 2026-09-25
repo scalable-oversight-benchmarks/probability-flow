@@ -1,6 +1,6 @@
 """Logical CPDs: a deterministic function of how many parents are satisfied.
 
-    theft = g.add_definitional("someone_took_it")
+    theft = g.add_definition("someone_took_it")
     for s in (alice, bob, carol):
         s.constitutes(theft)
     theft.set_cpd(logical.Exactly(1, over=[alice, bob, carol]))
@@ -13,7 +13,7 @@
 each input allowed to misfire.
 
 LOGICAL IS NOT THE SAME CLAIM AS DEFINITIONAL, and the two used to share a name.
-Definitional is a property of a NODE: its parents constitute it rather than cause
+Definition is a property of a NODE: its parents constitute it rather than cause
 it, which the constitutive edge kinds and the `definitional` label encode. Logical
 is a property of a CPD: the numbers are a deterministic function of a count. They
 travel together often and are independent in both directions. A definitional node

@@ -214,7 +214,7 @@ def _enumerate(graph, observations):
     return order, totals, evidence_total, dropped
 
 
-def posterior(graph, query, observations=None) -> Distribution:
+def _posterior(graph, query, observations=None) -> Distribution:
     """P(query | evidence).
 
     `observations` is a dict of `{variable: state}`: what was seen. An entry of
@@ -271,7 +271,7 @@ def _dropped_marginal(graph, node, totals, total) -> Distribution:
     return Distribution(node, tuple(out))
 
 
-def marginals(graph, observations=None) -> "dict[Variable, Distribution]":
+def _marginals(graph, observations=None) -> "dict[Variable, Distribution]":
     """P(v | evidence) for every variable `v`, in one pass."""
     order, totals, total, dropped = _enumerate(graph, observations)
     out = {

@@ -693,7 +693,10 @@ value-corrupted document yields **no graph at all** rather than a half-built one
 3. **Row encoding.** Nested by parent rather than flat in odometer order.
 4. **Leaf encoding.** Every leaf is a full distribution, even for a binary child
    where one number would do.
-5. **Graph-level `name`.** Display only.
+5. **Graph-level `name`.** What the graph is about, as a title or as the
+   question under debate. Display only and never interpreted. Both shipped
+   examples use a question, which is a convention of those documents rather
+   than of the format.
 6. **Whether `observed` may appear on both an evidence node and its parent.** The
    library allows observing any variable directly; both are emitted if both are
    set.

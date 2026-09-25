@@ -11,7 +11,7 @@ import pytest
 from probability_flow import CausalGraph
 from probability_flow.edges import Constitutive
 from probability_flow.evidence import Evidence
-from probability_flow.variable import Definitional
+from probability_flow.variable import Definition
 
 
 def the_example():
@@ -91,7 +91,7 @@ def test_declared_cause_order_survives():
 def test_kinds_and_node_classes_survive():
     g, _s, someone, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    assert isinstance(back.by_name("Exactly one person was in the house"), Definitional)
+    assert isinstance(back.by_name("Exactly one person was in the house"), Definition)
     assert isinstance(back.by_name("The key was taken from the drawer:locksmith"), Evidence)
     assert isinstance(back.edge(back.by_name("Dara was in the house"),
                                 back.by_name("Exactly one person was in the house")),
@@ -118,7 +118,7 @@ def test_the_emitter_refuses_a_near_zero_in_a_definitional_node():
     a, b = g.add_variable("A"), g.add_variable("B")
     a.set_prior(0.5)
     b.set_prior(0.5)
-    d = g.add_definitional("D")
+    d = g.add_definition("D")
     a.constitutes(d)
     b.constitutes(d)
     d.set_cpd({c: (0.95 if all(c) else 1e-12)
@@ -400,13 +400,13 @@ def test_a_node_with_NO_edges_is_undetermined_rather_than_ordinary():
     own round trip, which is precisely the case the label exists for.
     """
     g = CausalGraph("skeleton")
-    g.add_definitional("D")
+    g.add_definition("D")
     g.add_variable("A")
     doc = g.to_json()
     assert '"definitional": true' in doc
 
     back = CausalGraph.from_json(doc)
-    assert isinstance(back.by_name("D"), Definitional)
+    assert isinstance(back.by_name("D"), Definition)
     assert back.to_json() == doc
 
     # and with the label absent it is an ordinary variable, as it must be
@@ -414,7 +414,7 @@ def test_a_node_with_NO_edges_is_undetermined_rather_than_ordinary():
     for v in stripped["variables"]:
         v.pop("definitional", None)
     plain = CausalGraph.from_json(json.dumps(stripped))
-    assert not isinstance(plain.by_name("D"), Definitional)
+    assert not isinstance(plain.by_name("D"), Definition)
 
 
 def test_a_document_with_no_labels_at_all_still_loads():
@@ -423,7 +423,7 @@ def test_a_document_with_no_labels_at_all_still_loads():
     for v in doc["variables"]:
         v.pop("definitional", None)
     back = CausalGraph.from_json(json.dumps(doc))
-    assert isinstance(back.by_name("Exactly one person was in the house"), Definitional)
+    assert isinstance(back.by_name("Exactly one person was in the house"), Definition)
 
 
 def test_the_label_survives_a_skeleton_with_no_CPDs():
@@ -431,11 +431,11 @@ def test_the_label_survives_a_skeleton_with_no_CPDs():
     answer does not exist without the label."""
     g = CausalGraph("skeleton")
     a, b = g.add_variable("A"), g.add_variable("B")
-    d = g.add_definitional("D")
+    d = g.add_definition("D")
     a.constitutes(d)
     b.constitutes(d)
     doc = json.loads(g.to_json())
     assert doc["cpds"] == []
     assert [v["id"] for v in doc["variables"] if v.get("definitional")] == [d.id]
     back = CausalGraph.from_json(g.to_json())
-    assert isinstance(back.by_name("D"), Definitional)
+    assert isinstance(back.by_name("D"), Definition)

@@ -9,7 +9,6 @@ from probability_flow import (
     CausalGraph,
     from_json,
     logical,
-    posterior,
     to_json,
 )
 
@@ -24,7 +23,7 @@ def suspects(make, leak=0.0, n=3, priors=(0.2, 0.3, 0.1)):
     who = [g.add_variable(f's{i}') for i in range(n)]
     for v, p in zip(who, priors):
         v.set_prior(p)
-    took = g.add_definitional('someone_took_it')
+    took = g.add_definition('someone_took_it')
     for v in who:
         v.constitutes(took)
     took.set_cpd(make(who, leak))
@@ -94,11 +93,11 @@ def test_collapse_tracks_leak_over_p_squared_not_leak():
         g = CausalGraph('and')
         a, b = g.add_variable('a'), g.add_variable('b')
         a.set_prior(p), b.set_prior(p)
-        c = g.add_definitional('c')
+        c = g.add_definition('c')
         a.constitutes(c), b.constitutes(c)
         c.set_cpd(logical.And(over=[a, b], leak=leak))
         c.observe(True)
-        return posterior(g, a).p_true
+        return a.posterior().p_true
 
     # the closed form, exactly: P(a|c) = (p^2 + p(1-p)L) / (p^2 + (1-p^2)L)
     for p in (0.5, 0.1, 0.01, 0.001):
@@ -124,7 +123,7 @@ def test_collapse_tracks_leak_over_p_squared_not_leak():
 def test_leak_zero_completes_the_deduction_exactly():
     g, who, took = suspects(logical.And, priors=(0.001, 0.001, 0.001))
     took.observe(True)
-    assert posterior(g, who[0]).p_true == 1.0
+    assert who[0].posterior().p_true == 1.0
 
 
 def test_leak_caps_the_deduction_in_bits():
@@ -134,11 +133,11 @@ def test_leak_caps_the_deduction_in_bits():
         g = CausalGraph('and')
         a, b = g.add_variable('a'), g.add_variable('b')
         a.set_prior(p), b.set_prior(p)
-        c = g.add_definitional('c')
+        c = g.add_definition('c')
         a.constitutes(c), b.constitutes(c)
         c.set_cpd(logical.And(over=[a, b], leak=leak))
         c.observe(True)
-        post = posterior(g, a).p_true
+        post = a.posterior().p_true
         bits = math.log2((post / (1 - post)) / (p / (1 - p)))
         assert bits == pytest.approx(math.log2(p / leak), rel=0.01)
 
@@ -149,7 +148,7 @@ def test_a_negated_constituent():
     g = CausalGraph('n')
     a, b = g.add_variable('a'), g.add_variable('b')
     a.set_prior(0.5), b.set_prior(0.5)
-    d = g.add_definitional('a_and_not_b')
+    d = g.add_definition('a_and_not_b')
     a.constitutes(d), b.constitutes(d)
     d.set_cpd(logical.And(over=[a, (b, False)]))
     cpd = g.cpd(d)
@@ -161,11 +160,11 @@ def test_a_multi_state_constituent():
     g = CausalGraph('m')
     temp = g.add_variable('temp', states=('cold', 'warm', 'hot'))
     temp.set_prior((0.5, 0.3, 0.2))
-    d = g.add_definitional('is_warm_enough')
+    d = g.add_definition('is_warm_enough')
     temp.constitutes(d)
     d.set_cpd(logical.Or(over=[(temp, {'warm', 'hot'})]))
     assert [g.cpd(d).distribution((i,))[1] for i in range(3)] == [0.0, 1.0, 1.0]
-    assert posterior(g, d).p_true == pytest.approx(0.5)
+    assert d.posterior().p_true == pytest.approx(0.5)
 
 
 def test_a_multi_state_constituent_needs_an_explicit_when():
@@ -187,7 +186,7 @@ def test_constituents_may_be_given_in_any_order():
     g = CausalGraph('o')
     a, b = g.add_variable('a'), g.add_variable('b')
     a.set_prior(0.3), b.set_prior(0.7)
-    d = g.add_definitional('d')
+    d = g.add_definition('d')
     a.constitutes(d), b.constitutes(d)
     d.set_cpd(logical.And(over=[(b, False), a]))     # reversed
     assert g.cpd(d).distribution((1, 0)) == (0.0, 1.0)      # (a=T, b=F)
@@ -233,7 +232,7 @@ def test_refuses_an_always_satisfied_constituent():
 def test_refuses_a_multi_state_child():
     g = CausalGraph('v')
     a = g.add_variable('a')
-    d = g.add_definitional('d', states=('lo', 'mid', 'hi'))
+    d = g.add_definition('d', states=('lo', 'mid', 'hi'))
     a.constitutes(d)
     with pytest.raises(ValueError, match="is a predicate"):
         d.set_cpd(logical.Or(over=[a]))
@@ -242,7 +241,7 @@ def test_refuses_a_multi_state_child():
 def test_refuses_a_definition_over_the_wrong_constituents():
     g = CausalGraph('v')
     a, b = g.add_variable('a'), g.add_variable('b')
-    d = g.add_definitional('d')
+    d = g.add_definition('d')
     a.constitutes(d)
     with pytest.raises(ValueError, match="Every input edge must appear"):
         d.set_cpd(logical.And(over=[a, b]))
@@ -273,7 +272,7 @@ def test_round_trip_preserves_when_and_omits_the_default():
     a = g.add_variable('a')
     temp = g.add_variable('temp', states=('cold', 'warm', 'hot'))
     a.set_prior(0.5), temp.set_prior((0.5, 0.3, 0.2))
-    d = g.add_definitional('d')
+    d = g.add_definition('d')
     a.constitutes(d), temp.constitutes(d)
     d.set_cpd(logical.And(over=[a, (temp, ('warm', 'hot'))]))
     doc = to_json(g)
@@ -299,7 +298,7 @@ def test_the_emitter_backstop_still_guards_hand_built_tables():
     g = CausalGraph('h')
     a, b = g.add_variable('a'), g.add_variable('b')
     a.set_prior(0.5), b.set_prior(0.5)
-    d = g.add_definitional('d')
+    d = g.add_definition('d')
     a.constitutes(d), b.constitutes(d)
     d.set_cpd(CPT(causes=(a, b), table=[[1e-12, 1e-12], [1e-12, 1.0]]))
     with pytest.raises(ValueError, match="must be exactly 0.0"):
@@ -320,9 +319,9 @@ def _revealed_copy(source_graph, keep, cpd):
     copies = []
     for src in keep:
         v = sub.add(type(src)(src.name, src.states, id=src.id))
-        v.set_prior(float(posterior(source_graph, src)))
+        v.set_prior(float(src.posterior()))
         copies.append(v)
-    node = sub.add_definitional("H")
+    node = sub.add_definition("H")
     for v in copies:
         v.constitutes(node)
     node.set_cpd(cpd.restricted_to(copies))
@@ -334,7 +333,7 @@ def _abc(make):
     a, b, c = (g.add_variable(n) for n in "ABC")
     for v, p in zip((a, b, c), (0.6, 0.5, 0.4)):
         v.set_prior(p)
-    h = g.add_definitional("H")
+    h = g.add_definition("H")
     for v in (a, b, c):
         v.constitutes(h)
     h.set_cpd(make([a, b, c]))
@@ -344,17 +343,17 @@ def _abc(make):
 def test_a_partially_revealed_conjunction_is_the_operator_over_what_is_shown():
     """Alex: "A and B and C, with only A and B revealed, becomes A and B.\""""
     g, (a, b, c), h = _abc(logical.And)
-    assert float(posterior(g, h)) == pytest.approx(0.6 * 0.5 * 0.4)
+    assert float(h.posterior()) == pytest.approx(0.6 * 0.5 * 0.4)
 
     sub, _, node = _revealed_copy(g, [a, b], g.cpd(h))
-    assert float(posterior(sub, node)) == pytest.approx(0.6 * 0.5)
+    assert float(node.posterior()) == pytest.approx(0.6 * 0.5)
     assert g.cpd(h).restricted_to([a, b]).operator == "and"
 
 
 def test_a_partially_revealed_disjunction_likewise():
     g, (a, b, c), h = _abc(logical.Or)
     sub, _, node = _revealed_copy(g, [a, b], g.cpd(h))
-    assert float(posterior(sub, node)) == pytest.approx(1 - 0.4 * 0.5)
+    assert float(node.posterior()) == pytest.approx(1 - 0.4 * 0.5)
 
 
 def test_restriction_matches_by_STABLE_ID_across_graphs():
@@ -389,7 +388,7 @@ def test_restriction_keeps_satisfying_states_and_leak():
     t = g.add_variable("T", states=("cold", "warm", "hot"))
     a.set_prior(0.5)
     t.set_prior((0.5, 0.3, 0.2))
-    h = g.add_definitional("H")
+    h = g.add_definition("H")
     a.constitutes(h)
     t.constitutes(h)
     h.set_cpd(logical.And(over=[(a, False), (t, {"warm", "hot"})],
@@ -433,7 +432,7 @@ def test_the_asymmetry_with_an_unrevealed_CAUSE():
     x.causes(y)
     y.set_cpd(IndependentEvidence(baseline=shifted,
                                   likelihood_ratios={x: 4.0}))
-    assert float(posterior(cg, y, {x: False})) == pytest.approx(shifted)
+    assert float(y.posterior({x: False})) == pytest.approx(shifted)
 
     # the constituent side: the term is simply gone
     g, (a, b, c), h = _abc(logical.And)

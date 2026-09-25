@@ -179,8 +179,7 @@ def test_marginal_of_an_unobserved_observation_is_still_available():
     g, x, w = one()
     assert w.posterior().p_true == pytest.approx(0.3 * 0.9 + 0.7 * 0.2)
 
-    from probability_flow import marginals
-    assert marginals(g)[w].p_true == pytest.approx(0.41)
+    assert g.marginals()[w].p_true == pytest.approx(0.41)
 
 
 def test_dropping_unobserved_nodes_is_exact_not_an_approximation():

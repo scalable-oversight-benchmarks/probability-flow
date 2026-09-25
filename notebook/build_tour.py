@@ -73,8 +73,7 @@ print("using", probability_flow.__file__)
 py("""
 from probability_flow import (            # noqa: F401
     CPT, CausalGraph, Gate, IndependentEvidence, Table, Variable,
-    logical, noisy, marginals, posterior,
-    render, to_json, from_json, to_text,
+    logical, noisy, render, to_json, from_json, to_text,
 )
 
 g = CausalGraph("Was there an intrusion on the file server last night?")
@@ -114,7 +113,7 @@ validated against.
 """)
 
 py("""
-posterior(g, phish)
+phish.posterior()
 """)
 
 md("""
@@ -123,7 +122,7 @@ mistaken downstream for ground truth. For a binary variable, `float()` works:
 """)
 
 py("""
-float(posterior(g, phish)), posterior(g, phish).p_true, posterior(g, phish).p(False)
+float(phish.posterior()), phish.posterior().p_true, phish.posterior().p(False)
 """)
 
 md("""
@@ -147,9 +146,9 @@ direction — the arithmetic never asks which way an edge points.
 
 py("""
 odd_login.observe(True)
-print(f"P(phished | odd login) = {float(posterior(g, phish)):.4f}")
+print(f"P(phished | odd login) = {float(phish.posterior()):.4f}")
 odd_login.observe(None)                       # forget it again
-print(f"P(phished)             = {float(posterior(g, phish)):.4f}")
+print(f"P(phished)             = {float(phish.posterior()):.4f}")
 """)
 
 md("""
@@ -183,7 +182,7 @@ becomes an error at the next question, never a quietly wrong answer.
 
 py("""
 try:
-    posterior(g, odd_login)
+    odd_login.posterior()
 except ValueError as e:
     print(e)
 """)
@@ -218,14 +217,14 @@ d1.set_prior(0.3); d2.set_prior(0.4)
 kid = demo_ext.add_variable("kid")
 d1.causes(kid)
 kid.set_cpd(IndependentEvidence(baseline=0.05, likelihood_ratios={d1: 9.0}))
-before = float(posterior(demo_ext, kid))
+before = float(kid.posterior())
 
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     d2.causes(kid)
 print(caught[0].message)
 print()
-print(f"P(kid) before {before:.6f}, after {float(posterior(demo_ext, kid)):.6f}")
+print(f"P(kid) before {before:.6f}, after {float(kid.posterior()):.6f}")
 print("LR of the new parent:", demo_ext.cpd(kid).likelihood_ratio(d2))
 """)
 
@@ -277,12 +276,12 @@ not have to know, or care, which order the edges happened to be added in.
 """)
 
 py("""
-before = float(posterior(g, odd_login))
+before = float(odd_login.posterior())
 
 odd_login.set_cpd(CPT(causes=[vpn, phish], table=[[0.02, 0.70],     # transposed
                                                   [0.25, 0.85]]))
 
-after = float(posterior(g, odd_login))
+after = float(odd_login.posterior())
 print(f"{before:.10f}  vs  {after:.10f}   identical: {before == after}")
 """)
 
@@ -295,7 +294,7 @@ nothing in it says which parent is indexed first:
 py("""
 odd_login.set_cpd({(False, False): 0.02, (False, True): 0.25,
                    (True,  False): 0.70, (True,  True): 0.85})
-float(posterior(g, odd_login))
+float(odd_login.posterior())
 """)
 
 md("""
@@ -323,7 +322,7 @@ py("""
 maintenance.causes(traffic)
 traffic.set_cpd(CPT(causes=[maintenance], table=[(0.55, 0.35, 0.10),   # no window
                                                  (0.20, 0.35, 0.45)]))  # window
-posterior(g, traffic)
+traffic.posterior()
 """)
 
 md("""
@@ -353,7 +352,7 @@ catches the rarer one and misses the common one.
 
 py("""
 hour.set_prior((0.5, 0.3, 0.2))
-posterior(g, hour)
+hour.posterior()
 """)
 
 md("""
@@ -370,7 +369,7 @@ py("""
 insider = g.add_variable("An insider copied the files")
 insider.set_prior(0.02)
 
-intrusion = g.add_definitional("There was an intrusion")
+intrusion = g.add_definition("There was an intrusion")
 for vector in (phish, vpn, insider):
     vector.constitutes(intrusion)
 
@@ -444,7 +443,7 @@ a = demo.add_variable("A"); b = demo.add_variable("B")
 t = demo.add_variable("Traffic", states=("quiet", "normal", "spike"))
 a.set_prior(0.5); b.set_prior(0.5); t.set_prior((0.5, 0.3, 0.2))
 
-d = demo.add_definitional("A, not B, and traffic elevated")
+d = demo.add_definition("A, not B, and traffic elevated")
 for v in (a, b, t):
     v.constitutes(d)
 d.set_cpd(logical.And(over=[a, (b, False), (t, {"normal", "spike"})]))
@@ -460,7 +459,7 @@ Restore the operator the story actually wants — an intrusion is *any* vector:
 
 py("""
 intrusion.set_cpd(logical.Or(over=[phish, vpn, insider]))
-float(posterior(g, intrusion))
+float(intrusion.posterior())
 """)
 
 md("""
@@ -484,11 +483,11 @@ def leaky_and(p, leak):
     h = CausalGraph("leak")
     x, y = h.add_variable("x"), h.add_variable("y")
     x.set_prior(p); y.set_prior(p)
-    c = h.add_definitional("c")
+    c = h.add_definition("c")
     x.constitutes(c); y.constitutes(c)
     c.set_cpd(logical.And(over=[x, y], leak=leak))
     c.observe(True)
-    return float(posterior(h, x))
+    return float(x.posterior())
 
 print(f"{'prior':>8} {'leak':>8} {'L/p^2':>8}   P(x | c)")
 for p in (0.5, 0.1, 0.001):
@@ -529,7 +528,7 @@ and C, with only A and B revealed, becomes A and B.*
 py("""
 full = logical.And(over=[phish, vpn, insider])
 intrusion.set_cpd(full)
-print(f"full graph, three vectors  P(intrusion) = {float(posterior(g, intrusion)):.6f}")
+print(f"full graph, three vectors  P(intrusion) = {float(intrusion.posterior()):.6f}")
 
 shown = full.restricted_to([phish, vpn])
 print("restricted to two:", [p.name for p in shown.parents])
@@ -680,7 +679,7 @@ def rows_of(cpd_for, definitional):
     p, q = h.add_variable("p"), h.add_variable("q")
     p.set_prior(0.5); q.set_prior(0.5)
     if definitional:
-        node = h.add_definitional("node")
+        node = h.add_definition("node")
         p.constitutes(node); q.constitutes(node)
     else:
         node = h.add_variable("node")
@@ -719,20 +718,20 @@ eff = many.add_variable("effect")
 for v in (c1, c2, c3):
     v.causes(eff)
 eff.set_cpd(noisy.Or({c1: 0.6, c2: 0.5, c3: 0.4}))
-print(f"noisy.Or,  cause 1 satisfied: {float(posterior(many, eff, {c1: True})):.6f}"
+print(f"noisy.Or,  cause 1 satisfied: {float(eff.posterior({c1: True})):.6f}"
       f"   (>= its activation 0.6, but not settled)")
 
 det = CausalGraph("det")
 d1, d2, d3 = (det.add_variable(f"cause {i}") for i in (1, 2, 3))
 for v in (d1, d2, d3):
     v.set_prior(0.5)
-deff = det.add_definitional("effect")
+deff = det.add_definition("effect")
 for v in (d1, d2, d3):
     v.constitutes(deff)
 deff.set_cpd(logical.Or(over=[d1, d2, d3]))
-print(f"logical.Or,    cause 1 satisfied: {float(posterior(det, deff, {d1: True})):.6f}"
+print(f"logical.Or,    cause 1 satisfied: {float(deff.posterior({d1: True})):.6f}"
       f"   (settled, whatever else is hidden)")
-print(f"noisy.And, one input refuted: {float(posterior(gates, works, {permit: False})):.6f}"
+print(f"noisy.And, one input refuted: {float(works.posterior({permit: False})):.6f}"
       f"   (settled, whatever else is hidden)")
 """)
 
@@ -812,9 +811,9 @@ observation moves you** — in both directions.
 py("""
 for label, w in (("hard  (1.0)", 1.0), ("soft  (60.0)", 60.0)):
     g2.set_cpd(al, alert_cpd(w))
-    base = float(posterior(g2, intr))
-    on = float(posterior(g2, intr, {al: True, calib: True}))
-    off = float(posterior(g2, intr, {al: True, calib: False}))
+    base = float(intr.posterior())
+    on = float(intr.posterior({al: True, calib: True}))
+    off = float(intr.posterior({al: True, calib: False}))
     print(f"{label}:  P(intrusion) = {base:.4f}   "
           f"| alert & calibrated = {on:.4f}   | alert & NOT calibrated = {off:.4f}")
 """)
@@ -848,7 +847,7 @@ alert.set_cpd(IndependentEvidence(baseline=0.02,
     likelihood_ratios={intrusion: 3.0, maintenance: 4.0},
     gates=[Gate(calibrated, modulates=intrusion, likelihood_ratio_when_gated=60.0)],
 ))
-float(posterior(g, intrusion, {alert: True, calibrated: True}))
+float(intrusion.posterior({alert: True, calibrated: True}))
 """)
 
 md("""
@@ -870,8 +869,8 @@ not enumerate it at all. So this is exact equality, not approximate:
 """)
 
 py("""
-before = float(posterior(g, intrusion))
-after = float(posterior(g, intrusion))
+before = float(intrusion.posterior())
+after = float(intrusion.posterior())
 print(f"{before!r} == {after!r}: {before == after}")
 print("analyst.is_observed:", analyst.is_observed)
 """)
@@ -889,7 +888,7 @@ Observation is **three-state**, and `None` is not a synonym for `False`:
 py("""
 for state in (True, False, None):
     analyst.observe(state)
-    print(f"analyst.observe({state!r}):  P(intrusion) = {float(posterior(g, intrusion)):.4f}")
+    print(f"analyst.observe({state!r}):  P(intrusion) = {float(intrusion.posterior()):.4f}")
 """)
 
 md("""
@@ -906,8 +905,8 @@ says *what* was observed. These are different claims and give different numbers:
 
 py("""
 analyst.observe(None)
-print("intrusion.observe(True)           ->", float(posterior(g, phish, {intrusion: True})))
-print("intrusion.evidence.observe(True)  ->", float(posterior(g, phish, {analyst: True})))
+print("intrusion.observe(True)           ->", float(phish.posterior({intrusion: True})))
+print("intrusion.evidence.observe(True)  ->", float(phish.posterior({analyst: True})))
 """)
 
 md("""
@@ -928,14 +927,14 @@ md("""
 ## 10. Observations, two ways
 
 **Recorded on the graph** — `v.observe(state)` — persists until you clear it.
-**Passed to the query** — `posterior(..., observations={...})` — applies to that
+**Passed to the query** — `v.posterior(observations={...})` — applies to that
 one question and disturbs nothing.
 """)
 
 py("""
 maintenance.observe(True)                     # recorded: it stays
-print("recorded:", float(posterior(g, intrusion)))
-print("overlay:  ", float(posterior(g, intrusion, {alert: True})))
+print("recorded:", float(intrusion.posterior()))
+print("overlay:  ", float(intrusion.posterior({alert: True})))
 print("recorded is still there:", maintenance.observed)
 """)
 
@@ -946,9 +945,9 @@ completion of the three-state scheme:
 """)
 
 py("""
-print("recorded True:        ", float(posterior(g, intrusion, {alert: True})))
-print("overlaid False:       ", float(posterior(g, intrusion, {alert: True, maintenance: False})))
-print("overlaid 'nobody looked':", float(posterior(g, intrusion, {alert: True, maintenance: None})))
+print("recorded True:        ", float(intrusion.posterior({alert: True})))
+print("overlaid False:       ", float(intrusion.posterior({alert: True, maintenance: False})))
+print("overlaid 'nobody looked':", float(intrusion.posterior({alert: True, maintenance: None})))
 maintenance.observe(None)
 """)
 
@@ -964,7 +963,7 @@ the Pearl channel. There is deliberately no `evidence=` alias:
 
 py("""
 try:
-    posterior(g, intrusion, evidence={alert: True})
+    intrusion.posterior(evidence={alert: True})
 except TypeError as e:
     print(e)
 """)
@@ -975,7 +974,7 @@ asking one at a time:
 """)
 
 py("""
-for v, dist in marginals(g, {alert: True, calibrated: True}).items():
+for v, dist in g.marginals({alert: True, calibrated: True}).items():
     if v.is_binary:
         print(f"{dist.p_true:6.4f}  {v.name}")
 """)
@@ -1094,9 +1093,9 @@ py("""
 back = from_json(doc)
 print("byte-identical:", to_json(back) == doc)
 print("same answer:   ",
-      float(posterior(back, back.by_name(intrusion.name),
-                      {back.by_name(alert.name): True})),
-      float(posterior(g, intrusion, {alert: True})))
+      float(back.by_name(intrusion.name).posterior(
+          {back.by_name(alert.name): True})),
+      float(intrusion.posterior({alert: True})))
 """)
 
 md("""
@@ -1150,7 +1149,7 @@ pa.causes(pc); pb.causes(pc)
 perm.set_cpd(pc, Table(pc, [pb, pa], {(True, True): 0.9, (True, False): 0.5,
                                       (False, True): 0.2, (False, False): 0.1}))
 print("graph parent order:", [v.name for v in perm.parents(pc)])
-print("P(c | a=True, b=False) =", float(posterior(perm, pc, {pa: True, pb: False})))
+print("P(c | a=True, b=False) =", float(pc.posterior({pa: True, pb: False})))
 """)
 
 md("""
@@ -1205,7 +1204,7 @@ py("""
 h = CausalGraph("hand-built")
 x, y = h.add_variable("x"), h.add_variable("y")
 x.set_prior(0.5); y.set_prior(0.5)
-c = h.add_definitional("c")
+c = h.add_definition("c")
 x.constitutes(c); y.constitutes(c)
 c.set_cpd(CPT(causes=(x, y), table=[[1e-12, 1e-12], [1e-12, 1.0]]))
 try:
@@ -1280,7 +1279,7 @@ U1 = idiom.add_variable("U1"); U2 = idiom.add_variable("U2")
 for v in (A, U1, U2):
     v.set_prior(0.5)
 
-either = idiom.add_definitional("U1 or U2")
+either = idiom.add_definition("U1 or U2")
 U1.constitutes(either); U2.constitutes(either)
 either.set_cpd(logical.Or(over=[U1, U2]))
 
@@ -1292,7 +1291,7 @@ H.set_cpd(IndependentEvidence(baseline=0.05,
 
 for u1, u2 in ((False, False), (True, False), (False, True), (True, True)):
     obs = {A: True, U1: u1, U2: u2}
-    print(f"U1={u1!s:5} U2={u2!s:5} -> {float(posterior(idiom, H, obs)):.4f}")
+    print(f"U1={u1!s:5} U2={u2!s:5} -> {float(H.posterior(obs)):.4f}")
 """)
 
 md("""
@@ -1319,7 +1318,7 @@ for label, s1, s2 in (("neither fires", False, False),
                       ("U2 fires     ", False, True),
                       ("both fire    ", True, True)):
     obs = {a2: True, b2: True, u1: s1, u2: s2}
-    print(f"{label}: {float(posterior(direct, h2, obs)):.4f}")
+    print(f"{label}: {float(h2.posterior(obs)):.4f}")
 """)
 
 md("""
@@ -1339,18 +1338,18 @@ X = exc.add_variable("the recognised exception applies")
 for v in (p1, p2, X):
     v.set_prior(0.5)
 
-D = exc.add_definitional("both premises hold")
+D = exc.add_definition("both premises hold")
 p1.constitutes(D); p2.constitutes(D)
 D.set_cpd(logical.And(over=[p1, p2]))
 
-D_prime = exc.add_definitional("the rule fires")
+D_prime = exc.add_definition("the rule fires")
 D.constitutes(D_prime); X.constitutes(D_prime)
 D_prime.set_cpd(logical.And(over=[D, (X, False)]))
 
 for applies in (False, True):
     obs = {p1: True, p2: True, X: applies}
     print(f"premises hold, exception {str(applies):5}: "
-          f"{float(posterior(exc, D_prime, obs)):.1f}")
+          f"{float(D_prime.posterior(obs)):.1f}")
 """)
 
 md("""
@@ -1365,17 +1364,17 @@ na, nb, nc = (nest.add_variable(n) for n in "ABC")
 for v in (na, nb, nc):
     v.set_prior(0.5)
 
-inner = nest.add_definitional("B or C")
+inner = nest.add_definition("B or C")
 nb.constitutes(inner); nc.constitutes(inner)
 inner.set_cpd(logical.Or(over=[nb, nc]))
 
-outer = nest.add_definitional("A and (B or C)")
+outer = nest.add_definition("A and (B or C)")
 na.constitutes(outer); inner.constitutes(outer)
 outer.set_cpd(logical.And(over=[na, inner]))
 
 for bits in [(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1)]:
     obs = dict(zip((na, nb, nc), (bool(x) for x in bits)))
-    print(bits, "->", float(posterior(nest, outer, obs)))
+    print(bits, "->", float(outer.posterior(obs)))
 """)
 
 md("""
@@ -1421,7 +1420,7 @@ for label, query, obs in (
     if query is None:
         print()
         continue
-    print(f"{label} = {float(posterior(loop, query, obs)):.4f}")
+    print(f"{label} = {float(query.posterior(obs)):.4f}")
 """)
 
 md("""

@@ -11,7 +11,7 @@ The kinds here are the ones the causal formalism needs:
 - `Causal`: the ordinary relation.  The source is one of the things that
   brings the target about, and the target's CPD says how strongly.
 - `Constitutive`: the source is part of what the target *means*, not a cause
-  of it.  A constitutive edge must point into a `Definitional` node, and a
+  of it.  A constitutive edge must point into a `Definition` node, and a
   definitional node's incoming edges must all be constitutive.  Those two rules
   together say one thing: a node's incoming edges are either all constitutive
   or none are. Mixing is what is ruled out.
@@ -54,7 +54,7 @@ class Constitutive(Edge):
     """`source` is part of what `target` means.
 
     Not a cause: a definitional node does not *happen because of* its
-    constituents, it *is* them.  Must point into a `Definitional` node.
+    constituents, it *is* them.  Must point into a `Definition` node.
     """
 
     __slots__ = ()

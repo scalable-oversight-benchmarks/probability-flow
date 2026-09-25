@@ -48,8 +48,8 @@ def _observed_states(graph, observations) -> dict:
 def _beliefs(graph, observations):
     if not graph.is_complete:
         return None
-    from .inference import marginals
-    return marginals(graph, observations)
+    from .inference import _marginals
+    return _marginals(graph, observations)
 
 
 def _evidence_note(v, effective: dict) -> str:
