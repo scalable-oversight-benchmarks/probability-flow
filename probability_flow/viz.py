@@ -109,11 +109,28 @@ def to_text(graph, observations=None) -> str:
         except KeyError:
             lines.append("      (no CPD)")
             continue
-        for assignment, dist in cpd.as_table().rows():
-            cond = cpd._label(assignment)
+        rows = list(cpd.as_table().rows())
+        conditions = [_condition(cpd, a) for a, _ in rows]
+        width = max((len(c) for c in conditions), default=0)
+        for (assignment, dist), cond in zip(rows, conditions):
             body = ", ".join(f"{s}:{p:.4g}" for s, p in zip(v.states, dist))
-            lines.append(f"      P({v.name} | {cond[1:-1] or 'nothing'}) = {body}")
+            lines.append(f"      P({v.name} | {cond:<{width}}) = {body}")
     return "\n".join(lines)
+
+
+def _condition(cpd, assignment) -> str:
+    """`A=False, B=True ` -- each state padded to the widest of its own variable.
+
+    Without the padding the `=` in a CPD listing lands in a different column on
+    every row, because `True` is a character shorter than `False` and state
+    names are rarely the same length.
+    """
+    if not cpd.parents:
+        return "nothing"
+    return ", ".join(
+        f"{p.name}={str(p.states[i]):<{max(len(str(s)) for s in p.states)}}"
+        for p, i in zip(cpd.parents, assignment)
+    )
 
 
 def render(graph, observations=None, ax=None, title=None):

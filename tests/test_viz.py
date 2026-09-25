@@ -32,7 +32,7 @@ def test_to_text_shows_structure_parameters_and_beliefs():
     out = to_text(g)
     assert "root (uncaused)" in out
     assert "caused by Burglary, Earthquake" in out
-    assert "P(Alarm | Burglary=True, Earthquake=False)" in out
+    assert "P(Alarm | Burglary=True , Earthquake=False)" in out
     assert "P = False=0.9990, True=0.0010" in out
 
 
@@ -101,3 +101,25 @@ def test_to_text_shows_every_state_of_a_multi_state_variable():
     out = to_text(g)
     assert "cold=0.5000, warm=0.3000, hot=0.2000" in out
     assert "P(Hurricane | Ocean=warm)" in out
+
+
+def test_cpd_conditions_line_up():
+    """Each state is padded to the widest of its own variable, so the `=` lands
+    in one column. Without it, `True` being a character shorter than `False`
+    staggers every row."""
+    from probability_flow import CPT, CausalGraph, to_text
+
+    g = CausalGraph("align")
+    a = g.add_variable("A")
+    w = g.add_variable("W", states=("clear", "rain", "storm"))
+    a.set_prior(0.3)
+    w.set_prior((0.5, 0.3, 0.2))
+    c = g.add_variable("C")
+    a.causes(c)
+    w.causes(c)
+    c.set_cpd(CPT(causes=[a, w], table=[[0.1, 0.2, 0.3], [0.4, 0.5, 0.9]]))
+
+    rows = [ln for ln in to_text(g).splitlines() if ln.strip().startswith("P(C |")]
+    assert len(rows) == 6
+    columns = {ln.index(") = ") for ln in rows}
+    assert len(columns) == 1, f"the `=` lands in {len(columns)} different columns"
