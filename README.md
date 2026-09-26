@@ -68,9 +68,11 @@ causes there is no combination rule until you give one, so it raises rather than
 inventing one. `.otherwise()` fills every row you did not name, which is the
 common shape: a few interesting rows and a default.
 
-Everything has a graph-level spelling too (`g.add_edge`, `g.set_cpd`,
-`v.posterior(observations)`); the variable-level ones are the same calls with the
-graph filled in.
+Structure has a graph-level spelling too, so `a.causes(b)` and
+`g.add_edge(a, b)` are the same call. Numbers and questions do not: `set_prior`,
+`set_cpd` and `posterior` live on the variable only, because there is one place
+to look for each of them and a second spelling is a second thing to keep in
+step.
 
 **Looking a variable back up: `g["v0"]` takes the stable id**, and `g.by_name(...)`
 takes the display name. The subscript uses the id because that is the key that
@@ -272,8 +274,8 @@ impossible, and that near-zero is a different object from a zero. With
 P(A | C) = (p² + p(1-p)L) / (p² + (1-p²)L)
 ```
 
-which depends on `L / p²` and nothing else — so `1e-6` is `0.98` at `p = 0.5`
-and `0.50` at `p = 0.001`. It is not a safe number or a dangerous one. Here you
+which depends on `L / p²` and nothing else — so `1e-6` is `0.999998` at
+`p = 0.5` and `0.50` at `p = 0.001`. It is not a safe number or a dangerous one. Here you
 do not author cells at all, so the zeros are exact by construction rather than by
 validation.
 
@@ -306,7 +308,7 @@ probability exactly while destroying the structure.
 ## Independent evidence, and gating
 
 ```python
-g.set_cpd(alarm, IndependentEvidence(
+alarm.set_cpd(IndependentEvidence(
     baseline=0.001,
     likelihood_ratios={burglary: 940.0, quake: 290.0},
     gates=[Gate(grudge, modulates=burglary)],

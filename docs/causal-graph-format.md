@@ -294,7 +294,8 @@ P(A | C) = (p² + p(1-p)L) / (p² + (1-p²)L)
 ```
 
 which depends on **`L / p²`** and on nothing else. So `1e-6` is not a safe
-number or a dangerous one — it is `0.98` at `p = 0.5` and `0.50` at `p = 0.001`.
+number or a dangerous one — it is `0.999998` at `p = 0.5` and `0.50` at
+`p = 0.001`.
 A *declared* leak is fine, because whoever wrote it can check it against that
 ratio; an inherited `1e-12`, a float artifact, or a cell softened by a conversion
 cannot be checked by anyone. Hence `logical` below, where you do not author

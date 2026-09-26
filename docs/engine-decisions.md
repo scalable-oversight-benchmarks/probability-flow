@@ -90,6 +90,19 @@ be worse than the current ceiling.
 
 So the ceiling cannot simply be raised or deleted, it has to be re-expressed.
 
+There is a second, independent defect underneath that, found after this file was
+written and filed as #28: the ceiling does not guard the quantity it claims to
+**today**, for the engine that exists. `_joint_size` multiplies over every
+non-dropped variable, but the enumeration pins every observed one, so it counts
+variables the loop never iterates. A 23-node chain with 18 observed and 5 free is
+refused quoting 8,388,608 states when the real cost is 32 rows.
+
+The two are worth keeping apart. #28 is a one-line fix to a guard that is always
+an over-estimate, so it cannot make any working graph fail. This decision is about
+what the guard should measure once cost stops being the joint at all. And #28 is
+not a reason to deprioritise the engine: in a reveal game most nodes are unrevealed
+early, so free, so the ceiling still bites exactly where the graphs are largest.
+
 Recommendation: refuse on the largest factor the chosen elimination order will
 build, keeping `2^22`, with a message naming the variables in that factor, since
 that is the thing a modeller can act on. Compute it before doing any work, so the
@@ -164,5 +177,14 @@ rebuilt.
 
 The shipped engine currently agrees with brute force to `4.11e-15` at worst, over
 3571 random graphs of varying size, density and CPD mix, with no disagreements.
-That is what makes it usable as an oracle. A new engine plugs into
-`compare_marginals` as a third implementation and inherits the same graphs.
+A new engine plugs into `compare_marginals` as a third implementation and inherits
+the same graphs.
+
+A separate adversarial pass reached the same conclusion from the other side, with
+its own reader and full-joint enumerator written from this document's prose and
+importing nothing from the package: about 3,500 graphs, no disagreement past
+`1e-9`, and each of its 60 zero-probability refusals confirmed genuinely
+impossible. So the enumerator is an oracle on two independent lines of evidence,
+one comparing implementations in memory and one going through the JSON document
+and the spec. That is the thing that had to be true before any of the decisions
+above are worth taking.

@@ -603,3 +603,75 @@ def test_the_document_records_the_library_that_wrote_it():
 
     g, doc = _labelled_example()
     assert doc["produced_by"]["library"] == f"probability-flow {probability_flow.__version__}"
+
+
+# -- an edge into an evidence node is CHECKED, not skipped --------------------
+
+def _graph_with_one_instrument():
+    from probability_flow import to_json
+    g = CausalGraph("instrument")
+    a = g.add_variable("A")
+    a.set_prior(0.3)
+    b = g.add_variable("B")
+    a.causes(b)
+    b.set_cpd({(False,): 0.1, (True,): 0.9})
+    a.add_evidence(p_if=0.9, p_if_not=0.2)
+    return json.loads(to_json(g))
+
+
+@pytest.mark.parametrize("label, mutate, expect", [
+    ("an unknown kind",
+     lambda d: d["edges"][-1].update(kind="telepathic"),
+     "unknown edge kind"),
+    ("a constitutive kind",
+     lambda d: d["edges"][-1].update(kind="constitutive"),
+     "never constitutive of it"),
+    ("a second source",
+     lambda d: d["edges"].append({"source": "v1", "target": "v2",
+                                  "kind": "causal"}),
+     "that is its only parent"),
+    ("the same edge twice",
+     lambda d: d["edges"].append(dict(d["edges"][-1])),
+     "two edges both say"),
+])
+def test_an_edge_into_an_evidence_node_is_validated(label, mutate, expect):
+    """The reader used to `continue` on an evidence target BEFORE checking the
+    kind, so every check below was skipped for those edges. The third case is the
+    dangerous one: the extra edge was silently DISCARDED, so the graph that
+    loaded was not the graph the document described.
+    """
+    from probability_flow import from_json
+
+    doc = _graph_with_one_instrument()
+    mutate(doc)
+    with pytest.raises(ValueError, match=expect):
+        from_json(json.dumps(doc))
+
+
+def test_the_document_a_healthy_instrument_produces_still_loads():
+    """The counterweight: the edge add_evidence makes must still pass all four
+    checks, or the fix above would have made every instrument unreadable."""
+    from probability_flow import from_json, to_json
+
+    doc = _graph_with_one_instrument()
+    text = json.dumps(doc)
+    assert json.loads(to_json(from_json(text))) == doc
+
+
+def test_no_document_can_contain_NaN_or_Infinity():
+    """Python's json emits those as bare tokens and reads them back, so a
+    document could round-trip here and be invalid everywhere else. That is the
+    opposite of what an interchange format is for."""
+    from probability_flow import to_json
+
+    g = CausalGraph("fine")
+    a = g.add_variable("A")
+    a.set_prior(0.25)
+    assert "NaN" not in to_json(g)
+
+    # And the emitter REFUSES rather than emitting one, if a NaN ever reaches it
+    # by a route the probability guards do not cover. Reached here by writing
+    # the row directly, which is the only way in now that validate() catches it.
+    a.cpd._rows[()] = (float("nan"), float("nan"))
+    with pytest.raises(ValueError):
+        to_json(g)

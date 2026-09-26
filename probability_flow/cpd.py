@@ -65,7 +65,19 @@ class CPD(ABC):
                     f"CPD for {short(self.child.name)!r}: row {where} has {len(dist)} "
                     f"probabilities, expected {n} (one per state)"
                 )
-            if any(p < -TOL or p > 1 + TOL for p in dist):
+            # Written as a range test rather than as two comparisons because
+            # EVERY comparison against NaN is False: `p < -TOL or p > 1 + TOL`
+            # waves NaN through, and a NaN prior then reaches every posterior and
+            # gets emitted as the bare token NaN, which is not JSON. `inf` was
+            # always caught by the same line, so the asymmetry was unintended.
+            if any(not (-TOL <= p <= 1 + TOL) for p in dist):
+                if any(p != p for p in dist):     # NaN is the only such value
+                    raise ValueError(
+                        f"CPD for {short(self.child.name)!r}: row {where} has a "
+                        f"probability that is not a number: {tuple(dist)}. NaN "
+                        "usually arrives from a 0/0 upstream rather than from "
+                        "anything written here."
+                    )
                 raise ValueError(
                     f"CPD for {short(self.child.name)!r}: row {where} has a probability "
                     f"outside [0, 1]: {tuple(dist)}"

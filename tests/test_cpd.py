@@ -1,6 +1,6 @@
 import pytest
 
-from probability_flow import Table, Variable
+from probability_flow import CausalGraph, Table, Variable
 
 
 def test_prior_is_the_zero_parent_case():
@@ -54,3 +54,20 @@ def test_as_table_is_identity_for_a_table():
     x = Variable("X")
     cpd = Table.prior(x, 0.4)
     assert cpd.as_table() is cpd
+
+
+def test_NaN_is_refused_like_any_other_non_probability():
+    """Every comparison against NaN is False, so a range test written as two
+    comparisons waves it through. `inf` was always caught by the same line, so
+    the asymmetry was unintended: a NaN prior passed check(), reached every
+    posterior, and was emitted as the bare token NaN, which is not JSON."""
+    g = CausalGraph("nan")
+    a = g.add_variable("A")
+    with pytest.raises(ValueError, match="not a number"):
+        a.set_prior(float("nan"))
+
+    b = g.add_variable("B")
+    a.set_prior(0.5)
+    a.causes(b)
+    with pytest.raises(ValueError, match="not a number"):
+        b.set_cpd({(False,): 0.2, (True,): float("nan")})

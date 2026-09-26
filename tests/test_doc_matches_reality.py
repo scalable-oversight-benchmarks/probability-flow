@@ -24,8 +24,12 @@ the general lesson: **a test built from a specific incident covers that incident
   "Reservations" and "Proposed" sections have exactly this shape — written early,
   rarely revisited — and nothing can check them automatically, because
   "this is still an open question" is not a fact about the code.
-- **Numbers in prose.** Posteriors, tolerances and bit counts quoted in the doc
-  are not recomputed here.
+- **Numbers in prose**, with one exception. Posteriors, tolerances and bit counts
+  quoted in the doc are not recomputed. The exception is the leak figures written
+  as ``N`` at ``p = X``, which are now checked against the formula printed beside
+  them, because that pair went stale in both files at once and the stale reading
+  argued against the point the sentence was making. Adding that check is what
+  narrowed this bullet from "none" to "one shape".
 - **The examples themselves being good examples.** Round-tripping is checked;
   whether they exercise anything worth exercising is not.
 """
@@ -362,3 +366,46 @@ def test_the_label_and_the_edges_agree_in_EVERY_document(shipped):
         label = {v["id"] for v in doc["variables"] if v.get("definitional")}
         assert label == edges, f"{sorted(label)} labelled, {sorted(edges)} by edges"
         assert edges, "expected a definitional node in each shipped document"
+
+
+# ---------------------------------------------------------------------------
+# Numbers in prose. The module docstring used to disclaim these entirely, and
+# this is the failure that changed that: both README and the format document
+# said a leak of `1e-6` "is 0.98 at p = 0.5", where the formula printed two
+# lines above the sentence gives 0.999998. The leak that WOULD give 0.98 at
+# p = 0.5 is 0.0103, four orders of magnitude away, so the sentence argued
+# against its own point: it was there to show that 1e-6 can be dangerous, and
+# 0.98 is the reading that makes it look safe.
+#
+# Only figures written in the `N` at `p = X` shape are checked. A quoted
+# posterior elsewhere in either file is still unchecked prose.
+
+README = ROOT / "README.md"
+
+_LEAK_FIGURE = re.compile(r"`([0-9.]+)` at\s+`p = ([0-9.]+)`")
+
+
+def _p_a_given_c(p, leak):
+    """The documents' own formula: (p2 + p(1-p)L) / (p2 + (1-p2)L).
+
+    A definitional node C with two constituents each at probability `p`, given a
+    leak `L`, and the question is what observing C says about one constituent.
+    """
+    return (p * p + p * (1 - p) * leak) / (p * p + (1 - p * p) * leak)
+
+
+@pytest.mark.parametrize("path", [DOC, README], ids=lambda p: p.name)
+def test_the_leak_figures_quoted_in_prose_are_what_the_formula_gives(path):
+    text = " ".join(path.read_text().split())      # unwrap, so line breaks
+    quoted = _LEAK_FIGURE.findall(text)            # inside the sentence are fine
+    assert quoted, f"no leak figures found in {path.name}; did the sentence move?"
+    for figure, p in quoted:
+        want = _p_a_given_c(float(p), 1e-6)
+        # Compared at the precision the prose chose, so rounding to `0.50` is
+        # fine and `0.98` is not.
+        places = len(figure.split(".")[1])
+        assert round(want, places) == float(figure), (
+            f"{path.name} says a leak of 1e-6 gives {figure} at p = {p}, but the "
+            f"formula in that same section gives {want!r}. Either the prose is "
+            f"stale or the formula is."
+        )

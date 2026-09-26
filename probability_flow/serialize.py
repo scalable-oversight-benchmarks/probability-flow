@@ -260,7 +260,13 @@ def to_json(graph, *, indent: int = 2) -> str:
             if v not in graph.missing_cpds()
         ],
     }
-    return json.dumps(doc, indent=indent)
+    # allow_nan=False because Python's default emits the bare tokens NaN,
+    # Infinity and -Infinity, none of which are JSON (RFC 8259). Python's own
+    # reader accepts them, so the document would round-trip here and be
+    # unreadable everywhere else, which is the opposite of what a format
+    # document is for. The probability guards should stop any of these
+    # reaching here; this is the layer that makes the FILE valid regardless.
+    return json.dumps(doc, indent=indent, allow_nan=False)
 
 
 #: reading -------------------------------------------------------------
@@ -394,11 +400,15 @@ def from_json(text: str):
             )
         by_id[vid] = node
 
+    seen_into_evidence = set()
     for e in edge_specs:
         src = _resolve(by_id, e["source"], "edge source")
         tgt = _resolve(by_id, e["target"], "edge target")
-        if isinstance(tgt, Evidence):
-            continue                      # already made by add_evidence
+        # The kind is checked BEFORE the evidence case, not after. When this
+        # order was reversed, every edge into an evidence node skipped the check
+        # entirely: an unknown kind was accepted, a constitutive kind into an
+        # instrument was accepted, and a second edge was silently DROPPED, so
+        # the graph that loaded was not the graph the document described.
         kind = e.get("kind", "causal")
         if kind not in kinds:
             raise ValueError(
@@ -406,6 +416,30 @@ def from_json(text: str):
                 f"{e['target']!r}. This reader knows {sorted(kinds)}; an unknown "
                 "kind is rejected rather than assumed to be causal."
             )
+        if isinstance(tgt, Evidence):
+            # add_evidence already built this edge, so there is nothing to add.
+            # It still has to BE that edge, which is a check and not a skip.
+            (parent,) = g._parents(tgt)
+            if src is not parent:
+                raise ValueError(
+                    f"edge {e['source']!r} -> {e['target']!r}: "
+                    f"{e['target']!r} is an observation of "
+                    f"{parent.id!r}, so that is its only parent. An instrument "
+                    "reads one variable; a second reading is a second "
+                    "instrument on its own variable."
+                )
+            if kinds[kind] is not Causal:
+                raise ValueError(
+                    f"edge {e['source']!r} -> {e['target']!r} is {kind!r}, but an "
+                    "observation is caused by what it observes, never "
+                    "constitutive of it."
+                )
+            if tgt.id in seen_into_evidence:
+                raise ValueError(
+                    f"two edges both say {e['source']!r} -> {e['target']!r}"
+                )
+            seen_into_evidence.add(tgt.id)
+            continue
         g.add_edge(src, tgt, kinds[kind])
 
     # Restore the document's own variable order. Evidence nodes go through
