@@ -180,6 +180,25 @@ The shipped engine currently agrees with brute force to `4.11e-15` at worst, ove
 A new engine plugs into `compare_marginals` as a third implementation and inherits
 the same graphs.
 
+**What the harness does not see.** Two gaps, both worth knowing before anyone
+reads a green suite as coverage.
+
+The generator only builds graphs that PASS `check()`, deliberately, because the
+target was the arithmetic. It is not a fuzzer for the validation layer, and that
+is where most of the defects found by the adversarial pass live: #21, #24, #25 and
+#27 are all reachable only from inputs it cannot produce. #24 is worse than that,
+being a build-ORDER defect, where the same final graph is accepted one way and
+refused the other; a generator that permuted construction order would have caught
+it and this one never will.
+
+And **nothing anywhere checks connectivity**, including this harness. A
+disconnected component is a perfectly valid object to the library, invisible to
+`check()`, invisible to the round trip, and invisible to every comparison here,
+because both implementations agree on it for the same reason. The generator
+produces disconnected graphs routinely and nothing notices. That is how
+`spare-key-example.json` came to ship as two components with six inert nodes: see
+#30.
+
 A separate adversarial pass reached the same conclusion from the other side, with
 its own reader and full-joint enumerator written from this document's prose and
 importing nothing from the package: about 3,500 graphs, no disagreement past
