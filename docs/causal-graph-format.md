@@ -166,11 +166,23 @@ never act on it, which is exactly the relationship intended.
 
 **One exception to canonical emission lives here.** Everywhere else, emission is
 a function of the graph and the same graph built twelve ways gives one document.
-Inside `metadata` the key order is the author's and is preserved as written,
-because imposing an order on keys the library does not understand would be an
-opinion about contents it has promised not to have. So two graphs whose metadata
-differs only in key order emit different bytes. Worth knowing rather than
-discovering.
+Inside `metadata` the key order is the author's and is preserved as written.
+
+Two reasons, and the second is the one that makes it not a close call. Imposing
+an order on keys the library does not understand would be an opinion about
+contents it has promised not to have. And sorting would be **lossy** for a
+producer using an object as an ordered structure — which cannot be ruled out,
+precisely because this format gave up the right to know what is in here.
+Preserving cannot lose information; sorting can.
+
+The exception is narrower than it sounds. It bites only on two graphs whose
+metadata differs *only* in key order, which for machine-generated metadata means
+never. And JSON objects are unordered by RFC 8259, so those two documents are not
+semantically different — only their bytes are.
+
+**If you produce documents and want them to diff and checksum cleanly, emit your
+metadata keys in a stable order.** This library will preserve whatever order it
+is given, and it is the only party that knows what the keys mean.
 
 ## Identity
 
