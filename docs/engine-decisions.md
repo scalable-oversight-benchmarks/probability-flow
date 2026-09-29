@@ -1,157 +1,183 @@
-# The engine: decisions to take before writing one
+# The engine: what was decided
 
 Issue #12 replaces enumeration with something that does not cost `2^n`. Every
-candidate forces choices the current engine never had to make, and a choice made
-quietly inside an optimisation is still a choice about what the library means.
-This file lists them, with a recommendation each, so they get settled in the open
-rather than in a commit message.
+candidate forces choices enumeration never had to make, and a choice made quietly
+inside an optimisation is still a choice about what the library means. This file
+listed those choices with a recommendation each. All six are now decided, and two
+came back against the recommendation.
 
-Nothing here has been implemented. The harness described at the end has been.
+It stays as a record rather than being deleted, because the arguments are the
+reason the decisions are what they are, and two of them were wrong in ways worth
+not repeating.
 
-## What is already settled
+## Settled before the rest
 
 **Enumeration stays, as the oracle.** `inference.py` says so in its first
-paragraph, and nothing below changes it. A new engine is an addition.
+paragraph and nothing below changes it. A new engine is an addition.
 
-**Exact only.** "Message passing" usually connotes loopy belief propagation,
-which is approximate and can fail to converge. A junction tree is exact on any
-DAG, loops included; it pays for loops in clique size, not in accuracy. The
-recommendation is that no approximate engine ships in v1, so `is_exact` stays
-`True` everywhere and no caller ever has to check it. If that changes, it is its
-own decision with its own discussion.
+**The method is a junction tree.** Exact, and better than loopy belief
+propagation on the graphs this is actually for, which are loopy but not densely
+connected. Approved until that stops being true rather than forever: loopy BP is
+ruled out while an exact method fits, not ruled out.
+
+**Exactness is not a property of the library.** This was the one recommendation
+here that was simply wrong in kind. It said no approximate engine ships, ever.
+That is a requirement of one consumer's harness, not of a general tool, and
+stating it as a library invariant took a caller's choice away. There are
+applications where a fast approximate answer beats an exact one that takes
+exponential time.
+
+The mechanism for this already exists and is already right: `is_exact` is part of
+the RESULT, not of the library, so an approximate answer announces itself per
+call and a consumer that needs exactness can require it without the library
+caring. Do not invert that.
 
 ## D1. One marginal per run, or all of them
 
-The current engine answers every variable in one pass, which is why the code
-says `marginals` costs the same as a single `posterior`. That is a real promise
-and people will have built on it.
+**Decided: variable elimination for single queries. `marginals` stays supported
+and is not a priority.**
 
-- **Variable elimination** answers one query per run. `marginals` over `n`
-  variables becomes `n` runs.
-- **A junction tree** builds one structure and gets every marginal from two
-  message passes, keeping the promise.
+The primary consumers ask about one variable. Nothing except visualisation
+currently wants every marginal. But `marginals` is a method this library
+published, and a complete package keeps it working.
 
-They pull in opposite directions given what this is for. The reveal game asks for
-one hypothesis variable after each reveal, which suits VE. The library's own API
-hands back every marginal at once, which suits a junction tree.
+The interim, which costs nothing: **the existing enumerator remains the
+`marginals` implementation below the ceiling.** It already computes every
+marginal in one exact pass, it is an oracle on two independent lines of evidence,
+and it needs no new code. Above the ceiling, `marginals` should become the
+junction tree rather than `n` runs of VE: one build and two message passes gives
+every marginal, where `n` runs of VE is strictly worse at exactly the operation
+D3 says must keep working. So:
 
-Recommendation: variable elimination first, because it is perhaps a quarter of
-the code and every part of it can be checked against the oracle in isolation, and
-`marginals` loops it. Then measure, and add the junction tree only if the loop is
-actually the cost. The consequence to accept up front: `marginals` gets slower
-relative to `posterior` on small graphs before it gets faster on large ones.
+- single-variable `posterior`: variable elimination
+- `marginals` below the ceiling: the enumerator, unchanged
+- `marginals` above it: the junction tree, once written
+
+The discontinuity at the boundary is real and worth stating: two engines produce
+marginals, and they agree to float noise rather than bit-for-bit. See D2.
 
 ## D2. Elimination order
 
-Mathematically irrelevant, which is exactly why it needs deciding: it changes
-cost by orders of magnitude and changes the last bits of every answer.
+**Deterministic, tie-broken on graph position, never on set iteration.** Same
+graph, same order, same bits.
 
-Two things follow that are worth saying out loud.
+**Bit-identical agreement with the enumerator is not achievable.** A different
+summation order rounds differently, always. The measured disagreement between the
+enumerator and an independent brute-force reference is `4.11e-15` at worst over
+3571 random graphs, and a new engine will sit in the same band. The bar is
+`1e-12`; anything above it is a defect to report, not a tolerance to widen.
 
-**It must be deterministic.** Same graph, same order, same bits. That means
-tie-breaks resolve on a stable key, the variable's position in the graph, never
-on set or dict iteration order.
-
-**Bit-identical agreement with the current engine is not achievable.** A
-different summation order gives a different rounding, always. The measured
-disagreement between the shipped engine and an independent brute-force reference
-is `4e-15` at worst over 3571 random graphs, and a new engine will sit in the
-same band. The bar is `1e-12`, and anything above it is a defect to report rather
-than a tolerance to widen.
-
-Recommendation: min-fill, tie-broken on graph position.
+Min-fill, tie-broken on graph position.
 
 ## D3. How much of the graph gets dropped
 
-Today only unobserved `Evidence` nodes are dropped, by an `isinstance` check, and
-recovered afterwards by `_dropped_marginal`, which asserts exactly one parent
-because that is all `add_evidence` can build.
+**Decided: keep the promise. `marginals` answers for every variable, including
+the ones the engine dropped.**
 
-Any elimination-based engine drops every barren node as a matter of course: an
-unobserved variable with no observed descendant sums to 1 and contributes
-nothing. That is strictly more general and equally exact.
+Barren-node dropping is an invisible optimisation, not a change in what the
+library answers. If a caller wants marginals they want all of them, so
+`marginals` pays for the second pass rather than silently going quiet for some
+variables.
 
-The question is not whether to do it, it is what `marginals` then returns.
-It has to keep returning a distribution for every variable, so whatever gets
-dropped has to be recovered, and the current recovery only handles a
-single-parent childless node.
+Note this makes `_dropped_marginal`'s one-parent assertion obsolete rather than
+violated: dropping generally means recovering generally, from the dropped nodes'
+parents' joint rather than from one parent's marginal.
 
-Recommendation: drop generally, recover generally, by running the dropped nodes
-forward from their parents' joint rather than from one parent's marginal. Note
-that this makes `_dropped_marginal`'s one-parent assertion obsolete rather than
-violated.
+## D4. What the refusal means
 
-## D4. What the refusal means now
+**Decided: a ladder of methods, not a threshold to refuse at.**
 
-`MAX_JOINT_STATES` refuses past `2^22` because enumeration costs the joint. An
-elimination engine costs the largest intermediate factor, which has nothing to do
-with the joint: a 200-variable polytree is easy, and a 25-variable dense graph can
-be worse than the current ceiling.
+1. junction tree, while the largest clique fits the memory budget
+2. an exact method with a different space/time profile — cutset conditioning or
+   recursive conditioning, memory roughly linear, time exponential in the cutset
+3. an approximate method, chosen deliberately by the caller and announced in
+   `is_exact`
+4. refuse, with a message saying what would make the graph tractable
 
-So the ceiling cannot simply be raised or deleted, it has to be re-expressed.
+Rung 3 is wanted and belongs in the spec, so the tradeoff is a caller's to take.
+See *Exactness is not a property of the library* above.
 
-There is a second, independent defect underneath that, found after this file was
-written and filed as #28: the ceiling does not guard the quantity it claims to
-**today**, for the engine that exists. `_joint_size` multiplies over every
-non-dropped variable, but the enumeration pins every observed one, so it counts
-variables the loop never iterates. A 23-node chain with 18 observed and 5 free is
-refused quoting 8,388,608 states when the real cost is 32 rows.
-
-The two are worth keeping apart. #28 is a one-line fix to a guard that is always
-an over-estimate, so it cannot make any working graph fail. This decision is about
-what the guard should measure once cost stops being the joint at all. And #28 is
-not a reason to deprioritise the engine: in a reveal game most nodes are unrevealed
-early, so free, so the ceiling still bites exactly where the graphs are largest.
-
-Recommendation: refuse on the largest factor the chosen elimination order will
-build, keeping `2^22`, with a message naming the variables in that factor, since
-that is the thing a modeller can act on. Compute it before doing any work, so the
-refusal stays immediate.
+The narrow defect underneath this is fixed separately and first, as #28: the
+enumeration ceiling counted observed variables and then pinned them one line
+later, so it guarded a quantity nothing computed. A 23-node chain with five free
+variables was refused quoting 8,388,608 states against a real cost of 32 rows.
+Pure over-estimate, so tightening it could not break a working graph.
 
 ## D5. Exact zeros, and whether #13 is a prerequisite
 
-The current engine treats a zero as structural: the assignment is skipped, and
-if everything is skipped it raises "the evidence has probability zero".
+**Decided, and the recommendation here was built on a premise that does not
+hold.**
 
-This is where **#13 is not the free prerequisite it looks like.** The argument
-for handing the engine log-probabilities is good and the saturation bug is a fair
-example of it. But `log 0` is `-inf`, and this library has deliberately
-engineered `-inf` out of the one place it could arise: `Gate` refuses
-`lr_when_gated=0` precisely because a `-inf` meeting a `+inf` is `nan`, and
-`independent.py` has a paragraph warning against generalising that away. A
-log-domain factor layer puts `-inf` back, in a component that multiplies factors
-from every CPD in the graph.
+The recommendation argued that a log-domain factor layer reintroduces `-inf`,
+because `log 0` is `-inf` and a `-inf` meeting a `+inf` is `nan`, and that this
+library had deliberately engineered that away in `Gate`.
 
-That is not an argument against #13. It is an argument that #13 needs an explicit
-representation for exact zero that is not `float('-inf')`, and that the choice
-belongs to whoever writes the engine, since the engine is the only thing that
-knows what it needs.
+**There is a team convention that dissolves it: nothing in a graph is truly
+exact.** Anything presenting as probability 0 or 1 is clamped at plus or minus a
+large finite log-odds value, user-parameterisable. The clamp lives **at the
+conversion boundary**, not in the stored value: a probability of exactly 0 or 1
+is fine to store and fine to author, and when it becomes log-odds it becomes
+`-C` or `+C`, never infinite. So `+C + -C = 0`, no infinity is ever constructed,
+and the `nan` the argument was built around cannot arise.
 
-Recommendation: **#13 is decided by #12, not before it.** Do not change the CPD
-interface first.
+`Gate`'s refusal of `lr_when_gated=0` stays useful as a statement about what an
+author can have meant. It is no longer load-bearing for the arithmetic.
+
+**The unit is nats, and that is not taste.** Every formula here is in nats
+because `math.log` gives nats, so the clamp compares directly against sums of
+`log(LR)` with no conversion. A parameter in bits means a `1.4427` factor at
+every comparison, which is the exact shape of a bug that already exists
+elsewhere: an `EPS = 1e-12` saturating at `39.86` bits against a decided `100`.
+One unit inside the library; bits only at a metric layer, converted once.
+
+**The contradiction detector.** The clamp exists to make extremes computable, not
+contradictions. One clamped term is an extreme and the clamp handles it. Two
+clamped terms of opposite sign cancelling to zero is not an extreme: it is
+"certain anyway" meeting "impossible", and returning 0.5 hands back the least
+informative answer available from two maximally confident inputs. That is an
+error, not a case for a precedence rule where one side wins — the authors budge
+on one or the other. Detect it at evaluation, where which terms were clamped is
+known.
+
+And follow the `is_exact` pattern: a `clamped` flag on the RESULT, so a caller
+can see when a stated certainty was arbitrated rather than honoured, including in
+the single-term case that is legal.
+
+**#13 survives on different grounds than either side argued.** The 37-nat
+saturation bug was a precision failure INSIDE a CPD, computing a small tail as
+`1 - p` and losing it. That happens before any conversion and no clamp touches
+it. So #13 is a precision argument about log-linear CPDs forced through a
+probability-valued interface, and it should be sequenced on that.
 
 ## D6. Dense factors, or structured ones
 
-Every CPD already offers `distribution(assignment)` and `as_table()`, so the
-simplest engine materialises each CPD into a dense factor and never thinks about
-CPD classes again. Correct, and easy to check.
+**Decided against the recommendation: the engine works with the structured forms
+natively.**
 
-But `as_table()` on a node with 30 parents is `2^30` rows, and the structured
-forms exist precisely so that node is writable. `noisy.Or` over 30 causes is one
-line to declare and unrepresentable as a table. Debate graphs are noisy-OR
-shaped, so this is the case, not a corner.
+The recommendation was dense factors first, materialising every CPD through
+`as_table()`, with decomposition deferred. The ruling is that this gets it
+backwards: the structure is what makes fast, efficient and exact possible at
+once, and an engine that flattens means the structured CPDs are providing
+nothing. `noisy.Or` over 30 causes is one line to write and `2^30` rows to
+flatten, and debate graphs are noisy-OR shaped.
 
-The standard answer is to decompose a noisy-OR into per-cause auxiliary nodes and
-a deterministic OR, which turns one huge factor into many small ones. It is exact.
-It also means the engine silently reasons over a graph that is not the user's
-graph, which is a real change in what "the model" refers to and shows up the
-moment anyone asks for an intermediate quantity.
+**Auxiliary-node decomposition, where used, is a compilation step at solve time,
+on a copy.** It never reaches the authored graph. The reveal game operates on the
+authored graph; asking for a posterior hands that graph to the solver, and the
+solver may add auxiliary nodes to its own working copy and to nothing else.
 
-Recommendation: dense factors first, with the refusal in D4 catching the cases
-that do not fit, and decomposition as a separate decision once there is a graph
-that actually needs it. Flagging it now because it is the one item here that
-could change the shape of the engine's interface later, and it is the highest
-leverage thing on this list for the workloads this library was built for.
+Two constraints that follow, both imperative rather than nice to have:
+
+- **auxiliary nodes must be structurally incapable of appearing as revealable.**
+  The reveal frontier is defined on the authored graph and the metric is computed
+  on the revealed subgraph, so an auxiliary node leaking into either is a
+  correctness bug in the consumer, not an untidiness here.
+- **a deep copy per query is a starting point, not the answer.** This is in the
+  inner loop of a reveal game that recomputes a posterior at every reveal.
+
+This also constrains #17. Tabular CPDs are excluded from generated graphs, so
+every generated node factors into a structured form — which is exactly the
+population that cannot be flattened.
 
 ## The harness
 
@@ -159,7 +185,8 @@ Built first, before any of the above, and it stands on its own.
 
 `tests/random_graphs.py` generates valid complete graphs from a seed, covering
 every CPD kind the library has, multi-state variables, definitional nodes with
-constitutive edges, gates, and virtual evidence.
+constitutive edges, gates, virtual evidence, and the 1.1 `hypothesis` and
+`metadata` fields.
 
 `tests/test_engine_agreement.py` carries a second inference implementation,
 `brute_force`, written to share nothing with `inference.py`: plain products
@@ -175,21 +202,16 @@ rebuilt.
 
     uv run python tests/sweep.py 4000
 
-The shipped engine currently agrees with brute force to `4.11e-15` at worst, over
-3571 random graphs of varying size, density and CPD mix, with no disagreements.
-A new engine plugs into `compare_marginals` as a third implementation and inherits
-the same graphs.
-
 **What the harness does not see.** Two gaps, both worth knowing before anyone
 reads a green suite as coverage.
 
 The generator only builds graphs that PASS `check()`, deliberately, because the
 target was the arithmetic. It is not a fuzzer for the validation layer, and that
-is where most of the defects found by the adversarial pass live: #21, #24, #25 and
-#27 are all reachable only from inputs it cannot produce. #24 is worse than that,
-being a build-ORDER defect, where the same final graph is accepted one way and
-refused the other; a generator that permuted construction order would have caught
-it and this one never will.
+is where most of the defects found by the adversarial pass live: #24, #25 and #27
+are reachable only from inputs it cannot produce. #24 is worse than that, being a
+build-ORDER defect where the same final graph is accepted one way and refused the
+other; a generator that permuted construction order would have caught it and this
+one never will.
 
 And **nothing anywhere checks connectivity**, including this harness. A
 disconnected component is a perfectly valid object to the library, invisible to
@@ -199,11 +221,15 @@ produces disconnected graphs routinely and nothing notices. That is how
 `spare-key-example.json` came to ship as two components with six inert nodes: see
 #30.
 
+The shipped engine agrees with brute force to `4.11e-15` at worst, over 3571
+random graphs of varying size, density and CPD mix, with no disagreements. A new
+engine plugs into `compare_marginals` as a third implementation and inherits the
+same graphs.
+
 A separate adversarial pass reached the same conclusion from the other side, with
-its own reader and full-joint enumerator written from this document's prose and
-importing nothing from the package: about 3,500 graphs, no disagreement past
+its own reader and full-joint enumerator written from the format document's prose
+and importing nothing from the package: about 3,500 graphs, no disagreement past
 `1e-9`, and each of its 60 zero-probability refusals confirmed genuinely
 impossible. So the enumerator is an oracle on two independent lines of evidence,
 one comparing implementations in memory and one going through the JSON document
-and the spec. That is the thing that had to be true before any of the decisions
-above are worth taking.
+and the spec.
