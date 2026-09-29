@@ -1,9 +1,10 @@
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "name": "Did the car exceed the speed limit?",
+  "hypothesis": "v4",
   "produced_by": {
-    "library": "probability-flow 1.0.1",
+    "library": "probability-flow 1.1.0",
     "generator": "examples/speeding_camera.py",
     "source": "elicit/docs/speeding_figures.pdf + speeding_camera_game.html"
   },

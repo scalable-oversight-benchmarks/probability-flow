@@ -44,6 +44,12 @@ class CausalGraph:
         #: what makes "regenerate the affected twelve" possible instead of
         #: "regenerate everything".
         self.produced_by: dict = {}
+        #: The one explicit extension point on the graph. Round-trips VERBATIM
+        #: and the library ascribes no meaning to anything inside it. Distinct
+        #: from `produced_by`, which answers "what made this file"; this answers
+        #: whatever the consumer needs it to, and the library does not ask.
+        self.metadata: dict = {}
+        self._hypothesis: "Variable | None" = None
         self._parent_list: "dict[int, list[Variable]]" = {}
         self._child_list: "dict[int, list[Variable]]" = {}
         self._cpds: "dict[int, CPD]" = {}
@@ -357,6 +363,29 @@ class CausalGraph:
         return _marginals(self, observations)
 
     #: queries about shape ----------------------------------------------
+
+    @property
+    def hypothesis(self) -> "Variable | None":
+        """Which question this document was built to ask, or None.
+
+        A pointer at the DOCUMENT'S PURPOSE, and deliberately not a property of
+        the node it names. `there are no node types` still holds exactly as it
+        did: the named variable behaves like any other, carries no marking, and
+        `posterior` still takes its query as an argument. Nothing here is read
+        by inference.
+
+        The distinction is the one that got `type: "root"` rejected: that claimed
+        something about a NODE, where this claims something about the file. A
+        graph with no hypothesis is a perfectly good graph, which is why it is
+        optional: a skeleton awaiting decoration has no question yet.
+        """
+        return self._hypothesis
+
+    @hypothesis.setter
+    def hypothesis(self, variable) -> None:
+        if variable is not None:
+            self._require(variable)
+        self._hypothesis = variable
 
     @property
     def variables(self) -> "tuple[Variable, ...]":

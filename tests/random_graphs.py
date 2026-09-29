@@ -202,6 +202,19 @@ def random_graph(seed, *, n_variables=6, p_edge=0.4, max_parents=3,
                 p_if_not=round(rng.uniform(0.01, 0.45), 3),
             )
 
+    # A hypothesis and metadata on some graphs, so the round trip is exercised
+    # with them present rather than only on the two hand-built documents. Both
+    # are inert to inference by construction, which is itself worth having under
+    # the differential harness: if either ever started affecting a posterior,
+    # these graphs would disagree with brute force and say so.
+    if rng.random() < 0.5:
+        g.hypothesis = rng.choice(list(g.variables))
+    if rng.random() < 0.5:
+        g.metadata = {"seed": seed, "nested": {"shape": [1, 2], "none": None}}
+    for v in g.variables:
+        if rng.random() < 0.3:
+            v.metadata = {"implicit_prior": round(rng.random(), 3)}
+
     g.check()
     return g
 

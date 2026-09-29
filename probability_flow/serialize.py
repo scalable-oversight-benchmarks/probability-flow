@@ -28,7 +28,41 @@ import json
 from .variable import short
 
 FORMAT = "probability-flow/causal-graph"
-VERSION = "1.0.1"
+VERSION = "1.1.0"
+
+#: Every key a document may carry, at each level. An unknown key is REJECTED.
+#:
+#: Not dropped and not preserved. This is the rule the format already applies to
+#: unknown edge kinds and unknown CPD tags -- "a reader that does not implement
+#: gates MUST REJECT the CPD, it must not skip the field" -- and unknown keys
+#: were the one place it did not hold. The practical gain is that a typo in a
+#: producer's output surfaces on the first read instead of silently dropping
+#: whatever it was meant to say.
+#:
+#: `metadata` is the single exception, at both levels: an explicit container
+#: whose contents this library never inspects. Everything else strict, one place
+#: to extend.
+TOP_LEVEL_KEYS = frozenset({
+    "format", "version", "name", "hypothesis", "produced_by", "metadata",
+    "variables", "edges", "cpds",
+})
+VARIABLE_KEYS = frozenset({
+    "id", "name", "states", "description", "observed", "definitional",
+    "evidence_for", "label", "metadata",
+})
+
+
+def _reject_unknown(spec, known, where) -> None:
+    unknown = sorted(set(spec) - known)
+    if unknown:
+        raise ValueError(
+            f"{where} carries unknown key(s) {unknown}. This reader knows "
+            f"{sorted(known)}. An unknown key is rejected rather than ignored, "
+            "for the same reason an unknown CPD tag is: silently dropping it "
+            "would load a document that says less than it was written to say, "
+            "and a typo would never surface. Anything this format has no field "
+            "for belongs in `metadata`, which round-trips untouched."
+        )
 
 #: Readers should reject a document whose major version they do not know.
 #: Adding a CPD union member, an edge kind, or an optional field is a MINOR
@@ -61,6 +95,27 @@ def node_ref(variable) -> str:
 
 
 #: writing -------------------------------------------------------------
+
+
+def _copy(value):
+    """A deep copy of a `metadata` container, in its own key order.
+
+    Deep, so that mutating the graph after emission cannot reach back into a
+    document already written, and so that reading one does not hand out a live
+    reference into the parsed JSON.
+
+    NOT sorted, and that is the one place this format does not canonicalise.
+    Everywhere else emission is a function of the graph: the same graph built
+    twelve ways gives one document. Inside `metadata` the library has no
+    opinion about the contents, and imposing an order on keys it does not
+    understand would be exactly such an opinion. So the order is the author's,
+    it survives a round trip unchanged, and two graphs whose metadata differs
+    only in key order emit differently. That is the price of the container being
+    genuinely opaque, and it is worth knowing rather than discovering.
+    """
+    import copy
+
+    return copy.deepcopy(value)
 
 
 def _constituent_json(cpd, parent) -> dict:
@@ -241,13 +296,21 @@ def to_json(graph, *, indent: int = 2) -> str:
         if isinstance(v, Evidence):
             entry["evidence_for"] = node_ref(v.about)
             entry["label"] = v.label
+        if v.metadata:
+            entry["metadata"] = _copy(v.metadata)
         variables.append(entry)
 
     doc = {
         "format": FORMAT,
         "version": VERSION,
         "name": graph.name,
-        "produced_by": dict(graph.produced_by),
+    }
+    if graph.hypothesis is not None:
+        doc["hypothesis"] = node_ref(graph.hypothesis)
+    doc["produced_by"] = dict(graph.produced_by)
+    if graph.metadata:
+        doc["metadata"] = _copy(graph.metadata)
+    doc.update({
         "variables": variables,
         "edges": [
             {"source": node_ref(e.source), "target": node_ref(e.target),
@@ -259,7 +322,7 @@ def to_json(graph, *, indent: int = 2) -> str:
             for v in graph.variables
             if v not in graph.missing_cpds()
         ],
-    }
+    })
     # allow_nan=False because Python's default emits the bare tokens NaN,
     # Infinity and -Infinity, none of which are JSON (RFC 8259). Python's own
     # reader accepts them, so the document would round-trip here and be
@@ -338,7 +401,10 @@ def from_json(text: str):
             "field was removed or repurposed."
         )
 
+    _reject_unknown(doc, TOP_LEVEL_KEYS, "the document")
+
     g = CausalGraph(doc.get("name"))
+    g.metadata = _copy(doc.get("metadata", {}))
     by_id: dict = {}
     kinds = {"causal": Causal, "constitutive": Constitutive}
 
@@ -351,6 +417,8 @@ def from_json(text: str):
     g.produced_by = dict(doc.get("produced_by", {}))
     evidence_specs = {}
     for spec in doc.get("variables", []):
+        _reject_unknown(spec, VARIABLE_KEYS,
+                        f"variable {spec.get('id')!r}")
         vid, name = spec["id"], spec["name"]
         states = tuple(spec["states"]) if "states" in spec else BINARY
         if "evidence_for" in spec:
@@ -375,6 +443,7 @@ def from_json(text: str):
             )
         cls = Definition if derived or labelled else Variable
         v = cls(name, states, id=vid, description=spec.get("description"))
+        v.metadata = _copy(spec.get("metadata", {}))
         by_id[vid] = g.add(v)
 
     # evidence nodes go through add_evidence so the one-per-variable rule and
@@ -393,6 +462,7 @@ def from_json(text: str):
                                    table=table)
         g._reassign_id(node, vid)
         node.description = spec.get("description")
+        node.metadata = _copy(spec.get("metadata", {}))
         if spec.get("name") and node.name != spec["name"]:
             raise ValueError(
                 f"evidence node name {spec['name']!r} does not match "
@@ -529,5 +599,14 @@ def from_json(text: str):
     for spec in doc.get("variables", []):
         if "observed" in spec:
             _resolve(by_id, spec["id"], "observed").observe(spec["observed"])
+
+    # The hypothesis last of all, because it can only be resolved once every
+    # variable exists, including the evidence nodes built in their own pass.
+    # VALIDATED rather than stored as written, which is the whole reason it is a
+    # top-level field instead of a key inside `metadata`: metadata is opaque by
+    # construction and nothing in it can be checked, and a pointer nobody checks
+    # is a dangling reference waiting to happen.
+    if "hypothesis" in doc:
+        g.hypothesis = _resolve(by_id, doc["hypothesis"], "hypothesis")
 
     return g

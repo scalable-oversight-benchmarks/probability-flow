@@ -49,7 +49,8 @@ class Variable:
     have something stable to key on.
     """
 
-    __slots__ = ("_name", "states", "_id", "description", "_graph", "_observed")
+    __slots__ = ("_name", "states", "_id", "description", "_graph", "_observed",
+                 "metadata")
 
     def __init__(self, name: str, states=BINARY, *, id=None, description=None):
         if not isinstance(name, str) or not name.strip():
@@ -96,6 +97,18 @@ class Variable:
         #: Free text about this variable. Like `name`, this is content a
         #: decorator writes; nothing in the library interprets it.
         self.description = description
+        #: The one explicit extension point on a variable. Round-trips VERBATIM
+        #: and the library ascribes no meaning to anything inside it: it does
+        #: not validate the keys, the values, or the shape. Everything else
+        #: about a variable is strict, so a consumer that needs to annotate one
+        #: has exactly one place to do it and a typo anywhere else is rejected
+        #: rather than dropped.
+        #:
+        #: `implicit_prior` lives here. That is a reveal-game convention the
+        #: harness enforces, not a field this library knows about, and the
+        #: distinction is the point: the format carries it without acquiring an
+        #: opinion about it.
+        self.metadata: dict = {}
         self._observed = None
 
     #: identity ----------------------------------------------------------

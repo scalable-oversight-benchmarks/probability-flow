@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from probability_flow import CausalGraph
+from probability_flow import VERSION, CausalGraph
 from probability_flow.edges import Constitutive
 from probability_flow.evidence import Evidence
 from probability_flow.variable import Definition
@@ -151,7 +151,7 @@ def test_a_structured_cpd_is_refused_rather_than_flattened():
     lambda t: t.replace('"causal"', '"enabling"'),           # unknown edge kind
     lambda t: t.replace('"table"', '"noisy_or"'),            # unknown CPD tag
     lambda t: t.replace('"id": "v4"', '"id": "v99"', 1),      # dangling reference
-    lambda t: t.replace('"version": "1.0.1"', '"version": "9.0"'),
+    lambda t: t.replace(f'"version": "{VERSION}"', '"version": "9.0"'),
     lambda t: t.replace("0.05", "not-a-number"),             # corrupt value
 ])
 def test_a_malformed_document_yields_no_graph_at_all(mangle):
@@ -190,21 +190,45 @@ def test_the_document_declares_its_format_and_version():
     g, *_ = the_example()
     doc = json.loads(g.to_json())
     assert doc["format"] == "probability-flow/causal-graph"
-    assert doc["version"] == "1.0.1"
+    assert doc["version"] == VERSION
 
 
 def test_no_prior_field_and_no_node_types_are_emitted():
-    """The two things that break a 0.x reader."""
+    """The two things that break a 0.x reader.
+
+    This test used to also assert that the string "hypothesis" never appears in a
+    document. That half is gone, and the reason it can go without the principle
+    going with it is the distinction that settled it: `type: "root"` was refused
+    because it claimed something about a NODE, and a top-level `hypothesis` claims
+    something about the DOCUMENT'S PURPOSE. The half that matters is asserted
+    below and is unchanged -- the named node carries no marking whatsoever and is
+    byte-identical to how it would be written if nothing pointed at it.
+    """
     g, *_ = the_example()
     doc = json.loads(g.to_json())
     for v in doc["variables"]:
         assert "prior" not in v, "a prior is the zero-parent CPD, not a field"
         assert "type" not in v, "nothing marks a variable as root/target/hypothesis"
-    # the hypothesis is a query argument and is never written down
-    assert "hypothesis" not in g.to_json()
     # "target" appears only as an EDGE endpoint, never as a node role
     assert all("target" not in v for v in doc["variables"])
     assert all(set(e) <= {"source", "target", "kind"} for e in doc["edges"])
+
+
+def test_being_the_hypothesis_leaves_no_trace_on_the_node():
+    """There are still no node types. Pointing at a variable from the top of the
+    document must not change one byte of how that variable is written."""
+    g, *_ = the_example()
+    named = g.hypothesis
+    assert named is not None, "the shipped example should declare its hypothesis"
+
+    with_it = json.loads(g.to_json())
+    g.hypothesis = None
+    without = json.loads(g.to_json())
+
+    assert "hypothesis" in with_it and "hypothesis" not in without
+    assert with_it["variables"] == without["variables"]
+    assert with_it["edges"] == without["edges"]
+    assert with_it["cpds"] == without["cpds"]
 
 
 # -- gating, now that a gated CPD exists ---------------------------------
@@ -586,16 +610,23 @@ def test_the_schema_version_tracks_the_package_version():
 
 
 def test_compatibility_is_the_first_two_numbers():
-    """1.0.3 reads 1.0.9; neither reads 1.1.0."""
+    """Within the series the third number never has to be consulted; outside it,
+    nothing is readable. Written against VERSION rather than against a literal,
+    because the previous spelling had to be edited by hand at the 1.0.1 -> 1.1.0
+    bump and an edited assertion is one nobody re-derives."""
     g, _ = _labelled_example()
     doc = g.to_json()
+    major, minor, patch = (int(n) for n in VERSION.split("."))
+    series = f"{major}.{minor}"
+    here = f'"{VERSION}"'
 
-    for same_series in ('"1.0.0"', '"1.0.9"', '"1.0.47"'):
-        assert CausalGraph.from_json(doc.replace('"1.0.1"', same_series))
+    for third in (0, patch + 1, patch + 46):
+        assert CausalGraph.from_json(doc.replace(here, f'"{series}.{third}"'))
 
-    for other_series in ('"1.1.0"', '"2.0.1"', '"0.9.9"'):
-        with pytest.raises(ValueError, match="is not in the 1.0 series"):
-            CausalGraph.from_json(doc.replace('"1.0.1"', other_series))
+    for other in (f"{major}.{minor + 1}.0", f"{major + 1}.{minor}.1",
+                  f"{major - 1}.9.9"):
+        with pytest.raises(ValueError, match=f"is not in the {series} series"):
+            CausalGraph.from_json(doc.replace(here, f'"{other}"'))
 
 
 def test_the_document_records_the_library_that_wrote_it():
@@ -675,3 +706,173 @@ def test_no_document_can_contain_NaN_or_Infinity():
     a.cpd._rows[()] = (float("nan"), float("nan"))
     with pytest.raises(ValueError):
         to_json(g)
+
+
+# -- metadata, hypothesis, and strict keys -----------------------------------
+#
+# Every claim in this section is a PRESERVATION or a REJECTION claim, and both
+# fail silently: a field that stops round-tripping looks exactly like a field
+# nobody set, and a check that stops running looks exactly like a document that
+# happens to be well formed. `description` round-tripped untested for a week
+# because `_structure()` did not compare it, and deleting its emitter left the
+# suite green. So each preservation test below has a companion that breaks the
+# emitter and requires the failure.
+
+NESTED = {
+    "implicit_prior": 0.3,
+    "provenance": {"source": "MuSR", "ids": [7, 11, 13], "confirmed": None},
+    "unicode": "café — straße",
+    "empty_things": {"dict": {}, "list": [], "string": ""},
+    "false": False,
+}
+
+
+def _one_node_graph():
+    g = CausalGraph("metadata")
+    a = g.add_variable("A")
+    a.set_prior(0.25)
+    return g, a
+
+
+def test_metadata_round_trips_verbatim_at_both_levels():
+    """Including structures the library has no opinion about whatsoever."""
+    g, a = _one_node_graph()
+    g.metadata = dict(NESTED)
+    a.metadata = dict(NESTED)
+
+    back = CausalGraph.from_json(g.to_json())
+    assert back.metadata == NESTED
+    assert back.by_id(a.id).metadata == NESTED
+    assert back.to_json() == g.to_json()
+
+
+def test_metadata_is_copied_rather_than_shared():
+    """A document already written must not change when the graph does, and
+    reading one must not hand out a live reference into the parsed JSON."""
+    g, a = _one_node_graph()
+    a.metadata = {"nested": {"k": 1}}
+    text = g.to_json()
+    a.metadata["nested"]["k"] = 999
+    assert '"k": 1' in text
+
+    back = CausalGraph.from_json(text)
+    back.by_id(a.id).metadata["nested"]["k"] = 777
+    assert CausalGraph.from_json(text).by_id(a.id).metadata["nested"]["k"] == 1
+
+
+def test_empty_metadata_is_not_emitted():
+    """Absent and empty are the same thing, so the default costs no bytes and
+    every document written before this field existed is still canonical."""
+    g, a = _one_node_graph()
+    doc = json.loads(g.to_json())
+    assert "metadata" not in doc
+    assert all("metadata" not in v for v in doc["variables"])
+
+
+@pytest.mark.parametrize("level", ["graph", "variable"])
+def test_DELETING_THE_METADATA_EMITTER_BREAKS_A_TEST(level, monkeypatch):
+    """The negative control, and the reason this section exists.
+
+    Written as a test rather than as a note because "there is a test for that" is
+    the claim that went wrong last time. Here the emitter is disabled and the
+    round-trip assertion above is re-run; if it still passes, nothing was ever
+    checking the field.
+    """
+    import probability_flow.serialize as ser
+
+    g, a = _one_node_graph()
+    g.metadata = {"x": 1}
+    a.metadata = {"y": 2}
+
+    # blind the emitter to one level, exactly as deleting its line would
+    real = ser._copy
+    target = "x" if level == "graph" else "y"
+    monkeypatch.setattr(
+        ser, "_copy", lambda value: {} if target in value else real(value)
+    )
+    back = CausalGraph.from_json(g.to_json())
+    lost = back.metadata if level == "graph" else back.by_id(a.id).metadata
+    assert lost == {}, (
+        f"blinding the {level}-level metadata emitter changed nothing, so no "
+        "test is actually reading it back"
+    )
+
+
+@pytest.mark.parametrize("mangle, where", [
+    (lambda d: d.update(hypotheses="v0"), "the document"),
+    (lambda d: d.update(Metadata={}), "the document"),
+    (lambda d: d["variables"][0].update(implicit_prior=0.3), "variable 'v0'"),
+    (lambda d: d["variables"][0].update(metadta={}), "variable 'v0'"),
+])
+def test_an_unknown_key_is_REJECTED_rather_than_dropped(mangle, where):
+    """Each of these is a plausible typo, and each used to load successfully and
+    lose the field. The per-variable `implicit_prior` case is the live one: it is
+    a real annotation that belongs one level down, in `metadata`."""
+    g, a = _one_node_graph()
+    doc = json.loads(g.to_json())
+    mangle(doc)
+    with pytest.raises(ValueError, match="unknown key"):
+        CausalGraph.from_json(json.dumps(doc))
+    with pytest.raises(ValueError, match=where):
+        CausalGraph.from_json(json.dumps(doc))
+
+
+def test_every_key_the_emitter_writes_is_a_key_the_reader_allows():
+    """The two lists are written out separately, so they can disagree. On the
+    shipped example, which carries the widest set of fields we have."""
+    from probability_flow.serialize import TOP_LEVEL_KEYS, VARIABLE_KEYS
+
+    g, *_ = the_example()
+    g.metadata = {"x": 1}
+    g.variables[0].metadata = {"y": 2}
+    doc = json.loads(g.to_json())
+    assert set(doc) <= TOP_LEVEL_KEYS, sorted(set(doc) - TOP_LEVEL_KEYS)
+    for v in doc["variables"]:
+        assert set(v) <= VARIABLE_KEYS, sorted(set(v) - VARIABLE_KEYS)
+
+
+def test_a_hypothesis_naming_a_variable_that_is_not_there_is_refused():
+    """The reason it is a top-level FIELD and not a key inside `metadata`:
+    metadata is opaque by construction, so a pointer put there could never be
+    checked, and an unchecked pointer is a dangling reference waiting."""
+    g, a = _one_node_graph()
+    doc = json.loads(g.to_json())
+    doc["hypothesis"] = "v99"
+    with pytest.raises(ValueError, match="v99"):
+        CausalGraph.from_json(json.dumps(doc))
+
+
+def test_a_hypothesis_may_name_an_evidence_node():
+    """Not a recommendation, a scope check: evidence nodes are built in their own
+    pass, so resolving the hypothesis has to happen after it. If it did not, this
+    would be a dangling reference to a node that exists."""
+    g, a = _one_node_graph()
+    ev = a.add_evidence(p_if=0.9, p_if_not=0.2)
+    g.hypothesis = ev
+    back = CausalGraph.from_json(g.to_json())
+    assert back.hypothesis.id == ev.id
+
+
+def test_a_document_with_no_hypothesis_is_legal():
+    """A skeleton has not been given a question yet."""
+    g, a = _one_node_graph()
+    assert g.hypothesis is None
+    back = CausalGraph.from_json(g.to_json())
+    assert back.hypothesis is None
+    assert "hypothesis" not in json.loads(g.to_json())
+
+
+def test_metadata_and_a_hypothesis_together_still_emit_canonically():
+    """Emission is a function of the graph, so the same graph built in a
+    different order is the same document."""
+    g, a = _one_node_graph()
+    b = g.add_variable("B")
+    a.causes(b)
+    b.set_cpd({(False,): 0.1, (True,): 0.9})
+    g.metadata = dict(NESTED)
+    a.metadata = {"implicit_prior": 0.3}
+    g.hypothesis = b
+
+    once = g.to_json()
+    assert CausalGraph.from_json(once).to_json() == once
+    assert CausalGraph.from_json(CausalGraph.from_json(once).to_json()).to_json() == once

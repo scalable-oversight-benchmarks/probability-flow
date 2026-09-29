@@ -93,6 +93,12 @@ an argument to `posterior()`. There is no node-type field, so there is nothing t
 drift out of step with the structure, and `roots()` can mean exactly "parentless"
 without competing for the word.
 
+A graph may still record *which* question it was built to ask, as
+`g.hypothesis`, and that survives a round trip. It is a pointer at the document's
+purpose rather than a property of the node: the variable it names carries no
+marking, behaves identically, and is serialised exactly as it would be if nothing
+pointed at it. Inference never reads it.
+
 **A prior is the zero-parent CPD.** There is no separate prior concept. Every
 variable has exactly one CPD whose conditioning set is exactly its parents, so a
 caused variable cannot also carry a prior — the illegal state is unrepresentable

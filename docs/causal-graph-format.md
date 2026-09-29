@@ -1,4 +1,4 @@
-# Causal-graph JSON format, v1.0
+# Causal-graph JSON format, v1.1
 
 *Named `causal-graph-format`, not `graph-schema`: this document says plainly
 that there is no machine-checkable schema and that validation is prose, so a
@@ -32,9 +32,19 @@ variable's CPD has no parents and one row. In 0.x an interior node's `prior` hel
 `P(node | all parents false)` — a table entry under a misleading name.
 
 **2. There are no node types.** Nothing marks a variable as the hypothesis, the
-target or the root. Which variable you ask about is an argument to the query, so
-**the hypothesis is never serialised**. `root` means parentless and nothing
-competes for the word. 0.x wrote `type: "root"` for the *debated* node.
+target or the root. Which variable you ask about is an argument to the query.
+`root` means parentless and nothing competes for the word. 0.x wrote
+`type: "root"` for the *debated* node.
+
+A document **may** record which question it was built to ask, in the top-level
+`hypothesis` field added in 1.1. That is not a node type and does not soften the
+rule above: `type: "root"` was refused because it claimed something about a
+**node**, and `hypothesis` claims something about the **document's purpose**. The
+variable it names carries no marking, behaves identically, and is written
+byte-for-byte as it would be if nothing pointed at it — there is a test for
+exactly that. Being the hypothesis remains a fact about the question rather than
+about the causal structure; what changed is only the conclusion that therefore
+nothing may write the question down.
 
 ---
 
@@ -43,13 +53,15 @@ competes for the word. 0.x wrote `type: "root"` for the *debated* node.
 ```json
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "name": "Did someone take the spare key?",
+  "hypothesis": "v6",
   "produced_by": {
-    "library": "probability-flow 1.0.1",
+    "library": "probability-flow 1.1.0",
     "generator": "examples/build_example.py",
     "seed": 20260923
   },
+  "metadata": { },
   "variables": [ ... ],
   "edges":     [ ... ],
   "cpds":      [ ... ]
@@ -64,13 +76,101 @@ twelve"* possible instead of *"regenerate everything"*.
 document; neither reads a `1.1.x` one. The third number is reserved for changes
 that cannot break a reader, so it never has to be consulted.
 
-A change to the second number means a field was removed or repurposed. Adding a
-CPD union member, an edge kind or an optional field does not require one,
-because an unknown tag is rejected and an unknown field is ignored.
+A change to the second number means **an older reader would get the document
+wrong**. Removing or repurposing a field is the obvious case. Adding an optional
+one is the case worth spelling out, because it looks additive and is not always:
+`1.1` added `hypothesis`, and a `1.0.x` reader predates the strict-key rule
+below, so handed a `1.1` document it would load successfully and silently discard
+the hypothesis. Loading-but-wrong is the outcome the version series exists to
+prevent, so that addition earned a minor bump. An addition a `1.0.x` reader would
+**reject** rather than mis-read would not have.
+
+Adding a CPD union member or an edge kind still does not require one, because an
+unknown tag has always been rejected.
 
 The schema version and the package version are the same number, so that the two
-cannot drift apart. `1.0.1` is the first real version; nothing was published
+cannot drift apart. `1.0.1` was the first real version; nothing was published
 before it.
+
+## Unknown keys are rejected
+
+**A key this format does not define is an error, at the top level and on a
+variable.** Not ignored, not preserved.
+
+This is the rule the format already applied everywhere else, finally applied
+here too. An unknown edge kind is rejected rather than assumed causal; an
+unknown CPD tag is rejected rather than flattened; a reader that does not
+implement gates *must reject the CPD, not skip the field*. Unknown keys were the
+one place the format quietly did the opposite, and the cost was concrete: a
+consumer writing `implicit_prior` directly onto a variable, or misspelling
+`hypothesis` by one letter, got a document that loaded cleanly and said less
+than it was written to say.
+
+The practical benefit is that a typo in a producer's output surfaces on the
+first read instead of never.
+
+The complete sets:
+
+- **Document:** `format`, `version`, `name`, `hypothesis`, `produced_by`,
+  `metadata`, `variables`, `edges`, `cpds`.
+- **Variable:** `id`, `name`, `states`, `description`, `observed`,
+  `definitional`, `evidence_for`, `label`, `metadata`.
+
+`metadata` is the single exception to the strictness, and it is why the
+strictness is affordable: there is exactly one place to put anything this format
+has no field for.
+
+## `hypothesis`
+
+```json
+"hypothesis": "v6"
+```
+
+**Optional**, because a skeleton awaiting decoration has no question yet. A
+document with no `hypothesis` is a complete and legal document.
+
+**Validated.** The id must resolve to a variable in the same document, and a
+reader must reject one that does not. That validation is the entire reason this
+is a top-level field rather than a key inside `metadata`: `metadata` is opaque by
+construction, so nothing in it can ever be checked, and a pointer nobody checks
+is a dangling reference waiting to happen.
+
+It may name any variable, including an evidence node. That is not a
+recommendation, it is a statement about scope: nothing about being pointed at
+changes what a node is.
+
+See *There are no node types* above for why this is not one.
+
+## `metadata`
+
+```json
+"metadata": {"implicit_prior": 0.3}
+```
+
+**Available at the document level and on every variable. It round-trips
+verbatim, and this library ascribes no meaning to anything inside it.** It does
+not validate the keys, the values or the shape. The one guarantee is that what
+goes in comes out.
+
+That is the point rather than a limitation. Every other field in this format is
+strict, and strictness is only affordable because there is one unpoliced place
+to extend. A consumer needing to annotate a graph has somewhere to do it that
+neither requires a format change nor risks colliding with a future field.
+
+Distinguish it from `produced_by`, which answers *what made this file*.
+`metadata` answers whatever the consumer needs it to.
+
+`implicit_prior` is the first real inhabitant: a reveal-game convention, carried
+here and enforced by that harness. This library does not know the name and will
+never act on it, which is exactly the relationship intended.
+
+**One exception to canonical emission lives here.** Everywhere else, emission is
+a function of the graph and the same graph built twelve ways gives one document.
+Inside `metadata` the key order is the author's and is preserved as written,
+because imposing an order on keys the library does not understand would be an
+opinion about contents it has promised not to have. So two graphs whose metadata
+differs only in key order emit different bytes. Worth knowing rather than
+discovering.
 
 ## Identity
 
@@ -671,6 +771,13 @@ definitional nodes as explicit tables, which remains legal. So the arms are
 exercised by the suite and not by the shipped documents. Treat them as
 supported; treat the examples as not yet updated.
 
+**`metadata`, at either level.** Implemented, emitted when non-empty, read back
+verbatim, and exercised by the suite including a negative control that disables
+the emitter and requires a test to fail. Neither example carries one, because
+neither has anything to say in it and inventing a value to demonstrate a field
+would put a number in a shipped artifact that nobody chose. So the round trip
+covers it and the documents do not.
+
 Gating was the other hole and it is closed: `independent_evidence` with `gates`
 is implemented, emitted, and exercised by the round-trip in both example graphs.
 Earlier drafts of this document said otherwise.
@@ -778,7 +885,7 @@ documents populate it** — library version, generating script, and the external
 source where there is one:
 
 ```json
-"produced_by": {"library": "probability-flow 1.0.1",
+"produced_by": {"library": "probability-flow 1.1.0",
                 "generator": "examples/speeding_camera.py",
                 "source": "elicit/docs/speeding_figures.pdf"}
 ```

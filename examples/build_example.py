@@ -160,6 +160,19 @@ def build() -> CausalGraph:
         "with a key or not at all."
     )
     assay.observe("fresh scratches")
+
+    # The question the document's own name asks: "Did someone take the spare
+    # key?". Declaring it makes a fact about this file checkable that was
+    # previously only inferable from the title.
+    #
+    # It also settles which half of the graph the document is about, and that
+    # answer is uncomfortable: `taken` sits in a component of 8, and the OTHER
+    # six nodes -- both witnesses and both pieces of impeachment material -- are
+    # in a second component with no edge between them. Revealing all six moves
+    # this hypothesis by 1e-16. See #30; not fixed here, because adding the
+    # missing edge is a modelling decision and this file is an artifact other
+    # people hold.
+    g.hypothesis = taken
     return g
 
 

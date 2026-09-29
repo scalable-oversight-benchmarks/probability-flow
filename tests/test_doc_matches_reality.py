@@ -133,7 +133,7 @@ def test_every_edge_kind_the_doc_names_is_one_the_emitter_produces(shipped):
 
 def test_every_top_level_field_the_doc_names_is_emitted(shipped):
     emitted = set(shipped[0])
-    for field in ("format", "version", "name", "produced_by",
+    for field in ("format", "version", "name", "hypothesis", "produced_by",
                   "variables", "edges", "cpds"):
         assert field in emitted
         assert f"`{field}`" in DOC.read_text() or f'"{field}"' in DOC.read_text()
@@ -336,6 +336,15 @@ def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
         # omitted when it takes its default: `leak` when 0.0, `when` when the
         # binary `[true]`. Neither example needs either.
         "leak", "when",
+        # omitted when empty, which both examples are. Listed under "Specified
+        # but NOT EMITTED" for the same reason `noisy_or` is: the field is real
+        # and neither shipped document exercises it. Its round trip is covered
+        # in test_serialize.py, including a negative control that breaks the
+        # emitter and requires the failure.
+        "metadata",
+        # a CONSUMER's key inside that opaque container, deliberately not a
+        # field of this format. If it ever becomes one, this line is wrong.
+        "implicit_prior",
         # --- proposed future tags, named in the doc as hypotheticals ---
         "noisy_or", "noisy_and", "multi_gated_evidence", "correlated_evidence",
         "independent_evidence", "graph_schema", "causal_graph", "spare_key",

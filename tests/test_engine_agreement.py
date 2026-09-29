@@ -248,3 +248,33 @@ def test_a_round_trip_through_json_preserves_every_marginal(seed):
         assert after[back.by_name(v.name)].probabilities == pytest.approx(
             d.probabilities, abs=TOLERANCE
         ), f"seed {seed}: {v.name}"
+
+
+@pytest.mark.parametrize("seed", SEEDS[:40])
+def test_a_round_trip_is_a_textual_no_op_on_a_generated_graph(seed):
+    """Byte-equality, not just equality of answers.
+
+    The generator gives some graphs a hypothesis and metadata at both levels, so
+    this covers the 1.1 fields across many shapes rather than on the two
+    hand-built documents. Canonical emission means the second write must equal
+    the first, and anything the reader drops shows up here as a shorter file.
+    """
+    g = random_graph(seed)
+    once = to_json(g)
+    assert to_json(from_json(once)) == once, f"seed {seed}"
+
+
+@pytest.mark.parametrize("seed", SEEDS[:40])
+def test_the_hypothesis_and_metadata_survive_a_generated_round_trip(seed):
+    """The companion to the byte check: equality of bytes would also hold if
+    BOTH sides dropped a field, so assert the values came back."""
+    g = random_graph(seed)
+    back = from_json(to_json(g))
+
+    if g.hypothesis is None:
+        assert back.hypothesis is None
+    else:
+        assert back.hypothesis.id == g.hypothesis.id
+    assert back.metadata == g.metadata
+    for v in g.variables:
+        assert back.by_id(v.id).metadata == v.metadata, f"seed {seed}: {v.name}"

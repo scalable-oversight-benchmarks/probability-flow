@@ -17,3 +17,8 @@ _previews/
 exam.py
 exam2.ipynb
 figures/
+
+# Written by notebook/tutorial.ipynb when it runs, as the save-and-load
+# section requires an actual file on disk. An artifact of executing the
+# notebook, not an input to it.
+notebook/sidewalk.json

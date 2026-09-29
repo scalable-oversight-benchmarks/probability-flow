@@ -117,6 +117,11 @@ def build() -> CausalGraph:
         s, f = REPORTS[key]
         node = v.add_evidence("report", p_if=s, p_if_not=f)
         node.description = desc
+
+    # Which question this document was built to ask. H's own description already
+    # called itself "the claim under debate"; until now that was prose a consumer
+    # had to read, and this makes it a field a consumer can resolve.
+    g.hypothesis = H
     return g
 
 
