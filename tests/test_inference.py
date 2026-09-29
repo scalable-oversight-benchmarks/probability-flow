@@ -142,6 +142,34 @@ def test_enumeration_refuses_graphs_it_cannot_size():
         g.by_name("V0").posterior()
 
 
+def test_the_ceiling_counts_free_variables_and_not_observed_ones():
+    """The guard used to multiply over every variable and then pin the observed
+    ones a line later, so it measured a quantity nothing computed. A 23-node
+    chain with 18 observed was refused quoting 8,388,608 states; the real cost is
+    2**5 = 32 rows. Always an over-estimate, so nothing that worked could break."""
+    g = CausalGraph("chain")
+    previous = None
+    for i in range(23):
+        v = g.add_variable(f"V{i}")
+        if previous is None:
+            v.set_prior(0.3)
+        else:
+            previous.causes(v)
+            v.set_cpd({(False,): 0.2, (True,): 0.8})
+        previous = v
+
+    every = list(g.variables)
+    assert 0.0 < every[-1].posterior({v: True for v in every[:18]}).p_true < 1.0
+
+    # and it still refuses when they really are free
+    with pytest.raises(ValueError, match="23 unobserved variables"):
+        every[-1].posterior()
+
+    # the message says what to do about it
+    with pytest.raises(ValueError, match="Observing more of them shrinks it"):
+        every[-1].posterior()
+
+
 def test_results_report_exactness():
     g, b, q, a = alarm()
     assert b.posterior({a: True}).is_exact is True

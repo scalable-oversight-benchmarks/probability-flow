@@ -393,10 +393,9 @@ A node's incoming edges are **either all constitutive or none are**. A
 prior, needs at least one constituent, may have outgoing causal edges and may
 carry an evidence node. What it may not have is an incoming *causal* edge.
 
-**Either a cell the definition makes impossible is exactly `0.0`, or the leak is
-an explicit parameter.** Non-zero entries are unconstrained and may be fractional
-— `2/3` is legitimate, and a constitutive CPD is *not* required to be
-all-integer.
+**A cell the definition makes impossible is normally exactly `0.0`, and nothing
+enforces that.** Non-zero entries are unconstrained and may be fractional —
+`2/3` is legitimate, and a constitutive CPD is *not* required to be all-integer.
 
 The hazard is not leakiness; it is a near-zero **nobody chose**. With `C = A AND
 B` at prior `p`, softening the impossible cells to `L` gives
@@ -413,14 +412,19 @@ ratio; an inherited `1e-12`, a float artifact, or a cell softened by a conversio
 cannot be checked by anyone. Hence `logical` below, where you do not author
 cells at all.
 
-*An earlier version of this document required the zeros to be exact with no
-exception. That was too strong — it forbade a perfectly sensible slightly-leaky
-definition — and it is recorded here because it is the obvious rule and someone
-will propose it again.*
+*Two earlier versions of this document got this wrong in the same direction, and
+both are recorded because it is the obvious rule and someone will propose it a
+third time. The first required the zeros to be exact with no exception, which
+forbade a perfectly sensible slightly-leaky definition. The second kept a
+**backstop** in the emitter that refused any cell in `(0, 1e-9)`. That was never
+a decided rule — it was relayed as one from a single measurement where
+`L / p²` happened to be 1 — and an absolute cutoff cannot express a condition on
+`L / p²` at all. Measured: it accepted a graph whose answer was wrong by
+`0.4995` and refused one wrong by `1e-10`. Exactly backwards. It is gone.*
 
-The emitter still enforces exactness, now as a **backstop for hand-built
-tables**: a `logical` CPD is exempt, because its zeros are exact by
-construction and its only non-zero there is the declared `leak`.
+So the only thing standing between a modeller and a near-zero nobody chose is
+the ratio above, and `logical`, where cells are not authored at all. That is
+deliberate: a writer cannot be protected from a number they meant to write.
 
 ## CPDs
 

@@ -148,13 +148,23 @@ def _enumerate(graph, observations):
     fixed = _observations(graph, observations)
     dropped = _barren(graph, fixed)
     skip = {id(v) for v in dropped}
-    size = _joint_size([v for v in graph.variables if id(v) not in skip])
+    # FREE variables only. An observed one is pinned to a single value in
+    # `ranges` below, so it costs one row and not `len(states)` of them. This
+    # used to multiply over every non-dropped variable and then pin the observed
+    # ones a few lines later, which made the guard an over-estimate of a quantity
+    # nothing computed: a 23-node chain with 18 observed and 5 free was refused
+    # quoting 8,388,608 states where the real cost was 32 rows.
+    free = [v for v in graph.variables
+            if id(v) not in skip and id(v) not in fixed]
+    size = _joint_size(free)
     if size > MAX_JOINT_STATES:
         raise ValueError(
-            f"this graph has {size:,} joint states, over the {MAX_JOINT_STATES:,} "
-            "limit for enumeration. Enumeration is the reference engine and is "
-            "exponential by construction; a scalable exact engine is the next "
-            "milestone."
+            f"this graph has {len(free)} unobserved variables and so "
+            f"{size:,} joint states, over the {MAX_JOINT_STATES:,} limit for "
+            "enumeration. Observing more of them shrinks it: each observed "
+            "variable is pinned to one value rather than summed over. "
+            "Enumeration is the reference engine and is exponential by "
+            "construction; a scalable engine is the next milestone."
         )
 
     order = tuple(v for v in graph.topological_order() if id(v) not in skip)

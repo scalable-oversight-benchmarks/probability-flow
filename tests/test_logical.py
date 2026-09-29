@@ -298,19 +298,27 @@ def test_an_unknown_operator_is_rejected_and_xor_is_named():
         from_json(doc)
 
 
-def test_the_emitter_backstop_still_guards_hand_built_tables():
-    """Demoted to a backstop, not removed."""
+def test_a_hand_built_table_with_near_zero_cells_is_EMITTED():
+    """The emitter used to refuse any cell in (0, 1e-9). That rule was never
+    decided: it was relayed as universal from one measurement where L/p^2
+    happened to be 1, and an absolute cutoff cannot express a condition on
+    L/p^2 at all. It tested backwards -- accepting a graph wrong by 0.4995 and
+    refusing one wrong by 1e-10 -- and it is gone.
+
+    A modeller who writes 1e-12 meant to write 1e-12. The document says what the
+    ratio is and `logical` exists for people who would rather not author cells.
+    """
     g = CausalGraph('h')
     a, b = g.add_variable('a'), g.add_variable('b')
     a.set_prior(0.5), b.set_prior(0.5)
     d = g.add_definition('d')
     a.constitutes(d), b.constitutes(d)
     d.set_cpd(CPT(causes=(a, b), table=[[1e-12, 1e-12], [1e-12, 1.0]]))
-    with pytest.raises(ValueError, match="must be exactly 0.0"):
-        to_json(g)
+    assert '1e-12' in to_json(g)
+    assert CausalGraph.from_json(to_json(g)).to_json() == to_json(g)
 
 
-def test_a_declared_leak_passes_the_backstop():
+def test_a_declared_leak_still_emits_as_a_leak():
     g, _, _ = suspects(logical.And, leak=1e-12)
     assert '"leak": 1e-12' in to_json(g)
 

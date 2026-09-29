@@ -110,24 +110,6 @@ def test_numeric_and_string_states_survive_as_themselves():
 # -- the emitter's own guarantees ----------------------------------------
 
 
-def test_the_emitter_refuses_a_near_zero_in_a_definitional_node():
-    """The spec asserts constitutive zeros are exact; the emitter enforces it,
-    so a document cannot violate a rule its own format states."""
-    import itertools
-
-    g = CausalGraph()
-    a, b = g.add_variable("A"), g.add_variable("B")
-    a.set_prior(0.5)
-    b.set_prior(0.5)
-    d = g.add_definition("D")
-    a.constitutes(d)
-    b.constitutes(d)
-    d.set_cpd({c: (0.95 if all(c) else 1e-12)
-               for c in itertools.product((False, True), repeat=2)})
-    with pytest.raises(ValueError, match="must be exactly 0.0"):
-        g.to_json()
-
-
 def test_a_structured_cpd_is_refused_rather_than_flattened():
     """No tag exists for it yet, and as_table() would silently discard it."""
     from tests.test_cpd_identity import Doubling

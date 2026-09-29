@@ -222,52 +222,6 @@ def _canonical_edges(graph):
                   key=lambda e: (at[id(e.target)], at[id(e.source)]))
 
 
-def _check_constitutive_zeros(graph) -> None:
-    """A constitutive node's impossible cells must be exactly 0.0.
-
-    Enforced at the EMITTER rather than at authoring, so the format's guarantee
-    is true of every document without settling whether the library should refuse
-    to build such a graph: that is an ontology decision and not this module's
-    to make. Without it the spec would assert a rule the writer could violate.
-    """
-    from .edges import Constitutive
-    from .logical import Logical
-    from .noisy import _NoisyCPD
-    from .variable import Definition, short
-
-    incomplete = {id(v) for v in graph.missing_cpds()}
-    for v in graph.variables:
-        if not isinstance(v, Definition):
-            continue
-        if id(v) in incomplete:
-            # A skeleton is a legal document, and a definitional node in one has
-            # no cells to check. Without this, emitting any partial graph that
-            # contains a definitional node raised KeyError from graph._cpd().
-            continue
-        if not all(isinstance(graph.edge(p, v), Constitutive) for p in graph._parents(v)):
-            continue
-        if isinstance(graph._cpd(v), (Logical, _NoisyCPD)):
-            # A Logical CPD does not author cells: its zeros are exact by
-            # construction, and any non-zero there is a DECLARED leak, which is
-            # the one case this check must not fire on. The check remains for
-            # hand-built tables, which is the only place the hazard now lives.
-            continue
-        for assignment, dist in graph._cpd(v).as_table().rows():
-            for state_i, p in enumerate(dist):
-                if 0.0 < p < 1e-9:
-                    where = ", ".join(
-                        f"{par.name}={par.states[i]!r}"
-                        for par, i in zip(graph._parents(v), assignment)
-                    )
-                    raise ValueError(
-                        f"{short(v.name)!r} is definitional and row ({where}) holds "
-                        f"{p!r} for state {v.states[state_i]!r}. A cell the "
-                        "definition makes impossible must be exactly 0.0: a "
-                        "near-zero there is a different object: perturbing an "
-                        "exact zero by 1e-6 can move a deductive answer by 0.6."
-                    )
-
-
 def to_json(graph, *, indent: int = 2) -> str:
     """Serialise to a JSON document.
 
@@ -277,8 +231,6 @@ def to_json(graph, *, indent: int = 2) -> str:
     """
     from .evidence import Evidence
     from .variable import Definition
-
-    _check_constitutive_zeros(graph)
 
     variables = []
     for v in graph.variables:

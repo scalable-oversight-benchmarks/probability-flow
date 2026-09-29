@@ -1223,9 +1223,18 @@ except ValueError as e:
 """)
 
 md("""
-**A definitional node's impossible cells are exactly `0.0`.** The `logical`
-class makes that structural; the emitter still checks, as a backstop for tables
-written by hand:
+**A definitional node's impossible cells are exactly `0.0` when you use
+`logical`, and nothing checks it when you write the table yourself.** That is
+deliberate, and it is a rule the library used to have and gave up.
+
+The emitter refused any cell in `(0, 1e-12)`... which is the wrong test. What
+matters is not how small the leak is, it is the leak relative to the prior: the
+quantity is `L / p²`. An absolute cutoff cannot see that, and measured against
+real graphs the old rule ran backwards. It accepted a definition whose answer
+was wrong by `0.4995` and refused one wrong by `1e-10`.
+
+So the near-zero below is emitted, and the answer it gives is the answer that
+table asks for:
 """)
 
 py("""
@@ -1235,10 +1244,22 @@ x.set_prior(0.5); y.set_prior(0.5)
 c = h.add_definition("c")
 x.constitutes(c); y.constitutes(c)
 c.set_cpd(CPT(causes=(x, y), table=[[1e-12, 1e-12], [1e-12, 1.0]]))
-try:
-    to_json(h)
-except ValueError as e:
-    print(e)
+print("the near-zero is emitted:", "1e-12" in to_json(h))
+print("P(x | c) =", round(float(x.posterior({c: True})), 6), "  (the truth is 1.0)")
+
+# the same definition at a much lower prior, where the SAME leak is ruinous
+lo = CausalGraph("low prior")
+a, b = lo.add_variable("a"), lo.add_variable("b")
+a.set_prior(0.001); b.set_prior(0.001)
+d = lo.add_definition("d")
+a.constitutes(d); b.constitutes(d)
+d.set_cpd(CPT(causes=(a, b), table=[[1e-6, 1e-6], [1e-6, 1.0]]))
+print("P(a | d) =", round(float(a.posterior({d: True})), 6), "  (the truth is 1.0)")
+""")
+
+md("""
+Same shape of table, and the second one is wrong by half. Use `logical` if you
+would rather not author cells at all.
 """)
 
 md("""
