@@ -28,7 +28,7 @@ import json
 from .variable import short
 
 FORMAT = "probability-flow/causal-graph"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 #: Every key a document may carry, at each level. An unknown key is REJECTED.
 #:
@@ -44,12 +44,77 @@ VERSION = "1.1.0"
 #: to extend.
 TOP_LEVEL_KEYS = frozenset({
     "format", "version", "name", "hypothesis", "produced_by", "metadata",
-    "variables", "edges", "cpds",
+    "engine_config", "variables", "edges", "cpds",
 })
 VARIABLE_KEYS = frozenset({
     "id", "name", "states", "description", "observed", "definitional",
     "evidence_for", "label", "metadata",
 })
+
+
+#: Engine settings this version knows how to validate. Unknown keys inside
+#: `engine_config` are PRESERVED AND IGNORED rather than rejected, which is the
+#: opposite of the rule everywhere else and is not an exception to it:
+#:
+#:   Reject what changes the MEANING. An unknown CPD tag, edge kind, top-level
+#:   key or variable key: a reader that ignores one computes a DIFFERENT ANSWER
+#:   and says nothing.
+#:   Preserve and ignore what changes only the METHOD. A reader that ignores an
+#:   engine setting still computes the right number, more slowly or with a
+#:   different tradeoff.
+#:
+#: That second half is a PROMISE ABOUT WHAT MAY BE ADDED HERE LATER, and it is
+#: the part to get right. A setting whose absence changes the answer does not
+#: belong in the ignorable category: it is either a validated key, as
+#: `max_log_odds` is, or it lives somewhere else. The test is not "is it about
+#: the engine", it is "does ignoring it give a WRONG answer, or only a slower or
+#: more approximate one".
+#:
+#: NOTHING HONOURS THESE YET. The engine is #12. They validate and round-trip so
+#: documents can be written against them; they change no number today.
+ENGINE_SETTINGS = {
+    # The clamp. Nothing in a graph is truly exact: a probability of 0 or 1 is
+    # fine to store and to author, and becomes -C or +C at the conversion to
+    # log-odds rather than an infinity. This is C.
+    #
+    # IN NATS, and that is not taste: every log in this library comes from
+    # math.log, so the clamp is compared against sums of log(LR) with no
+    # conversion. A parameter in bits would put a 1.4427 factor at every
+    # comparison, which is the shape of a real bug elsewhere in the project --
+    # an EPS of 1e-12 saturating at 39.86 bits against a decided 100.
+    #
+    # VALIDATED and not ignorable, because a reader that ignored it and used its
+    # own default would silently return different numbers. That is the "changes
+    # the answer" side of the line above.
+    "max_log_odds": ("a positive finite number of nats", lambda v: (
+        isinstance(v, (int, float)) and not isinstance(v, bool)
+        and v > 0.0 and v == v and v != float("inf")
+    )),
+    # Whether the caller requires an exact answer or will take a fast
+    # approximate one. Safe to ignore in the one direction that matters: a
+    # reader that ignores `false` and answers exactly has given a better answer,
+    # not a wrong one, and an approximate answer announces itself in the
+    # result's `is_exact` either way.
+    "exact": ("true or false", lambda v: isinstance(v, bool)),
+}
+
+
+def _validate_engine_config(config) -> None:
+    if not isinstance(config, dict):
+        raise ValueError(
+            f"engine_config must be an object, got {type(config).__name__}"
+        )
+    for key, value in config.items():
+        if key not in ENGINE_SETTINGS:
+            continue                  # preserved and ignored, deliberately
+        expected, ok = ENGINE_SETTINGS[key]
+        if not ok(value):
+            raise ValueError(
+                f"engine_config[{key!r}] is {value!r}; it must be {expected}. "
+                "Unknown settings here are ignored, but a setting this version "
+                "KNOWS is validated, because a wrong value would change answers "
+                "rather than only the method of getting them."
+            )
 
 
 def _reject_unknown(spec, known, where) -> None:
@@ -262,6 +327,9 @@ def to_json(graph, *, indent: int = 2) -> str:
     doc["produced_by"] = dict(graph.produced_by)
     if graph.metadata:
         doc["metadata"] = _copy(graph.metadata)
+    if graph.engine_config:
+        _validate_engine_config(graph.engine_config)
+        doc["engine_config"] = _copy(graph.engine_config)
     doc.update({
         "variables": variables,
         "edges": [
@@ -357,6 +425,8 @@ def from_json(text: str):
 
     g = CausalGraph(doc.get("name"))
     g.metadata = _copy(doc.get("metadata", {}))
+    _validate_engine_config(doc.get("engine_config", {}))
+    g.engine_config = _copy(doc.get("engine_config", {}))
     by_id: dict = {}
     kinds = {"causal": Causal, "constitutive": Constitutive}
 

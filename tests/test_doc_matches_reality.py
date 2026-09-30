@@ -345,6 +345,12 @@ def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
         # a CONSUMER's key inside that opaque container, deliberately not a
         # field of this format. If it ever becomes one, this line is wrong.
         "implicit_prior",
+        # real, validated, round-tripping, and honoured by nothing: the engine
+        # it configures is not written. Under "Specified but NOT EMITTED" for
+        # the same reason as `metadata`, and neither example has a considered
+        # engine configuration to state. Delete these three when the engine
+        # lands and the examples carry one.
+        "engine_config", "max_log_odds", "exact",
         # --- proposed future tags, named in the doc as hypotheticals ---
         "noisy_or", "noisy_and", "multi_gated_evidence", "correlated_evidence",
         "independent_evidence", "graph_schema", "causal_graph", "spare_key",

@@ -1,4 +1,4 @@
-# Causal-graph JSON format, v1.1
+# Causal-graph JSON format, v1.2
 
 *Named `causal-graph-format`, not `graph-schema`: this document says plainly
 that there is no machine-checkable schema and that validation is prose, so a
@@ -53,15 +53,16 @@ nothing may write the question down.
 ```json
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Did someone take the spare key?",
   "hypothesis": "v6",
   "produced_by": {
-    "library": "probability-flow 1.1.0",
+    "library": "probability-flow 1.2.0",
     "generator": "examples/build_example.py",
     "seed": 20260923
   },
   "metadata": { },
+  "engine_config": { },
   "variables": [ ... ],
   "edges":     [ ... ],
   "cpds":      [ ... ]
@@ -76,17 +77,30 @@ twelve"* possible instead of *"regenerate everything"*.
 document; neither reads a `1.1.x` one. The third number is reserved for changes
 that cannot break a reader, so it never has to be consulted.
 
-A change to the second number means **an older reader would get the document
-wrong**. Removing or repurposing a field is the obvious case. Adding an optional
-one is the case worth spelling out, because it looks additive and is not always:
-`1.1` added `hypothesis`, and a `1.0.x` reader predates the strict-key rule
-below, so handed a `1.1` document it would load successfully and silently discard
-the hypothesis. Loading-but-wrong is the outcome the version series exists to
-prevent, so that addition earned a minor bump. An addition a `1.0.x` reader would
-**reject** rather than mis-read would not have.
+A change to the second number means **an older reader stops working on a newer
+document** — whether by getting it wrong or by refusing it. The third number is
+for changes where nothing happens to any reader at all, which is why it never
+has to be consulted.
+
+The two worked examples, which are the two additions this format has made:
+
+`1.1` added `hypothesis`. A `1.0.x` reader predates the strict-key rule below, so
+handed a `1.1` document it loads successfully and silently discards the
+hypothesis. Loading-but-wrong is the outcome the version series exists to prevent.
+
+`1.2` added `engine_config`. A `1.1.x` reader **rejects** it, loudly and by the
+strict-key rule, rather than mis-reading it.
+
+*An earlier version of this paragraph claimed the second case would NOT need a
+minor bump, on the grounds that a loud rejection is a safe failure. That is
+wrong, and it was written here one version before the case arrived to disprove
+it. A rejection is still a break: `1.1.0` would no longer read every `1.1.x`
+document, which is precisely what the third number promises. Safe-failure and
+no-failure are not the same thing.*
 
 Adding a CPD union member or an edge kind still does not require one, because an
-unknown tag has always been rejected.
+unknown tag has always been rejected **and a document containing one has always
+been invalid** — no reader's behaviour changes.
 
 The schema version and the package version are the same number, so that the two
 cannot drift apart. `1.0.1` was the first real version; nothing was published
@@ -183,6 +197,68 @@ semantically different — only their bytes are.
 **If you produce documents and want them to diff and checksum cleanly, emit your
 metadata keys in a stable order.** This library will preserve whatever order it
 is given, and it is the only party that knows what the keys mean.
+
+## `engine_config`
+
+```json
+"engine_config": {"max_log_odds": 100.0, "exact": true}
+```
+
+**Optional, and settings for the engine that answers queries about this graph.**
+A real validated field rather than a corner of `metadata`, because the library
+*reads* it, and `metadata` promises that the library reads nothing.
+
+**Nothing honours these yet.** The engine they configure is not written. They
+validate and round-trip today so that documents can be written against them
+before it lands; they change no number.
+
+### Unknown settings here are preserved and ignored, not rejected
+
+That is the opposite of the rule everywhere else, and it is not an exception to
+it. The line is:
+
+> **Reject what changes the meaning.** An unknown CPD tag, an unknown edge kind,
+> an unknown top-level or per-variable key: a reader that ignores one computes a
+> **different answer** and says nothing about it.
+>
+> **Preserve and ignore what changes only the method.** A reader that ignores an
+> engine setting still computes the right number, more slowly or with a
+> different tradeoff.
+
+Applied strictly here, every new engine setting would be a schema bump, and a
+document written for a newer engine would be refused by an older reader that
+would have computed the correct answer anyway.
+
+**The second half is a promise about what may be added here later, and it is the
+part that can go wrong.** A setting whose absence changes the answer does not
+belong in the ignorable category. It is either a validated key, as
+`max_log_odds` is, or it lives somewhere else. The test is not *is it about the
+engine*; it is *does ignoring it give a wrong answer, or only a slower or more
+approximate one*.
+
+### The settings this version knows
+
+**`max_log_odds`** — the clamp, **in nats**. Nothing in a graph is truly exact: a
+probability of `0` or `1` is fine to store and fine to author, and becomes `-C`
+or `+C` at the conversion to log-odds rather than an infinity. This is `C`. So
+`+C + -C = 0` and no infinity is ever constructed.
+
+Nats, and that is not taste. Every logarithm in this library comes from
+`math.log`, so the clamp is compared against sums of `log(LR)` with no
+conversion. A parameter in bits puts a `1.4427` factor at every comparison,
+which is the shape of a real bug elsewhere in this project: an epsilon of `1e-12`
+saturating at `39.86` bits against a decided `100`.
+
+**Validated, and not ignorable**, because a reader that ignored it and used its
+own default would silently return different numbers. That is the *changes the
+answer* side of the line above, inside the container whose other keys are on the
+*changes the method* side. The two can coexist here as long as the distinction is
+made per key rather than per container.
+
+**`exact`** — whether the caller requires an exact answer or will take a fast
+approximate one. Safe to ignore in the direction that matters: a reader that
+ignores `false` and answers exactly has given a better answer, not a wrong one,
+and an approximate answer announces itself in the result either way.
 
 ## Identity
 
@@ -787,6 +863,12 @@ definitional nodes as explicit tables, which remains legal. So the arms are
 exercised by the suite and not by the shipped documents. Treat them as
 supported; treat the examples as not yet updated.
 
+**`engine_config` and its settings.** The field validates and round-trips, and
+nothing honours it: the engine it configures is not written. Neither example
+carries one, because neither has a considered engine configuration to state and
+inventing one would put settings in a shipped artifact that nobody chose. When
+the engine lands, this paragraph is the thing to delete.
+
 **`metadata`, at either level.** Implemented, emitted when non-empty, read back
 verbatim, and exercised by the suite including a negative control that disables
 the emitter and requires a test to fail. Neither example carries one, because
@@ -901,7 +983,7 @@ documents populate it** — library version, generating script, and the external
 source where there is one:
 
 ```json
-"produced_by": {"library": "probability-flow 1.1.0",
+"produced_by": {"library": "probability-flow 1.2.0",
                 "generator": "examples/speeding_camera.py",
                 "source": "elicit/docs/speeding_figures.pdf"}
 ```

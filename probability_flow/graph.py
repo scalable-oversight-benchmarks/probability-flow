@@ -49,6 +49,19 @@ class CausalGraph:
         #: from `produced_by`, which answers "what made this file"; this answers
         #: whatever the consumer needs it to, and the library does not ask.
         self.metadata: dict = {}
+        #: Settings for the engine that answers queries about this graph. A real
+        #: validated field rather than a corner of `metadata`, because the
+        #: library READS it, and `metadata` promises the library reads nothing.
+        #:
+        #: Known keys are validated; unknown ones are preserved and ignored. See
+        #: the format document for why that is not an inconsistency with the
+        #: strict-key rule: an unknown key elsewhere changes the ANSWER, an
+        #: unknown setting here changes the METHOD.
+        #:
+        #: NOTHING HONOURS THESE YET. The engine they configure is #12. They
+        #: round-trip and validate today so that documents can be written
+        #: against them before it lands; they do not change any number.
+        self.engine_config: dict = {}
         self._hypothesis: "Variable | None" = None
         self._parent_list: "dict[int, list[Variable]]" = {}
         self._child_list: "dict[int, list[Variable]]" = {}

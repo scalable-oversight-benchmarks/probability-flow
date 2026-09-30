@@ -1,10 +1,10 @@
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Did someone take the spare key?",
   "hypothesis": "v6",
   "produced_by": {
-    "library": "probability-flow 1.1.0",
+    "library": "probability-flow 1.2.0",
     "generator": "examples/build_example.py",
     "seed": 20260923
   },

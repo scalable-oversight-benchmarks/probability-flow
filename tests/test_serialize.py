@@ -858,3 +858,100 @@ def test_metadata_and_a_hypothesis_together_still_emit_canonically():
     once = g.to_json()
     assert CausalGraph.from_json(once).to_json() == once
     assert CausalGraph.from_json(CausalGraph.from_json(once).to_json()).to_json() == once
+
+
+# -- engine_config -----------------------------------------------------------
+#
+# The one container with a SPLIT rule: known keys validated, unknown keys
+# preserved and ignored. Both halves need a test and the second needs a negative
+# control, because "preserved" and "silently dropped" look identical from the
+# outside and only one of them is what was decided.
+
+def test_engine_config_round_trips_including_settings_this_version_never_heard_of():
+    """A document written for a newer engine must survive an older reader.
+
+    Under the strict-key rule every new engine setting would be a schema bump,
+    and a reader that would have computed the correct answer anyway would refuse
+    the document. The line is meaning versus method: an unknown setting changes
+    how the answer is reached, not what it is.
+    """
+    g, a = _one_node_graph()
+    g.engine_config = {
+        "max_log_odds": 100.0,
+        "exact": True,
+        "a_setting_from_2027": {"nested": [1, 2], "null": None},
+    }
+    back = CausalGraph.from_json(g.to_json())
+    assert back.engine_config == g.engine_config
+    assert back.to_json() == g.to_json()
+
+
+def test_AN_UNKNOWN_ENGINE_SETTING_IS_NOT_SILENTLY_DROPPED(monkeypatch):
+    """The negative control. Preserved and dropped are indistinguishable from
+    outside the round trip, so blind the emitter and require the failure."""
+    import probability_flow.serialize as ser
+
+    g, a = _one_node_graph()
+    g.engine_config = {"a_setting_from_2027": 1}
+
+    real = ser._copy
+    monkeypatch.setattr(
+        ser, "_copy",
+        lambda value: {} if "a_setting_from_2027" in value else real(value),
+    )
+    back = CausalGraph.from_json(g.to_json())
+    assert back.engine_config == {}, (
+        "blinding the emitter changed nothing, so nothing is reading the "
+        "unknown setting back and 'preserved' is untested"
+    )
+
+
+@pytest.mark.parametrize("bad", [
+    {"max_log_odds": -1.0},                 # a clamp must be a magnitude
+    {"max_log_odds": 0.0},
+    {"max_log_odds": "100"},
+    {"max_log_odds": float("inf")},         # the whole point is that it is finite
+    {"max_log_odds": True},                 # bool is an int in Python; not a clamp
+    {"exact": "yes"},
+    {"exact": 1},
+])
+def test_a_setting_this_version_KNOWS_is_validated(bad):
+    """Unknown settings are ignored; known ones are not. A wrong value here
+    would change answers rather than only the method of reaching them."""
+    g, a = _one_node_graph()
+    g.engine_config = dict(bad)
+    with pytest.raises(ValueError, match="engine_config"):
+        g.to_json()
+
+    doc = json.loads(CausalGraph("x").to_json())
+    doc["engine_config"] = dict(bad)
+    doc["variables"], doc["cpds"] = [], []
+    with pytest.raises(ValueError, match="engine_config"):
+        CausalGraph.from_json(json.dumps(doc))
+
+
+def test_engine_config_must_be_an_object():
+    doc = json.loads(_one_node_graph()[0].to_json())
+    doc["engine_config"] = 100.0
+    with pytest.raises(ValueError, match="must be an object"):
+        CausalGraph.from_json(json.dumps(doc))
+
+
+def test_an_empty_engine_config_is_not_emitted():
+    g, a = _one_node_graph()
+    assert "engine_config" not in json.loads(g.to_json())
+    assert CausalGraph.from_json(g.to_json()).engine_config == {}
+
+
+def test_engine_config_is_not_metadata():
+    """They are adjacent and it matters that they are separate. `metadata` is
+    read by nothing and validated in no way; `engine_config` is read by the
+    library, so putting a setting in `metadata` would break the promise
+    `metadata` makes."""
+    g, a = _one_node_graph()
+    g.metadata = {"max_log_odds": "this is not a clamp, nobody looks at it"}
+    assert CausalGraph.from_json(g.to_json()).metadata == g.metadata
+
+    g.engine_config = {"max_log_odds": "this is not a clamp either"}
+    with pytest.raises(ValueError, match="engine_config"):
+        g.to_json()
