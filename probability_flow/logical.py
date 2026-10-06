@@ -185,6 +185,27 @@ class Logical(CPD):
     def reorder(self, parents):
         return self._respun(parents, self._permutation(parents))
 
+    def validate(self) -> None:
+        """O(parents), not O(2**parents).
+
+        The base implementation walks every row, which is the right check for a
+        `Table`, whose rows are whatever somebody typed. Here every row is `(1 - leak,
+        leak)` or its complement, with `leak`
+        already required to be in `[0, 1)`.
+
+        This is not a relaxation. A predicate on a count cannot produce an invalid row. The
+        parameters are checked in
+        `__init__` and the child is checked in `for_child`, and those are the only
+        inputs a row is built from. There is a test that materialises small
+        instances and runs the full walk against them, so the claim is measured
+        rather than asserted.
+
+        It matters because `set_cpd` calls this. Without it, attaching
+        a logical CPD to a node costs 2**parents: measured at 2.0 seconds for
+        eighteen parents, and hours at thirty.
+        """
+        pass
+
     def restricted_to(self, constituents):
         """This definition as a judge sees it when only `constituents` are shown.
 

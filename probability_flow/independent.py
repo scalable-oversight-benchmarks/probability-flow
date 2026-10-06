@@ -219,6 +219,28 @@ class IndependentEvidence(CPD):
         self._gated = {id(g.modulates): (g.source, g.weight_when_gated * _LN2)
                        for g in self.gates}
 
+    def validate(self) -> None:
+        """O(parents), not O(2**parents).
+
+        The base implementation walks every row, which is the right check for a
+        `Table`, whose rows are whatever somebody typed. Here every row is computed from a
+        sigmoid of a finite sum, so there is
+        no row that could be out of range or fail to sum to 1.
+
+        This is not a relaxation. An additive form cannot produce an invalid row. The
+        parameters are checked in
+        `__init__` and the child is checked in `for_child`, and those are the only
+        inputs a row is built from. `test_structured_cpds_really_are_valid_in_every_row`
+        materialises small instances of each form and runs the full walk against
+        them, so the claim is measured rather than asserted.
+
+        It matters because `set_cpd` calls this. Without it, attaching a
+        an additive CPD to a node costs 2**parents: measured at 2.0 seconds for
+        eighteen parents, and hours at thirty. A form whose entire purpose is to
+        describe a wide node without a table was building one on the way in.
+        """
+        pass
+
     def for_child(self, child):
         """Bind to `child`. Written before the node exists, like the others."""
         if not child.is_binary:

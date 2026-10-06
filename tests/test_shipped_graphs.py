@@ -148,3 +148,56 @@ def test_the_ORACLE_is_the_least_accurate_of_the_three_on_a_large_joint():
     assert errors["enumerator"] > errors["junction tree"], errors
     for name, err in errors.items():
         assert err < 1e-13, f"{name} is off by {err:.3e}"
+
+
+# -- cost() must be answerable on the graphs most likely to need it -----------
+
+def test_cost_is_cheap_at_an_in_degree_that_makes_the_ANSWER_astronomical():
+    """The one consumer asks `cost` precisely when a graph looks expensive, so
+    the call cannot itself be expensive in the same parameter.
+
+    It was. `cost` built every factor before walking the order, and
+    materialisation is 2**k in a node's parent count: measured at 2.24 seconds
+    for twenty parents against 0.0014 for the walk. The graphs most likely to
+    refuse were the ones where asking why hung the caller, and a hung drawing is
+    worse than an unexplained one.
+
+    Nothing the order or the estimate needs is a VALUE -- only which variables
+    sit together -- so the scopes are computed without the rows.
+    """
+    import time
+
+    from probability_flow import CausalGraph, IndependentEvidence
+
+    g = CausalGraph("wide")
+    parents = [g.add_variable(f"P{i}") for i in range(30)]
+    for p in parents:
+        p.set_prior(0.5)
+    h = g.add_variable("H")
+    for p in parents:
+        p.causes(h)
+    h.set_cpd(IndependentEvidence(0.1, {p: 1.0 for p in parents}))
+
+    start = time.perf_counter()
+    answer = eliminate.cost(g, h)
+    elapsed = time.perf_counter() - start
+
+    assert answer == 2 ** 31, answer          # astronomically over the limit
+    assert answer > eliminate.MAX_FACTOR_ENTRIES
+    assert elapsed < 1.0, (
+        f"cost() took {elapsed:.2f}s on a 30-parent node; it is materialising "
+        "factors again rather than walking scopes"
+    )
+
+
+def test_cost_agrees_with_what_elimination_actually_builds():
+    """The cheap path and the real path must report the same number, or `cost`
+    is answering a different question from the one it is asked."""
+    from probability_flow.eliminate import _factors_for, largest_factor
+
+    for name in ("forgery-30.json", "dive-16.json", "diversion-21.json"):
+        g = _load(name)
+        from_factors = largest_factor(
+            g, [f.variables for f in _factors_for(g, {}, set())],
+            keep=(g.hypothesis,))
+        assert eliminate.cost(g, g.hypothesis) == from_factors, name

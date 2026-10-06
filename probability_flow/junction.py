@@ -51,8 +51,9 @@ def _cliques(graph, factors):
     """
     from .eliminate import _moral_neighbours
 
-    neighbours = _moral_neighbours(factors)
-    by_id = {id(v): v for f in factors for v in f.variables}
+    scopes = [f.variables for f in factors]
+    neighbours = _moral_neighbours(scopes)
+    by_id = {id(v): v for scope in scopes for v in scope}
     position = graph._position
     remaining = set(by_id)
     found = []
