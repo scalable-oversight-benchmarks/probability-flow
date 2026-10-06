@@ -278,3 +278,130 @@ def test_the_hypothesis_and_metadata_survive_a_generated_round_trip(seed):
     assert back.metadata == g.metadata
     for v in g.variables:
         assert back.by_id(v.id).metadata == v.metadata, f"seed {seed}: {v.name}"
+
+
+# ===========================================================================
+# The elimination core, as a THIRD implementation on the same generated graphs.
+#
+# This is what the harness was built for. `brute_force` validated the enumerator;
+# the enumerator now validates this. Three implementations sharing nothing but the
+# CPD interface, and a disagreement localises to whichever pair disagrees.
+#
+# Not wired into posterior() or marginals(): see docs/engine-decisions.md D6.
+
+from probability_flow import eliminate  # noqa: E402
+
+
+def eliminate_marginals(graph, observations):
+    """Every variable's marginal, by running elimination once per variable.
+
+    Deliberately the slow spelling. D1 settled that `marginals` keeps the
+    enumerator below the ceiling and gets a junction tree above it, because n runs
+    of elimination is the wrong tool for exactly that operation. Here it is the
+    right tool, because it exercises the elimination path on EVERY variable of
+    every generated graph rather than only on one.
+    """
+    return {v: eliminate.posterior(graph, v, observations) for v in graph.variables}
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_elimination_agrees_with_brute_force(seed):
+    g = random_graph(seed)
+    if reference_size(g) > MAX_REFERENCE_STATES:
+        pytest.skip("reference joint too large")
+    obs = random_observations(seed, g)
+    compare_marginals(seed, g, obs, eliminate_marginals)
+
+
+@pytest.mark.parametrize("seed", SEEDS[:60])
+def test_elimination_agrees_when_tables_contain_exact_zeros(seed):
+    """Structural zeros are -inf in a log-domain factor, and the places that can
+    go wrong are the product, the log-sum-exp and the rescale. A row that is
+    entirely -inf has to stay -inf rather than becoming nan."""
+    g = random_graph(seed, zeros=True)
+    if reference_size(g) > MAX_REFERENCE_STATES:
+        pytest.skip("reference joint too large")
+    obs = random_observations(seed, g)
+    compare_marginals(seed, g, obs, eliminate_marginals)
+
+
+@pytest.mark.parametrize("seed", SEEDS[:60])
+def test_elimination_agrees_with_the_enumerator_variable_by_variable(seed):
+    """Against the ORACLE rather than against brute force, which is the
+    comparison a new engine is actually held to."""
+    g = random_graph(seed)
+    if reference_size(g) > MAX_REFERENCE_STATES:
+        pytest.skip("reference joint too large")
+    obs = random_observations(seed, g)
+    try:
+        expected = g.marginals(obs)
+    except ValueError as e:
+        if "probability zero" in str(e):
+            with pytest.raises(ValueError, match="probability zero"):
+                eliminate.posterior(g, g.variables[0], obs)
+            return
+        raise
+    for v in g.variables:
+        got = eliminate.posterior(g, v, obs)
+        assert got.probabilities == pytest.approx(
+            expected[v].probabilities, abs=TOLERANCE
+        ), f"seed {seed}: {v.name}"
+
+
+@pytest.mark.parametrize("seed", SEEDS[:40])
+def test_the_elimination_order_is_deterministic(seed):
+    """Not float tolerance: identical. A tie broken on set iteration order would
+    vary with object addresses between runs and show up only here."""
+    g = random_graph(seed)
+    if reference_size(g) > MAX_REFERENCE_STATES:
+        pytest.skip("reference joint too large")
+    obs = random_observations(seed, g)
+    try:
+        first = [eliminate.posterior(g, v, obs).probabilities for v in g.variables]
+    except ValueError as e:
+        if "probability zero" in str(e):
+            pytest.skip("impossible observations")
+        raise
+    second = [eliminate.posterior(g, v, obs).probabilities for v in g.variables]
+    assert first == second
+
+
+def test_elimination_costs_the_largest_clique_and_not_the_joint():
+    """The point of the exercise. A chain far past the enumeration ceiling has a
+    largest clique of 4, so elimination answers it while enumeration refuses."""
+    from probability_flow import CausalGraph
+
+    g = CausalGraph("long chain")
+    previous = None
+    for i in range(60):
+        v = g.add_variable(f"V{i}")
+        if previous is None:
+            v.set_prior(0.3)
+        else:
+            previous.causes(v)
+            v.set_cpd({(False,): 0.2, (True,): 0.8})
+        previous = v
+
+    every = list(g.variables)
+    with pytest.raises(ValueError, match="unobserved variables"):
+        every[-1].posterior()                      # enumeration refuses: 2**60
+
+    answer = eliminate.posterior(g, every[-1])     # elimination does not
+    assert 0.0 < answer.p_true < 1.0
+    assert sum(answer.probabilities) == pytest.approx(1.0)
+
+    # and it agrees with the enumerator on the part the enumerator can reach
+    short = CausalGraph("short chain")
+    previous = None
+    for i in range(12):
+        v = short.add_variable(f"V{i}")
+        if previous is None:
+            v.set_prior(0.3)
+        else:
+            previous.causes(v)
+            v.set_cpd({(False,): 0.2, (True,): 0.8})
+        previous = v
+    last = short.variables[-1]
+    assert eliminate.posterior(short, last).p_true == pytest.approx(
+        last.posterior().p_true, abs=TOLERANCE
+    )

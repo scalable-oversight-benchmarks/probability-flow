@@ -1,4 +1,4 @@
-"""A wide hunt for disagreement between the shipped enumerator and brute force.
+"""A wide hunt for disagreement between the three inference implementations.
 
     uv run python tests/sweep.py 4000
 
@@ -43,6 +43,18 @@ def one(seed, shape):
         got = g.marginals(obs)
     except ValueError as e:
         return "engine REFUSED where reference answered", f"{e}"
+
+    # The elimination core, on the same graph, against the same reference. Three
+    # implementations; the sweep is where the pair that disagrees gets found.
+    from probability_flow import eliminate
+    try:
+        elim = {v: eliminate.posterior(g, v, obs) for v in g.variables}
+    except ValueError as e:
+        return "ELIMINATION refused where reference answered", f"{e}"
+    for v, want in expected.items():
+        for state, (a, b) in zip(v.states, zip(elim[v].probabilities, want)):
+            if abs(a - b) > TOLERANCE:
+                return "ELIMINATION DISAGREES", (abs(a - b), (v.name, state, a, b))
 
     worst, where = 0.0, None
     for v, want in expected.items():

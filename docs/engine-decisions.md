@@ -179,6 +179,28 @@ This also constrains #17. Tabular CPDs are excluded from generated graphs, so
 every generated node factors into a structured form — which is exactly the
 population that cannot be flattened.
 
+## What is built
+
+**The elimination core, in `factors.py` and `eliminate.py`.** Factors in the log
+domain with a per-factor scale, pointwise product, summing out with the
+log-sum-exp shift, min-fill ordering with ties broken on graph position, and a
+pre-flight guard on the largest clique the chosen order will build.
+
+It is **not wired into `posterior` or `marginals`**, and the reason is D6: a factor
+built from `cpd.rows()` is exponential in the parent count, which is flattening
+under another name, so a wide `noisy.Or` costs here exactly what it costs the
+enumerator. The core is correct and checkable; it is not yet fast on the graphs
+that motivated #12.
+
+What it does already demonstrate, measured: a 60-node chain that enumeration
+refuses outright is answered by elimination, because the largest clique is 4 and
+the joint is irrelevant. That is the whole claim of D4 in one test.
+
+**Still to build:** the compilation step that decomposes structured CPDs into
+auxiliary nodes on a working copy (D6), the junction tree for `marginals` above the
+ceiling (D1), the rungs of the ladder below elimination (D4), and the clamp with
+its per-term provenance and contradiction detector (D5).
+
 ## The harness
 
 Built first, before any of the above, and it stands on its own.
