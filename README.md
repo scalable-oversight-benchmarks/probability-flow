@@ -99,6 +99,20 @@ purpose rather than a property of the node: the variable it names carries no
 marking, behaves identically, and is serialised exactly as it would be if nothing
 pointed at it. Inference never reads it.
 
+**The causal order has three outcomes, not two.** `a.is_effect_of(b)` and
+`a.is_cause_of(b)` ask whether a directed path runs between two variables, and
+both are False when none does — two co-effects of a common cause are genuinely
+unordered. There is no third method for that case, because "unrelated" would read
+as disconnected when the real state is an indeterminate *causal* relation; ask
+both predicates instead.
+
+`<` and `>` are the same question, and they are **temporal**: `a > b` means `a` is
+downstream of `b`. Not the arrow — `causes` already spells that and is the call
+that creates the edge. An indeterminate pair **raises** rather than returning
+False, which is what stops `sorted()` from quietly manufacturing a total order out
+of a partial one; `graph.topological_order()` is the linear extension when a
+consistent sweep is what you want.
+
 **A prior is the zero-parent CPD.** There is no separate prior concept. Every
 variable has exactly one CPD whose conditioning set is exactly its parents, so a
 caused variable cannot also carry a prior — the illegal state is unrepresentable

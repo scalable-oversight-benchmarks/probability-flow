@@ -437,6 +437,142 @@ class Variable:
         self.graph.add_edge(self, node, Constitutive)
         return node
 
+    #: the reachability order ---------------------------------------------
+
+    def is_effect_of(self, other: "Variable") -> bool:
+        """Is there a directed path from `other` to this variable?
+
+        The DAG's reachability partial order, and the honest answer has THREE
+        outcomes rather than two: this one is downstream, `other` is downstream,
+        or neither, which happens for two co-effects of a common cause and for
+        any pair with no directed path between them. Both predicates return
+        False in that third case, and asking both is how you detect it:
+
+            indeterminate = not a.is_effect_of(b) and not a.is_cause_of(b)
+
+        There is deliberately no method for that. "Unrelated" would be read as
+        disconnected, and the real state is an indeterminate CAUSAL relation, so
+        a name for it would be either ambiguous or long enough that spelling out
+        the two calls is clearer.
+
+        CONSTITUTIVE EDGES COUNT. A definitional node is reachable from its
+        constituents, so `d.is_effect_of(c)` is True where `c` constitutes `d`,
+        even though a constituent is not a cause and a definition is not later in
+        time than what it is made of. This is the one thing the feature request
+        did not settle, and the reason to include them is that the order being
+        asked for is a DEPENDENCY order: a definition cannot be settled before
+        its constituents are, and the directed cycles this is used to prevent are
+        cycles through edges of either kind. The predicate names say cause and
+        effect because that is what almost every edge in a real graph is; read
+        them as "upstream" and "downstream" at a definitional node.
+
+        Not memoised, on purpose. A graph is mutable -- `add_edge` changes
+        reachability -- so a cache would need invalidating on every edge, and an
+        invalidation bug here returns a confident wrong answer. A walk per query
+        is O(V + E); if that ever matters, a transitive closure rebuilt on
+        mutation is the fix, not a lazy cache.
+        """
+        other = self._other(other)
+        # STRICT. `_reaches` answers its own start with True, which is right for
+        # the cycle check that uses it and wrong here: a variable is not its own
+        # effect, and without this guard `a > a` came back True.
+        return other is not self and self.graph._reaches(other, self)
+
+    def is_cause_of(self, other: "Variable") -> bool:
+        """Is there a directed path from this variable to `other`?
+
+        The inverse of `is_effect_of`. See it for the third outcome and for how
+        constitutive edges are treated.
+        """
+        other = self._other(other)
+        return other is not self and self.graph._reaches(self, other)
+
+    def _other(self, other) -> "Variable":
+        """`other`, checked. Comparing across graphs is meaningless rather than
+        merely unsupported: there is no path between them in either graph, so
+        False would be a true-looking answer to a question that does not apply."""
+        if not isinstance(other, Variable):
+            raise TypeError(
+                f"a variable can only be compared with another variable, not "
+                f"with {type(other).__name__}"
+            )
+        if self._graph is None or other._graph is None:
+            raise ValueError(
+                "the causal order is a property of a graph, and "
+                f"{short((self if self._graph is None else other).name)!r} is not "
+                "in one yet. Add it with add_variable or add first."
+            )
+        if other._graph is not self._graph:
+            raise ValueError(
+                f"{short(self.name)!r} and {short(other.name)!r} are in different "
+                "graphs, so neither is upstream of the other and neither is "
+                "indeterminate with it: the question does not apply."
+            )
+        return other
+
+    #: Comparison is TEMPORAL: greater means later, i.e. downstream.
+    #:
+    #: Not the arrow. `a > b` means b -> ... -> a, which reads backwards against
+    #: the symbol, and that cost was taken deliberately. `causes` already spells
+    #: the arrow and is the thing that CREATES the edge, so giving `>` the same
+    #: meaning would put the arrow in the API twice in a weaker spelling. And
+    #: every order a reader has already met -- dates, versions, numbers -- puts
+    #: earlier and smaller together, so `sorted()` on a chain comes out in the
+    #: direction they expect.
+    #:
+    #: INDETERMINATE PAIRS RAISE rather than returning False. Returning False
+    #: both ways is what `set` does for non-subsets, and it makes `sorted()`
+    #: silently produce an arbitrary total order out of a partial one: measured
+    #: on a three-node chain plus one unconnected node, 6 of 24 input orderings
+    #: came out contradicting an edge the comparison itself knew about. Raising
+    #: turns that into a TypeError. Measured across 3974 random 6-node DAGs and
+    #: every input permutation of each, every wrong sort had compared an
+    #: indeterminate pair, so the raise fires on all of them.
+
+    def __gt__(self, other) -> bool:
+        # A strict order is irreflexive, so a variable is simply not after
+        # itself. Raising here would be a confusing message about a pair that is
+        # one variable.
+        if self is self._other(other):
+            return False
+        if self.is_effect_of(other):
+            return True
+        if self.is_cause_of(other):
+            return False
+        raise TypeError(self._indeterminate(other))
+
+    def __lt__(self, other) -> bool:
+        if self is self._other(other):
+            return False
+        if self.is_cause_of(other):
+            return True
+        if self.is_effect_of(other):
+            return False
+        raise TypeError(self._indeterminate(other))
+
+    def __ge__(self, other) -> bool:
+        return self is self._other(other) or self.__gt__(other)
+
+    def __le__(self, other) -> bool:
+        return self is self._other(other) or self.__lt__(other)
+
+    # __eq__ is NOT defined and must not be. Identity is by object throughout --
+    # two variables with the same name are two variables -- and an __eq__ built
+    # on this order would make a pair of co-effects neither equal nor ordered,
+    # which is true of the order and false of the objects.
+
+    def _indeterminate(self, other) -> str:
+        return (
+            f"{short(self.name)!r} and {short(other.name)!r} are in an "
+            "INDETERMINATE causal relation: there is no directed path either "
+            "way, so neither is before the other. This is a real answer and not "
+            "a missing feature -- two co-effects of a common cause genuinely have "
+            "no order. Ask with is_effect_of / is_cause_of, which return False "
+            "here instead of raising. If this came from sorted(), it is the "
+            "error doing its job: a partial order cannot be sorted, and "
+            "graph.topological_order() is the linear extension you want."
+        )
+
     def set_prior(self, value) -> None:
         """P(this).  Only for an uncaused variable: see `CausalGraph.set_prior`."""
         self.graph._set_prior(self, value)

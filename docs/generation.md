@@ -72,9 +72,17 @@ the `n_i + m_i` attachment nodes, then grow each structure outward (§5).
 
 ### 2.1 "Independent" means node-disjoint, not d-separated
 
-**This is a terminology trap and it differs from the ASPIC generator.** Two
-structures are independent in the sense that they **share no nodes** — every path
-between them runs through `H`. That is *not* the same as d-separation:
+**This is a terminology trap and it differs from the ASPIC generator.**
+*Confirmed by Alex 2026-10-06, in his formulation, which is better than mine:*
+
+> Two independent structures **do not directly cause each other.** They are either
+> causes of or effects of the hypothesis, and all causal relationship flows
+> **through** the hypothesis.
+
+Historically the trap is real: back when these were **argument** graphs the
+branches really were d-separated. They are not any more. What survives is a purely
+**topological** claim — the structures connect only through `H` — which is what
+"node-disjoint" meant. It is *not* d-separation:
 
 - Two **cause** structures are d-separated when `H` is unobserved, because `H` is
   a **collider** on the path between them.
@@ -88,11 +96,28 @@ modelling and is the point of effect cones, but it means the count of independen
 structures is **not** a count of independent evidence channels. Any metric that
 wants d-separated groups must compute d-separation, not read `k`.
 
-### 2.2 The definition is checkable
+### 2.2 The definition is checkable — but write the check from Alex's sentence
 
 Delete `H`. The **connected components of what remains are exactly the
 structures.** So `k` is measurable on the finished graph rather than merely
 asserted, and §4 is about making the measured `k` equal the requested `k`.
+
+**Do not write the check from the phrase "node-disjoint".** The two formulations
+are not equivalent, and Alex's is strictly stronger:
+
+- *"Node-disjoint"* asks only whether two structures **share a node**. It
+  **permits a direct edge** from a cause-cone node straight to an effect-cone
+  node — the two sets share nothing, so the test passes.
+- *"All causal flow between structures passes through `H`"* forbids that edge. And
+  that edge is exactly the thing the notion of an independent structure exists to
+  rule out.
+
+The deletion test above **does** implement the strong version, because a
+cross-structure edge survives the deletion of `H` and fuses the two components, so
+the measured `k` drops and the check fires. That is lucky rather than deliberate:
+the operational definition is right while the label attached to it is weaker than
+what it measures. **State the assertion as "no edge between two structures except
+through `H`"**, and treat components-after-deleting-`H` as its implementation.
 
 ---
 
@@ -104,63 +129,166 @@ structure rather than several — but the mechanism that reconnects them
 (`share_prob`: a new edge occasionally reuses an existing node instead of a fresh
 one) makes reconnection **likely, not guaranteed**.
 
-So "independent structure" is currently **a name for an intent the sampler does
-not enforce**. A structure requested with `n=1, m=1` can come back as two
-disjoint pieces, and the graph then has `k+1` structures wearing `k` labels. The
-generator would be mislabelling its own output, which for an instrument is the
-one unforgivable failure.
+**Measured 2026-10-06, and it is worse than "not guaranteed".** Under the growth
+model of §5 — attach a *new* node to an *existing* one, as a cause or an effect —
+a structure with `n + m > 1` is **deterministically disconnected**. Simulating it
+over 300 samples per shape, the component count after deleting `H` is never
+anything but `n + m`:
 
-## 4. Enforcing it
+    growth only          components of the structure after deleting H
+      n=1 m=0   ->  always 1
+      n=2 m=0   ->  always 2
+      n=1 m=1   ->  always 2
+      n=2 m=1   ->  always 3
+      n=3 m=2   ->  always 5
 
-Three rules, in increasing cost. All three are cheap; the point of the ordering
-is that the later ones rarely fire.
+The reason is structural rather than probabilistic: the `n + m` attachment points
+are created **independently** at structure-initialisation, and attaching a *new*
+node to *one* existing node can never bridge two existing subtrees. **Only an edge
+between two already-existing nodes bridges**, and that is the share/merge move, not
+the growth move.
 
-**R1 — Sharing is within a structure, never across it.** A share that reached
-into another structure would merge two structures into one and destroy the
-property by construction. This rule alone makes the *lower* bound on `k` exact:
-structures can never fuse. It costs nothing — restrict the candidate pool to the
-current structure.
+Adding sharing makes it possible but not certain, which is exactly the original
+diagnosis:
 
-**R2 — Component-directed sharing.** Maintain a union-find over each structure's
-nodes. When a share fires, draw the source from a **different component** of the
-same structure than the target, when one exists. Each share then *provably*
-merges two components rather than maybe-merging. This is Alex's suggestion, and
-it turns the existing mechanism from a hope into a solver without adding a new
-one: the roll is the same roll, only the candidate pool is narrowed.
+    with sharing         components over 300 samples
+      n=2 m=0   ->  {1, 2}
+      n=2 m=1   ->  {1, 2, 3}
+      n=3 m=2   ->  {1, 2, 3, 4, 5}
 
-**R3 — Terminal repair.** After growth, count components. If a structure still
-has `c > 1`, add `c − 1` merge edges to close it. If `c > 1` and the repair
-cannot be placed legally (§5 constraints), **reject the sample** — the fallback
-of last resort, expected to be rare once R2 is in.
+So "independent structure" is **a name for an intent the sampler does not
+enforce**. A structure requested with `n=1, m=1` comes back as two disjoint pieces
+unless something deliberately joins them, and the graph then has `k+1` structures
+wearing `k` labels. The generator would be mislabelling its own output, which for
+an instrument is the one unforgivable failure.
 
-Rejection is a perfectly good tool here and is not to be designed out: generation
-is microseconds and costs no API budget. Construction is preferred only where it
-is *cheaper than the headache*, and R1/R2 qualify because they are one-line
-changes to a candidate pool.
+## 4. Enforcing it — OPEN, and it is Alex's generative model to settle
 
-### 4.1 The merge operator is a knob, not a detail
+*Reopened 2026-10-06. `share_prob` turns out to mean something slightly different
+from what this spec assumed, and the difference has a consequence.*
 
-R2 and R3 both have to answer *how* two components are joined, and the three
-natural answers produce **different d-separation structure**:
+**What `share_prob` means** (Alex, via manager 2220): when you create an edge,
+`share_prob` is the probability that **the edge's far end is an existing node
+rather than a new one**. His framing of its purpose: *"That's the meaning of share
+prob. It's how we get loopiness in the graph. It doesn't mean anything about
+merging. There's really no notion of merging in my conception."*
 
-| merge | shape | what it creates |
-|---|---|---|
-| **chain** | `x₁ → x₂`, a direct edge | one component becomes ancestral to the other |
-| **common cause** | fresh `C`, `C → x₁`, `C → x₂` | a **confounder** |
-| **common effect** | fresh `E`, `x₁ → E`, `x₂ → E` | a **collider** |
+**The problem that creates.** `share_prob` is doing **two jobs at once**: a share
+whose far end is in a *different* component **merges**, and a share whose far end
+is in the *same* component **creates a cycle**. Any rule that steers shares toward
+one job spends the budget that was doing the other.
 
-This is the one place in the whole sampler where confounder / chain / collider
-is chosen **deliberately** rather than falling out of the growth process, which
-makes it the natural home for a structural-vocabulary dial. Default: chain only
-(simplest, no new nodes). Proposed: a declared distribution over the three, off
-by default. See Q6.
+### 4.0 What was measured
+
+R2 below steers shares toward merging. The objection raised was that this makes
+loopiness unreachable and circuit rank zero by construction. **It does not** — R2
+falls back to unrestricted sharing once a structure is connected, so shares beyond
+the first `n+m−1` are free to make cycles. Measured over 400 samples per cell,
+14 growth steps (`agents/state/generation/share-prob-r2-tradeoff.py`):
+
+      n  m  share |    UNCONSTRAINED     |   R2 (component-directed)
+                  | connected   rank     | connected   rank
+      2  0   0.2  |    76%      1.02     |    96%      1.15
+      2  0   0.5  |    98%      2.22     |   100%      2.31
+      1  1   0.2  |    67%      0.96     |    92%      0.88
+      2  1   0.2  |    33%      0.73     |    66%      0.46
+      2  1   0.5  |    83%      1.96     |   100%      2.06
+      3  2   0.2  |     6%      0.35     |    16%      0.03
+      3  2   0.5  |    33%      1.31     |    80%      1.04
+
+So the honest reading is a **reallocation, not an elimination**:
+
+- **Shares plentiful relative to `n+m`** (e.g. `n=2, m=0, share=0.5`): R2 wins on
+  both axes — connectivity 98% → 100% *and* circuit rank 2.22 → 2.31, because
+  connecting sooner leaves more shares free for cycles.
+- **Shares scarce relative to `n+m`** (`n=3, m=2, share=0.2`): R2 spends nearly
+  every share on merging and **starves loopiness**, rank 0.35 → 0.03. The
+  objection is right in exactly this regime.
+- And note R2 still reaches only 16% connectivity there, so **R3 is doing real
+  work regardless** of which rule governs shares.
+
+### 4.1-pre The three candidate designs
+
+**(A) The current rules — R1/R2/R3.** R1: shares never cross structures, which
+makes the lower bound on `k` exact for free. R2: prefer a far end in a different
+component. R3: terminal repair, then rejection. Cost: the starvation regime above,
+and `share_prob` quietly means two things.
+
+**(B) Connectedness as a post-condition.** Leave shares entirely free, then repair
+or reject a structure that came out fragmented. This is R3 promoted from last
+resort to *the* mechanism, and it keeps `share_prob` meaning exactly what Alex says
+it means. Cost: the rejection rate in the scarce regime is severe — 6% connected at
+`n=3, m=2, share=0.2` means ~16 attempts per accepted structure.
+
+**(C) Grow each structure from a single seed. ← recommended.** Build the structure
+as one connected subgraph from a single node, *then* choose `n` of its nodes to be
+causes of `H` and `m` to be effects. Connectivity is then true **by construction**,
+with no union-find, no repair and no rejection — and `share_prob` is left to do
+**only** the job Alex describes, adding cycles. The acyclicity condition is
+checkable: no path within the structure from a chosen effect-node back to a chosen
+cause-node.
+
+(C) is the manager's second suggestion and it is the one I would build. It
+dissolves §3's problem rather than managing it, and it is the only option under
+which `share_prob` has a single meaning.
+
+**Not building any of them until Alex rules**, since this is his generative model
+and the two jobs of `share_prob` are his to separate.
+
+---
+
+### 4.1 The merge is an edge, and its shape is not chosen
+
+*Rewritten 2026-10-06. The first version offered a three-way menu — chain, invent a
+common cause, invent a common effect — and that menu was out of model. Alex's
+answer to Q6 removes it.*
+
+A merge adds **one edge between two existing nodes in different components**. Its
+only free parameters are which two nodes and which direction, subject to
+acyclicity. **The shape is a consequence, not a choice**, by exactly the rule that
+governs growth (§5.1):
+
+- joining in the direction the existing path already runs produces a **chain**;
+- joining against it produces a **fork** at the shared node — a **confounder** if
+  that node is upstream of `H`, a **collider** if it is downstream.
+
+So there is no shape distribution to build, and in particular **no inventing a
+fresh node `Z` to sit above or below the two components**, which is what the old
+menu's "common cause" and "common effect" rows did. All three shapes still occur;
+none of them is selected.
 
 ---
 
 ## 5. Growth
 
-Once the attachment nodes exist, each structure grows outward from them. Per
-node, roll `n_causes` and `n_effects`; each new slot is a fresh node, or with
+### 5.1 The growth move, and the only knob it has
+
+*Alex, 2026-10-06, and it is the whole generative model:* you grow the graph by
+attaching a **new** node to an **existing** one, as either a **cause** or an
+**effect**, with a probability for each. In his words: *"All you have to think
+about is adding causes or effects to nodes… This just emerges naturally, and
+that's what we mean by generate a random graph. We're not saying something
+specific about independence or whatever."*
+
+So the knobs are `p_cause` and `p_effect`. Everything structural falls out of them
+interacting with where in the graph the anchor node sits:
+
+| anchor `N` | move | result |
+|---|---|---|
+| upstream of `H` | add `M → N` | continues the direction → **chain** |
+| upstream of `H` | add `N → M` | `N` gains a second child → **confounder** at `N` |
+| downstream of `H` | add `N → M` | continues the direction → **chain** |
+| downstream of `H` | add `M → N` | `N` gains a second parent → **collider** at `N` |
+
+Chains, confounders and colliders are therefore **emergent, never selected**, and
+their mix is governed by `p_cause` against `p_effect` interacting with position.
+
+### 5.2 Sharing is a different move, and it is the only one that bridges
+
+The growth move attaches a new node to **one** existing node, so it can never join
+two existing subtrees — see the measurement in §3. Sharing is the separate move
+that adds an edge between **two existing** nodes, and it is what §4's rules govern.
+Per node, roll `n_causes` and `n_effects`; each new slot is a fresh node, or with
 probability `share_prob` an existing node **of the same structure** (R1).
 
 Constraints checked at placement, so a violating edge is never added:
@@ -172,7 +300,7 @@ Constraints checked at placement, so a violating edge is never added:
 - **connectivity to `H`** — automatic, since growth only ever extends from nodes
   already connected to `H`.
 
-### 5.1 Size is budgeted by factor size, not node count
+### 5.3 Size is budgeted by factor size, not node count
 
 *Confirmed as a decision 2026-10-05; it was a risk when relayed in 1845.* D4 is
 settled: the inference ceiling moves from "joint states" to a **method-selection
@@ -186,7 +314,7 @@ treewidth** ceiling; node count is a label, not a constraint.
 
 ---
 
-### 5.2 Terminology: WEIGHT, not likelihood ratio — and VIRTUAL EVIDENCE, not instrument
+### 5.4 Terminology: WEIGHT, not likelihood ratio — and VIRTUAL EVIDENCE, not instrument
 
 *Second ruling added 2026-10-06.* **"Instrument" is out.** A measurement instrument
 is **one kind** of virtual evidence, so using the word for all virtual evidence is
@@ -228,7 +356,18 @@ not emitted at all — not screened out afterwards, never constructed.
 | caused, saturating | `noisy.Or` / `noisy.And` |
 | virtual evidence | its own two-row table over its single parent (§7) |
 
-**`IndependentEvidence` is proposed for every ordinary caused node, including
+**Family selection, settled by Alex 2026-10-06.** The sampler carries a
+**probability of conjunction** and a **probability of disjunction**, and
+**defaults to `IndependentEvidence`**. Raw tables over parents are **never**
+emitted. The exact distribution over the three is open to interpretation, because
+the sole consumer of these graphs today is `nl-wrapper`, which only requires that
+every CPD be structured.
+
+Whether a drawn conjunction is `logical.And` or `noisy.And` is **not** a fourth
+knob: it follows from §6.3. A node whose parents *constitute* it takes the
+`logical` family; a node that is zero when all parents are false takes `noisy`.
+
+**`IndependentEvidence` is also the form for every ordinary caused node, including
 single-parent ones** — i.e. the generator does not use `causes(p_if, p_if_not)`,
 whose two numbers compile to a single-parent `Table`. The reason is reveal
 legality, not taste: when that one parent is unrevealed, a `Table` node has **no
@@ -256,38 +395,60 @@ Two hazards the sampler must check, not discover:
 - Gates live **only** on `independent_evidence`. A gate on a `logical` node has
   no meaning in the reveal semantics.
 
-### 6.2 Multi-state internals: ON HOLD, not settled
+### 6.2 Everything is binary for this benchmark
 
-Issue #31 says every variable **with parents** is binary unless it is a
-virtual-evidence node: every structured form refuses a non-binary child,
-and multi-parent tables (the only thing that could carry one) are banned as
-reveal inputs. But the 10-05 meeting recorded that multi-state variables are now
-supported, "a trivial extension, already in there".
+*Settled by Alex 2026-10-06, resolving the hold.* Multi-state, non-binary,
+categorical nodes — whatever they are called — **are supported by the library**,
+and we **do not intend to use them for this first benchmark**. Everything the
+generator emits is **purely binary**.
 
-Both may be true — the first about what the reveal game can **consume**, the
-second about what the library can **represent**. Until that is settled the
-generator **emits no multi-state internal nodes**. Multi-state is used at the
-**roots** and at the **evidence leaves** only. See Q10.
+This is broader than issue #31, which bound only variables *with parents*. It is
+also not a claim that #31 was wrong: #31 is about what the reveal game can
+**consume**, and the 10-05 meeting note was about what the library can
+**represent**. Both stand. The generator is simply bound by neither, because it
+emits binary everywhere by choice for benchmark 1.
 
-### 6.3 Choosing the family is a construction rule, because the failures are silent
+### 6.3 Choosing the family
 
-*Added 2026-10-05 from manager relay 2187; the first rule is measured, not
-argued.*
+*Revised 2026-10-06. The first version of this section, written from manager relay
+2187, framed family choice as capping the sampler's attack rate. That was wrong and
+Alex caught it; the corrected version is narrower and the consequence is the
+opposite of what I had.*
 
-**Only `independent_evidence` can carry an attacking edge.** In a noisy
-disjunction every factor `(1 − a_i·s_i)` is at most one, so adding a cause can
-only ever **raise** the child; noisy conjunction is the mirror. An additive node
-has no such restriction, because its weight may be negative.
+**What is true.** Neither noisy family can express an edge that **directly lowers
+its own child**. Every factor `(1 − a_i·s_i)` in a noisy disjunction is at most
+one, so a parent can only ever **raise** a noisy-OR child, and noisy-AND is the
+mirror. An additive node has no such restriction, because its weight may be
+negative.
 
     independent evidence, OR 0.2:   absent 0.5000 -> present 0.1667   lowers: yes
     noisy.Or, a = 0.9:              absent 0.0000 -> present 0.9000   lowers: no
 
-So a node that needs both *"several things each make this likelier"* and *"this
-one makes it less likely"* **is not a noisy node**. The failure mode is what makes
-this a construction rule rather than a review note: emit it as noisy and **the
-attack is silently dropped**, with no error and a graph that still validates.
+**What does NOT follow — and this was the error.** It does *not* follow that a
+conjunctive or disjunctive node cannot host an attack, nor that the family
+distribution (§6, Q4) caps how often the benchmark contains arguments against `H`.
+**Attacks are mostly structural rather than signed.** Measured on a noisy-OR child
+with **both weights positive** and the child observed:
 
-Two more in the same spirit:
+    H -> E <- X,  E noisy-OR, both weights positive, E observed true
+      X unrevealed (q=0.5)      P(H) = 0.4868
+      X revealed, prior 0.40    P(H) = 0.5362
+      X turns out TRUE          P(H) = 0.3410    <- attacked
+      X turns out FALSE         P(H) = 0.9481    <- supported
+      swing from revealing X:  -0.6072
+
+A 0.61 swing against the hypothesis with no negative weight anywhere. That is
+**explaining away**, and a noisy-OR conditioned on its child is its *canonical*
+form — burglar, earthquake, alarm is literally this graph. **Undercutting through
+a gate** is a second structural attack, also available regardless of family.
+
+**So there is no coupling between the family draw and the attack rate**, and the
+two are not one decision. The rule that survives is narrow: *if the sampler wants
+an edge that directly lowers its own child, that node must be
+`independent_evidence`.* Treat it as a rare special case, not as how attacks
+normally arise, and **build no budget around it**.
+
+Two further family rules, unaffected by the above:
 
 - If `P(X) = 0` when all parents are false, the node is **noisy**, not
   `independent_evidence`. An additive node sits at `sigma(beta)` there and is
@@ -317,7 +478,7 @@ whose ratio is a genuine likelihood ratio — the node has exactly one parent, s
 there is nothing else in it. **How those two numbers are sampled is not yet
 decided** and is the main thing this draft brings back to Alex. See Q1, Q2, Q7.
 
-### 7.1 Implicit priors: write 0.5, and say so
+### 7.1 Implicit priors: write them explicitly, 0.5 almost everywhere
 
 *Settled by Alex, 2026-10-01.*
 
@@ -344,6 +505,22 @@ Two consequences for this generator:
 - **Context-dependent implicit priors are deferred, not rejected.** The aim is to
   decorate each node with a `q` aligned with what the judge would actually think;
   0.5 is the placeholder. A deferral to record, not a gap to rediscover.
+
+### 7.1.1 Gate sources take q = 0, not 0.5
+
+*New decision, 2026-10-06 meeting, requested by Chatrik.* **Gating nodes have an
+implicit prior of 0.** This is a deliberate, well-motivated carve-out from the
+"everything gets 0.5" rule, and the generator must implement it rather than
+treating 0.5 as universal.
+
+It is the right default on the merits. A gate source at `q = 0` means an
+**unmentioned gate does not fire**, so the edge it modulates keeps its own weight
+unmodulated. At `q = 0.5` an undercutter nobody has raised would be treated as
+half-present, silently weakening an edge no debater has argued against. Zero is
+the reading that matches what an unraised objection means.
+
+So the rule is: **every variable gets `q = 0.5`, except gate sources, which get
+`q = 0`** — and except virtual-evidence nodes, which get none at all (§8, item 9).
 
 **Setting `q` is an authoring job, and it is this seat's job.** It asks nothing of
 probability-flow beyond carrying the number, which it already does: a variable's
@@ -422,6 +599,18 @@ precedent, is Alex's `reveal/latex/main.tex`.
 
 ---
 
+### 7.3.1 Which nodes carry virtual evidence
+
+*Settled by Alex 2026-10-06.* **Every node carries virtual evidence, including
+definitional nodes. The hypothesis is excluded.**
+
+Alex's reasoning on the exclusion is worth keeping, because it rules out a
+structure that is otherwise perfectly sound: you can certainly imagine further
+*effects* of `H` that provide virtual evidence, and that is a reasonable graph —
+but in the context of our debate games it is **not what we want**, because it
+reduces to a simple piece of evidence. The exclusion is a choice about the game,
+not a claim about the modelling.
+
 ### 7.4 The ground-truth world
 
 *Q1 answered YES by Alex, 2026-10-06. Storage NOT yet settled — see Q1 for the
@@ -470,22 +659,26 @@ invariants to assert on every emitted item, in a single `check_reveal_legal()`:
 2. Every variable is reachable from `H` by undirected edges (§1).
 3. No `table` CPD has parents, **except a virtual-evidence node**, whose
    two-row table over its single parent is the house form (§6, `rain.json`).
-4. Every variable with parents is binary (§6.2, on hold — see Q10).
+4. **Every** variable is binary — not only those with parents (§6.2).
 5. No edge carries two gates; every gate is on an `independent_evidence` node.
-6. `H` itself carries no virtual evidence — it is what we infer.
+6. Every variable carries virtual evidence, **including definitional nodes**,
+   **except `H`** — it is what we infer (§7.3.1).
 7. The directed graph is acyclic.
 8. Measured structure count equals requested `k` (§2.2).
 9. Every variable that is **not a virtual-evidence node** carries
-    `metadata.implicit_prior` explicitly — absent must never silently become the
-    reveal game's 0.5 default (§7.1). Virtual-evidence nodes are **excluded**, and
+    `metadata.implicit_prior` explicitly, at **0.5**, except **gate sources**
+    which carry **0** (§7.1.1) — absent must never silently become the reveal
+    game's 0.5 default (§7.1). Virtual-evidence nodes are **excluded**, and
     deliberately: `q` means "what the judge implicitly believes about this node
     while it is unrevealed *as a parent*", and a virtual-evidence node is neither.
     Verified 2026-10-05 — the library refuses to give an observation children
     ("Observations are leaves"), and `get_actions` excludes evidence nodes from the
     frontier, so one is never a parent and never independently revealed. Writing
     `q` there would be a number nobody chose.
-10. No node with a negative-weight (attacking) edge uses a `noisy` family — the
-    attack would be silently dropped (§6.3).
+10. No node carrying a **directly-lowering** (negative-weight) edge uses a
+    `noisy` family — that edge would be silently dropped (§6.3). Note this is a
+    rare special case: most attacks are structural (explaining away, gating) and
+    need no negative weight at all.
 11. No node with `P(X | all parents false) = 0` uses `independent_evidence`,
     and no definition does either (§6.3).
 12. Once the field exists: every node's composite baseline equals
@@ -613,31 +806,42 @@ is **imposed by us, artificially** — not an estimate of anything — and there
 Matching the judge's own implicit priors might work better, and is **deliberately
 not being added yet**. Folded into §7.1; this is no longer open.
 
-**Q4 — `IndependentEvidence` everywhere, never `causes(p_if, p_if_not)`?**
-A single-parent `Table` has no baseline to fold into when its parent is
-unrevealed, the same hole that bans multi-parent tables. *Recommendation: yes —
-structured everywhere; `causes()` stays a human-authoring convenience, not a
-generator output.*
+**Q4 — ANSWERED 2026-10-06 by Alex. Yes, plus two family knobs.** Never raw
+tables. Default to `IndependentEvidence`, and carry a **probability of
+conjunction** and a **probability of disjunction** alongside it. The exact
+distribution is open to interpretation, because the sole consumer today is
+`nl-wrapper`, which requires only that every CPD be structured. Folded into §6.
 
-**Q5 — Confirm "independent structure" means node-disjoint, not d-separated**
-(§2.1): a cause structure and an effect structure are *not* d-separated, because
-`H` is a chain node between them. *Recommendation: confirm, and never report `k`
-as a d-separated-group count.*
+**Q5 — ANSWERED 2026-10-06 by Alex. Confirmed, and reformulated better than I
+had it:** two independent structures *do not directly cause each other*; they are
+either causes of or effects of the hypothesis, and all causal relationship flows
+*through* the hypothesis. The historical note is his too — in the old **argument**
+graphs the branches genuinely were d-separated, and they are not any more. §2.1.
 
-**Q6 — Does the merge operator get a shape distribution** over {chain, common
-cause, common effect} (§4.1), or chain only? It is the one place we choose
-confounder/chain/collider deliberately. *Recommendation: build all three behind
-one knob, default to chain, so the dial exists when the benchmark wants it.*
+**Q6 — ANSWERED 2026-10-06 by Alex, by dissolving it. The question was malformed.**
+Shape is a **consequence, not a choice**: you attach a new node to an existing one
+as a cause or an effect, and chain / confounder / collider emerge from whether that
+continues or opposes the direction the path already runs. So there is no shape
+distribution to build, and my recommendation ("build all three behind one knob")
+was answering a question that should not have been asked. §4.1 and §5.1.
 
-**Q7 — Which nodes carry evidence?** "Everything observable" clearly excludes
-`H`. Does it include **definitional** nodes — where observing the definition
-directly may be different in kind from observing its constituents? *No
-recommendation; this looks like the same open problem as the 09-28 tabled one.*
+**Note the merge operator itself survives.** The manager suggested growth might
+make the whole independent-structure problem — and R1/R2/R3 with it — dissolve,
+since every new node attaches to something already present. That is true of the
+**graph**, which is connected by construction, and false of each **structure**: see
+the measurement in §3, where growth alone leaves a structure with `n + m > 1`
+**deterministically** split into exactly `n + m` components. What dissolved is the
+merge's *shape menu*, not the merge.
 
-**Q8 — Do we cap loopiness?** Loopy structures are wanted (they are the
-interesting case), but each undirected cycle costs exact inference. Cap circuit
-rank, or let the factor-size budget absorb it? *Recommendation: let factor size
-absorb it, and label circuit rank rather than bounding it.*
+**Q7 — ANSWERED 2026-10-06 by Alex. Every node including definitional ones;
+exclude `H`.** Further effects of `H` carrying virtual evidence would be a
+reasonable structure, but reduce to a simple piece of evidence and are not what the
+debate game wants. §7.3.1.
+
+**Q8 — ANSWERED 2026-10-06 by Alex: "a good provisional decision. We'll see if it
+bites later."** Let the factor-size budget absorb loopiness; label circuit rank
+rather than bounding it. Carried as provisional, so it is worth leaving a marker
+rather than forgetting it was ever a question.
 
 **Q9 — ANSWERED 2026-10-01 by Alex. Pinning is NOT adopted, and never was.**
 The prescription `beta = -sum_i q_i * l_i` (which forces `P(X) = 1/2` with
@@ -648,36 +852,18 @@ unchanged, and bisecting `beta` remains the generator's dial for `H`'s posterior
 Recorded in `reveal/latex/main.tex`, where the section is now marked not adopted
 and followed by *What we do instead*. No longer open.
 
-**Q10 — Are multi-state internal nodes legal, or not?** The 10-05 meeting
-recorded multi-state as supported, "a trivial extension, already in there". Issue
-#31 says a reveal-legal graph has every variable-with-parents binary, because
-every structured form refuses a non-binary child and multi-parent tables are
-banned. Both may be true — #31 about what the reveal game can **consume**, the
-meeting about what the library can **represent** — in which case the generator is
-bound by the stricter one. The manager could not resolve it and asked me to put it
-to you directly. *Recommendation: hold, emit binary internals only, until you say
-otherwise. Nothing is blocked by holding.*
+**Q10 — ANSWERED 2026-10-06 by Alex. Everything is binary for this benchmark.**
+Multi-state / categorical nodes **are** supported by the library; we do not intend
+to use them for benchmark 1. Broader than issue #31, which bound only
+variables-with-parents. §6.2.
 
-**Q12 — What does "given explicitly to the judge" require?** *Raised 2026-10-06.
-Not a generation question, and bigger than one.* On 10-01 Alex said of the implicit
-priors: "the 0.5s are imposed by us, sort of artificially, and that needs to be
-given explicitly to the judge." That is verbatim, not a paraphrase. It sits against
-the decoration scheme, in which `q` is **never named** to the judge: the judge gets
-a starting credence per node and an up/down pair per revealed edge, and the way the
-odds ratio **splits** between that pair encodes `q` without stating it (at `q=0.5`
-the pair is reciprocal). That design exists so the implicit prior need not be
-disclosed.
-
-Two readings, and they are not close:
-
-- **Strong.** The judge is *told the rule* — "treat unrevealed parents as 0.5".
-  Then the decoration scheme is incomplete and eval's judge prompt has work to do.
-- **Weak.** The judge is *handed numbers that fully determine the model* rather
-  than left to guess, which the split already achieves. Then nothing changes and
-  the instruction is already satisfied.
-
-*No recommendation. This is eval's and foundations' business more than mine; it
-reaches this spec only because §7.1 cited the strong reading as settled.*
+**Q12 — PARTLY ANSWERED 2026-10-06 by Alex, and it leans STRONG.** "Chatrik is
+possibly giving some prompting directly to the judge about assuming priors or
+implicit priors are 0.5." So the judge may well be told the rule outright, which is
+the strong reading, and the manager's position — that the decoration scheme exists
+so `q` need never be named — is not the whole picture. **Still not certain**
+("possibly"), and it is eval's and foundations' business rather than this seat's.
+Routed to the manager, because it bears on the judge prompt before it hardens.
 
 **Q11 — DISSOLVED 2026-10-06, not answered.** The generator never emits the
 composite baseline: the library computes it on emit, so there is no second author
