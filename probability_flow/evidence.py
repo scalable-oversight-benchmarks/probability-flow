@@ -65,7 +65,7 @@ class Evidence(Variable):
     def _require_binary(self, what: str) -> None:
         """Both ends have to be binary for these to mean anything.
 
-        The instrument must have two outcomes, or there is no single "positive".
+        It must have two outcomes, or there is no single "positive".
         And the variable it is about must be binary, or there is no single
         "given it holds": with a three-state parent these would quietly return
         the middle row and a ratio between two arbitrary states.
@@ -105,7 +105,7 @@ class Evidence(Variable):
         self._require_binary("a single likelihood ratio")
         p1, p0 = self.p_if, self.p_if_not
         if p0 == 0.0:
-            # a deterministic instrument: it never reports positive unless the
+            # a deterministic channel: it never reports positive unless the
             # variable holds, so a positive report settles it. Infinite is the
             # right answer, not a crash.
             return math.inf if p1 > 0.0 else float("nan")

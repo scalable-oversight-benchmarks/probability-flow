@@ -91,8 +91,8 @@ def _observations(graph, observations) -> "dict[int, int]":
     variable in the graph, plus whatever the caller passed.
 
     Not only evidence nodes: `observe` works on any variable, and observing a
-    proposition directly is a different claim from observing an instrument that
-    reports on it, so both are collected here.
+    proposition directly is a different claim from observing virtual evidence
+    about it, so both are collected here.
 
     An explicit `observations=` entry wins over a node's recorded state, so
     a caller can ask a what-if without disturbing the graph.

@@ -53,12 +53,12 @@ def _beliefs(graph, observations):
 
 
 def _evidence_note(v, effective: dict) -> str:
-    """A one-line note for an instrument.
+    """A one-line note for an evidence node.
 
     Deliberately total. `to_text` is the view you reach for when something is
     wrong, so it must not raise on a graph that is wrong. It used to call
     `likelihood_ratio` unconditionally, which crashed on every categorical
-    instrument and on exactly the half-built graph a failed `add_evidence` used
+    node and on exactly the half-built graph a failed `add_evidence` used
     to leave behind.
     """
     from .evidence import Evidence

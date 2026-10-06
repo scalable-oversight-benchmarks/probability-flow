@@ -221,7 +221,7 @@ class Variable:
         """What this variable was observed to be, or `None` if it was not.
 
         A *direct* observation: the variable itself is known.  For an uncertain
-        one, declare an instrument with `add_evidence` and observe that instead.
+        one, declare virtual evidence with `add_evidence` and observe that instead.
         """
         return None if self._observed is None else self.states[self._observed]
 
@@ -239,11 +239,11 @@ class Variable:
 
             ill.observe(True)                    # ill itself is known
             ill.observe(None)                    # forget it again
-            ill.evidence.observe(False)          # the instrument reported negative
+            ill.evidence.observe(False)          # the test came back negative
 
         `observe` always observes its receiver, so which object you call it on is
         what says *what* was observed.  That is deliberate: observing `ill` and
-        observing an instrument that reports on `ill` give different posteriors,
+        observing virtual evidence about `ill` give different posteriors,
         and nothing here has to infer which was meant.
         """
         self._observed = None if state is None else self.index(state)
@@ -314,7 +314,7 @@ class Variable:
 
         Categorical: pass `outcomes` and a `table` giving one distribution over
         them per state of this variable, in `self.states` order, for an
-        instrument that can come back inconclusive. Only the number of outcomes
+        channel that can come back inconclusive. Only the number of outcomes
         differs.
 
         A variable carries at most one, which is a modelling constraint rather
@@ -328,7 +328,7 @@ class Variable:
         """
         from .evidence import Evidence
 
-        # FIRST, before anything else: an instrument cannot itself carry one.
+        # FIRST, before anything else: an evidence node cannot itself carry one.
         # This check used to live in add_edge, which runs AFTER the node has been
         # inserted, so a failure here left an orphan in the graph forever: and
         # there is no removal API. Everything that can fail must precede
@@ -337,9 +337,9 @@ class Variable:
         if isinstance(self, Evidence):
             raise ValueError(
                 f"{short(self.name)!r} is an observation, so it cannot carry one of its "
-                f"own. What an instrument reads is directly observable: "
+                f"own. What an observation reads is directly observable: "
                 f"{self.name}.observe(...) records it. If you want to model "
-                f"uncertainty ABOUT the instrument, that is a new explicit "
+                f"uncertainty ABOUT the reading, that is a new explicit "
                 f"variable (its calibration, say) with {short(self.name)!r} among its "
                 "effects."
             )

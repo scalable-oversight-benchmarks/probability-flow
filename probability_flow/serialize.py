@@ -498,7 +498,7 @@ def from_json(text: str):
         # The kind is checked BEFORE the evidence case, not after. When this
         # order was reversed, every edge into an evidence node skipped the check
         # entirely: an unknown kind was accepted, a constitutive kind into an
-        # instrument was accepted, and a second edge was silently DROPPED, so
+        # evidence node was accepted, and a second edge was silently DROPPED, so
         # the graph that loaded was not the graph the document described.
         kind = e.get("kind", "causal")
         if kind not in kinds:
@@ -515,9 +515,9 @@ def from_json(text: str):
                 raise ValueError(
                     f"edge {e['source']!r} -> {e['target']!r}: "
                     f"{e['target']!r} is an observation of "
-                    f"{parent.id!r}, so that is its only parent. An instrument "
-                    "reads one variable; a second reading is a second "
-                    "instrument on its own variable."
+                    f"{parent.id!r}, so that is its only parent. Virtual "
+                    "evidence is about one variable; a second reading is a "
+                    "second channel on its own variable."
                 )
             if kinds[kind] is not Causal:
                 raise ValueError(
