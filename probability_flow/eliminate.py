@@ -18,11 +18,24 @@ import math
 
 from .factors import Factor
 from .inference import (
-    MAX_JOINT_STATES,
     Distribution,
     _barren,
     _observations,
 )
+
+#: The most entries elimination will build in one factor before refusing.
+#:
+#: ITS OWN CONSTANT, not `MAX_JOINT_STATES`. The two measure different
+#: quantities -- the largest clique against the whole joint -- and sharing one
+#: number would imply they are comparable. That implication is exactly the defect
+#: #28 was: a ceiling measuring something nothing computed. The values happen to
+#: coincide today and the reasons for them do not.
+#:
+#: Exported because the one consumer that needs it is a renderer deciding how to
+#: word "there are no probabilities on this picture", and a renderer holding its
+#: own copy would go stale the first time this moves -- at which point the
+#: picture states a wrong reason rather than no reason.
+MAX_FACTOR_ENTRIES = 1 << 22
 
 
 def _moral_neighbours(factors):
@@ -160,7 +173,8 @@ def cost(graph, query=None, observations=None) -> int:
     Deliberately a NUMBER rather than a sentence. The one consumer asking for this
     is a renderer that wants to tell a reader why a picture has no probabilities
     on it, and it knows what that picture should say better than this module does.
-    Compare against `MAX_JOINT_STATES` and write your own line.
+    Compare against `MAX_FACTOR_ENTRIES`, exported here, and write your own
+    line.
 
     Note the other half of that question needs nothing from here:
     `graph.missing_cpds()` already distinguishes a graph with no numbers yet from
@@ -204,10 +218,10 @@ def posterior(graph, query, observations=None) -> Distribution:
 
     factors = _factors_for(graph, fixed, skip)
     size = largest_factor(graph, factors, keep=(query,))
-    if size > MAX_JOINT_STATES:
+    if size > MAX_FACTOR_ENTRIES:
         raise ValueError(
             f"eliminating this graph would build a factor of {size:,} entries, "
-            f"over the {MAX_JOINT_STATES:,} limit. That is the largest clique "
+            f"over the {MAX_FACTOR_ENTRIES:,} limit. That is the largest clique "
             "rather than the whole joint, so the graph is too densely connected "
             "rather than too large: removing an edge helps where removing a "
             "variable may not."

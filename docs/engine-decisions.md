@@ -67,6 +67,31 @@ enumerator and an independent brute-force reference is `4.11e-15` at worst over
 3571 random graphs, and a new engine will sit in the same band. The bar is
 `1e-12`; anything above it is a defect to report, not a tolerance to widen.
 
+**And the first time that bar was exceeded, the defect was in the oracle.** On a
+hand-built 21-node graph with an eleven-variable clique, the junction tree
+differed from the enumerator by `1.372e-12`. Measured rather than argued:
+
+| pair | worst difference |
+|---|---|
+| junction tree vs elimination | `2.22e-16` |
+| junction tree vs enumerator | `1.37e-12` |
+| elimination vs enumerator | `1.37e-12` |
+| brute force vs enumerator | `3.17e-12` |
+
+The two factor engines agree with each other to machine epsilon; the two
+summation engines disagree with them *and* with each other. Settled against exact
+rational arithmetic on a conditioned version of the same graph, where the errors
+against the true value were `1.9e-15` for the enumerator, `2.2e-16` for
+elimination and `0` for the junction tree.
+
+So **the oracle is the most obviously correct implementation, not the most
+accurate one** — it sums the whole joint into one accumulator under a single
+global scale, where the factor engines sum fewer terms per operation and rescale
+per factor. The consequence for the bar: below roughly `2^18` terms it is a
+statement about the engines, and above that it becomes a statement about the
+oracle. A disagreement at that scale gets checked against exact arithmetic before
+anyone calls it a defect.
+
 Min-fill, tie-broken on graph position.
 
 ## D3. How much of the graph gets dropped

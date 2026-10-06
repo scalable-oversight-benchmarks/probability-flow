@@ -33,6 +33,11 @@ from .eliminate import _factors_for
 from .factors import Factor
 from .inference import Distribution, _barren, _observations
 
+#: A junction tree holds EVERY clique at once, where elimination holds one at a
+#: time, so this is a MEMORY bound where `eliminate.MAX_FACTOR_ENTRIES` is a time
+#: one. The same number today for different reasons, and they are expected to
+#: diverge: the moment either is tuned from measurement rather than guessed at,
+#: it will be tuned against a different quantity.
 MAX_CLIQUE_ENTRIES = 1 << 22
 
 
