@@ -136,17 +136,20 @@ def _build_cpd(rng, kind, child, parent_vars, zeros):
 
     if kind == "independent":
         baseline = round(rng.uniform(0.02, 0.9), 3)
-        lrs = {p: round(rng.uniform(0.1, 20.0), 3) for p in parent_vars}
+        # Weights in BITS, and the range spans zero deliberately: a negative
+        # weight is evidence AGAINST, which a ratio could only express as a
+        # fraction and which is now an ordinary number on the same scale.
+        weights = {p: round(rng.uniform(-4.0, 4.5), 3) for p in parent_vars}
         gates = []
         # A gate needs a source AND something to modulate, so two parents.
-        # The source leaves `likelihood_ratios`: it is re-added as a parent
-        # automatically at LR 1.0, which is what gating-only means.
+        # The source leaves `weights`: it is re-added as a parent automatically
+        # at weight 0.0, which is what gating-only means.
         if len(parent_vars) >= 2 and rng.random() < 0.5:
             source, modulated = parent_vars[0], parent_vars[1]
-            del lrs[source]
+            del weights[source]
             gates.append(Gate(source, modulates=modulated,
-                              lr_when_gated=round(rng.uniform(0.2, 30.0), 3)))
-        return IndependentEvidence(baseline, lrs, gates=gates)
+                              weight_when_gated=round(rng.uniform(-2.5, 5.0), 3)))
+        return IndependentEvidence(baseline, weights, gates=gates)
 
     raise AssertionError(f"unknown kind {kind!r}")
 

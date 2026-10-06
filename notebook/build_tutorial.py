@@ -34,6 +34,7 @@ Run the cells in order. Each one depends on the ones above it.
 py("""
 import pathlib
 import sys
+from math import log2
 
 root = next((p for p in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]
              if (p / "probability_flow" / "__init__.py").exists()), None)
@@ -526,8 +527,8 @@ for cause in (speed, calibrated):
 
 reading.set_cpd(pf.IndependentEvidence(
     baseline=0.02,                       # P(reading) with neither
-    likelihood_ratios={speed: 40.0},
-    gates=[pf.Gate(calibrated, modulates=speed, lr_when_gated=1.0)],
+    weights={speed: log2(40.0)},
+    gates=[pf.Gate(calibrated, modulates=speed, weight_when_gated=log2(1.0))],
 ))
 for assignment, dist in reading.cpd.as_table().rows():
     print(assignment, "->", f"{dist[1]:.4f}")
@@ -538,11 +539,11 @@ md("""
 likelihood ratios are ratios, not probabilities, and they say how much each
 cause multiplies the odds.
 
-`calibrated` never appears in `likelihood_ratios`. A gate source is a parent,
+`calibrated` never appears in `weights`. A gate source is a parent,
 but the library adds it for you with a ratio of 1.0, which is what "contributes
 no evidence of its own, only gating" means.
 
-Hard gating is `lr_when_gated=1.0`, not 0. An undercut removes a reason; it does
+Hard gating is `weight_when_gated=log2(1.0)`, not 0. An undercut removes a reason; it does
 not make the conclusion impossible. Watch what the gate does:
 """)
 
@@ -557,7 +558,7 @@ With the camera uncalibrated, its reading tells you nothing and you fall back to
 the prior. That is the undercut.
 
 A gate can also strengthen an edge rather than remove it, since
-`lr_when_gated` replaces the edge's ratio rather than scaling it. And a node can
+`weight_when_gated` replaces the edge's weight rather than scaling it. And a node can
 carry several gates as long as no two modulate the same edge.
 """)
 
@@ -640,7 +641,7 @@ a.set_prior(0.3)
 b.set_prior(0.4)
 c = demo.add_variable("c")
 a.causes(c)
-c.set_cpd(pf.IndependentEvidence(baseline=0.05, likelihood_ratios={a: 9.0}))
+c.set_cpd(pf.IndependentEvidence(baseline=0.05, weights={a: log2(9.0)}))
 before = float(c.posterior())
 
 with warnings.catch_warnings(record=True) as caught:
@@ -680,7 +681,7 @@ for v in (arg_a, arg_b, u1, u2):
     v.causes(h)
 h.set_cpd(pf.IndependentEvidence(
     baseline=0.05,
-    likelihood_ratios={arg_a: 8.0, arg_b: 6.0},
+    weights={arg_a: log2(8.0), arg_b: log2(6.0)},
     gates=[pf.Gate(u1, modulates=arg_a), pf.Gate(u2, modulates=arg_b)],
 ))
 for label, s1, s2 in (("neither fires", False, False), ("U1 fires    ", True, False),

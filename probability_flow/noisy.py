@@ -41,7 +41,7 @@ class _NoisyCPD(CPD):
     Not called a gate, deliberately. The literature says "noisy-OR gate" in the
     logic-circuit sense, and this class was briefly _NoisyGate for that reason.
     But Gate already means something else here and the two are unrelated: a Gate
-    is an annotation on an edge, selecting which likelihood ratio another edge
+    is an annotation on an edge, selecting which weight another edge
     uses, and it produces no probability of its own. This is a CPD; it gates
     nothing.
 

@@ -7,6 +7,8 @@ stays legal. See "Specified but NOT EMITTED" in docs/causal-graph-format.md.
 """
 
 
+from math import log2
+
 import probability_flow
 from probability_flow import (
     CPT,
@@ -95,8 +97,11 @@ def build() -> CausalGraph:
                 "Someone had to be inside, and the drawer had to be reachable.")
     exactly_one.causes(taken)
     unlocked.causes(taken)
+    # Weights are in BITS. These were authored as odds ratios before the unit
+    # changed -- 6.0 and 3.5 -- and are converted here rather than replaced with
+    # round bit values, so the document still carries the numbers somebody chose.
     taken.set_cpd(IndependentEvidence(baseline=0.02,
-        likelihood_ratios={exactly_one: 6.0, unlocked: 3.5},
+        weights={exactly_one: log2(6.0), unlocked: log2(3.5)},
     ))
 
     # -- INDEPENDENT_EVIDENCE WITH a gate ----------------------------------
@@ -133,15 +138,16 @@ def build() -> CausalGraph:
     ines_says.causes(ines_account)
     ines_eyesight.causes(ines_account)
     ines_account.set_cpd(IndependentEvidence(baseline=0.10,
-        likelihood_ratios={ines_says: 8.0},
-        gates=[Gate(ines_eyesight, modulates=ines_says, lr_when_gated=1.0)],
+        weights={ines_says: log2(8.0)},
+        # hard gating is 0.0 bits exactly, where it used to be a ratio of 1.0
+        gates=[Gate(ines_eyesight, modulates=ines_says, weight_when_gated=0.0)],
     ))
     # drawer_open's structure is complete only now, so its CPD is written once
     # over all three parents. Structure before parameters.
     ines_account.causes(drawer_open)
     drawer_open.set_cpd(IndependentEvidence(baseline=0.15,
-        likelihood_ratios={dara_says: 9.0, ines_account: 5.0},
-        gates=[Gate(dara_owes, modulates=dara_says, lr_when_gated=1.0)],
+        weights={dara_says: log2(9.0), ines_account: log2(5.0)},
+        gates=[Gate(dara_owes, modulates=dara_says, weight_when_gated=0.0)],
     ))
 
     # -- a directly OBSERVED ordinary variable -----------------------------

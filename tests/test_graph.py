@@ -1,3 +1,5 @@
+from math import log2
+
 import pytest
 
 from probability_flow import CausalGraph, Table, Variable, logical
@@ -87,7 +89,7 @@ def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
     a.set_prior(0.3)
     b.set_prior(0.4)
     g.add_edge(a, c)
-    c.set_cpd(IndependentEvidence(baseline=0.05, likelihood_ratios={a: 9.0}))
+    c.set_cpd(IndependentEvidence(baseline=0.05, weights={a: log2(9.0)}))
     before = float(c.posterior())
 
     with pytest.warns(UserWarning, match="was EXTENDED"):
@@ -96,7 +98,7 @@ def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
     assert c.parents == (a, b)
     g.check()                                     # no CPD was lost
     assert float(c.posterior()) == before       # and no answer moved
-    assert c.cpd.likelihood_ratio(b) == 1.0
+    assert c.cpd.weight(b) == 0.0
 
 
 def test_And_and_Or_EXTEND_when_a_constituent_is_added():

@@ -11,6 +11,8 @@ the original specification directly and comparing.
 """
 
 
+import math
+
 import probability_flow
 from probability_flow import (
     CausalGraph,
@@ -41,6 +43,17 @@ REPORTS = {
 
 def _odds(p):
     return p / (1 - p)
+
+
+def _bits(odds_ratio):
+    """A weight: how far the child's log-odds move, in BITS.
+
+    The spec is a table of conditionals, so the ratio comes first and the weight
+    is its log2. Gate weights SUBTRACT rather than divide, because that is what
+    the change of unit does to a replacement: in a ratio the gated edge's own
+    contribution is divided out, in bits it is subtracted.
+    """
+    return math.log2(odds_ratio)
 
 
 def build() -> CausalGraph:
@@ -97,12 +110,17 @@ def build() -> CausalGraph:
             "extent the device was working.")
     V.causes(R)
     C.causes(R)
+    # The original specification is a table of conditionals, so each edge's odds
+    # ratio is derived from it and then expressed as a WEIGHT: its log2, in bits.
+    # Derived rather than written as a bit literal, so the document stays a
+    # function of Gabriel's figures and not of an arithmetic step done by hand.
     base = R_GIVEN_VC[0]
-    lr_c = _odds(R_GIVEN_VC[1]) / _odds(base)
+    w_c = _bits(_odds(R_GIVEN_VC[1]) / _odds(base))
     R.set_cpd(IndependentEvidence(baseline=base,
-        likelihood_ratios={V: _odds(R_GIVEN_VC[2]) / _odds(base), C: lr_c},
+        weights={V: _bits(_odds(R_GIVEN_VC[2]) / _odds(base)), C: w_c},
         gates=[Gate(C, modulates=V,
-                    lr_when_gated=_odds(R_GIVEN_VC[3]) / _odds(base) / lr_c)],
+                    weight_when_gated=_bits(_odds(R_GIVEN_VC[3]) / _odds(base))
+                                      - w_c)],
     ))
 
     # every fact gets one report: a fallible statement ABOUT it, which is what

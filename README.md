@@ -316,29 +316,32 @@ probability exactly while destroying the structure.
 ```python
 alarm.set_cpd(IndependentEvidence(
     baseline=0.001,
-    likelihood_ratios={burglary: 940.0, quake: 290.0},
+    weights={burglary: 9.876, quake: 8.179},      # bits
     gates=[Gate(grudge, modulates=burglary)],
 ))
 ```
 
-Additive in log-odds, with one edge's likelihood ratio selected by a gate:
+Additive in log-odds, with one edge's weight selected by a gate. Weights are in
+**bits**: how far the child's log-odds move when that parent goes false to true,
+holding the others fixed. Zero contributes nothing; negative is evidence
+*against*.
 
 ```
 logit P(child) = logit(baseline) + SUM_i s_i log LR_i
                                  + s_A log( gate ? LR'_A : LR_A )
 ```
 
-**Hard gating is `lr_when_gated=1.0`, not `0`.** The gated edge contributes nothing,
+**Hard gating is `weight_when_gated=0.0`.** The gated edge contributes nothing,
 which is what removing a reason means — an undercutter does not make a conclusion
-impossible. `0` is refused: it would mean `log 0`, and a `-inf` meeting a `+inf`
-from another edge is `nan`. The form never needs a zero, so that path does not
-exist here.
+impossible. When this parameter held a ratio its neutral value was `1.0` and `0`
+was refused, because `log 0` is `-inf` and a `-inf` meeting a `+inf` from another
+edge is `nan`. In bits the parameter is already in log space, so the neutral
+value *is* zero and the pathological one does not exist.
 
-**A gate is a multiplexer, not an attenuator.** `lr_when_gated`
-*replaces* the edge's
-LR rather than scaling it, so `LR' > LR` **strengthens** the edge and
-`LR' < 1 < LR` **reverses** it. Gating generalises undercutting rather than only
-weakening it.
+**A gate is a multiplexer, not an attenuator.** `weight_when_gated` *replaces*
+the edge's weight rather than scaling it, so a larger magnitude **strengthens**
+the edge and the opposite sign **reverses** it. Gating generalises undercutting
+rather than only weakening it.
 
 **One gate per EDGE, not per node.** `gates` takes a list, so "A supports H but
 is undercut by U1; B supports H but is undercut by U2" is written directly — it
@@ -365,7 +368,7 @@ default, so every input carries a number. A key may also be a
 `(variable, when)` pair, where `when` must be hashable — a tuple, not a set.
 
 `IndependentEvidence` keeps its parent list implicit too: the inputs are the
-keys of `likelihood_ratios` plus any gate source, and a gate source joins
+keys of `weights` plus any gate source, and a gate source joins
 automatically with `LR 1.0`, which is what "contributes no evidence of its own,
 gating only" means.
 

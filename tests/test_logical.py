@@ -127,7 +127,7 @@ def test_leak_zero_completes_the_deduction_exactly():
 
 
 def test_leak_caps_the_deduction_in_bits():
-    """Strength of a completed definition caps at log2(prior / leak)."""
+    """Strength of a completed definition caps at math.log2(prior / leak)."""
     p = 0.001
     for leak in (1e-9, 1e-6):
         g = CausalGraph('and')
@@ -444,7 +444,7 @@ def test_the_asymmetry_with_an_unrevealed_CAUSE():
     y = cg.add_variable("Y")
     x.causes(y)
     y.set_cpd(IndependentEvidence(baseline=shifted,
-                                  likelihood_ratios={x: 4.0}))
+                                  weights={x: math.log2(4.0)}))
     assert float(y.posterior({x: False})) == pytest.approx(shifted)
 
     # the constituent side: the term is simply gone

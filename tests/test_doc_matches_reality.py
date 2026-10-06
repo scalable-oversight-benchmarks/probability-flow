@@ -327,7 +327,7 @@ def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
         "prior",
         # --- retired names, mentioned on purpose in the versioning note so a
         # reader can recognise a document written against the old spelling ---
-        "weights", "weight", "definition", "all",
+        "likelihood_ratios", "lr_when_gated", "definition", "all",
         # --- REAL fields that are absent from both documents, for reasons the
         # format states. Each is disclosed in the doc and tested elsewhere. ---
         # of `noisy_and` / `noisy_or`, which "Specified but NOT EMITTED" says

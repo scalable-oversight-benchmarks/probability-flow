@@ -1,10 +1,10 @@
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "name": "Did the car exceed the speed limit?",
   "hypothesis": "v4",
   "produced_by": {
-    "library": "probability-flow 1.2.0",
+    "library": "probability-flow 1.3.0",
     "generator": "examples/speeding_camera.py",
     "source": "elicit/docs/speeding_figures.pdf + speeding_camera_game.html"
   },
@@ -205,15 +205,15 @@
           "v3"
         ],
         "baseline": 0.02,
-        "likelihood_ratios": {
-          "v2": 1.5154639175257731,
-          "v3": 1.0
+        "weights": {
+          "v2": 0.5997595026492366,
+          "v3": 0.0
         },
         "gates": [
           {
             "source": "v3",
             "modulates": "v2",
-            "lr_when_gated": 441.00000000000006
+            "weight_when_gated": 8.784634845557521
           }
         ]
       }

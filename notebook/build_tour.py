@@ -51,6 +51,7 @@ rather than the cause.
 py("""
 import pathlib
 import sys
+from math import log2
 
 root = next((p for p in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]
              if (p / "probability_flow" / "__init__.py").exists()), None)
@@ -227,7 +228,7 @@ md("""
 
 **Extend where the extension is the identity; clear where it is not.** An
 additive form is `logit p = logit p0 + sum_i s_i log LR_i`, so a new parent is a
-new term and `log 1 = 0` — it joins with an LR of `1.0`, contributes nothing,
+new term — it joins at a weight of `0.0` bits, contributes nothing,
 and every answer the CPD gave before is unchanged. Nothing is lost, so nothing is
 destroyed:
 """)
@@ -238,7 +239,7 @@ d1, d2 = demo_ext.add_variable("d1"), demo_ext.add_variable("d2")
 d1.set_prior(0.3); d2.set_prior(0.4)
 kid = demo_ext.add_variable("kid")
 d1.causes(kid)
-kid.set_cpd(IndependentEvidence(baseline=0.05, likelihood_ratios={d1: 9.0}))
+kid.set_cpd(IndependentEvidence(baseline=0.05, weights={d1: log2(9.0)}))
 before = float(kid.posterior())
 
 with warnings.catch_warnings(record=True) as caught:
@@ -247,7 +248,7 @@ with warnings.catch_warnings(record=True) as caught:
 print(caught[0].message)
 print()
 print(f"P(kid) before {before:.6f}, after {float(kid.posterior()):.6f}")
-print("LR of the new parent:", kid.cpd.likelihood_ratio(d2))
+print("weight of the new parent, in bits:", kid.cpd.weight(d2))
 """)
 
 md("""
@@ -600,16 +601,16 @@ for v in (intrusion, maintenance, calibrated):
 
 alert.set_cpd(IndependentEvidence(
     baseline=0.02,          # a PROBABILITY: P(alert) with every cause false
-    likelihood_ratios={intrusion: 60.0, maintenance: 4.0, calibrated: 1.0},
+    weights={intrusion: log2(60.0), maintenance: log2(4.0), calibrated: log2(1.0)},
 ))
 for assignment, dist in alert.cpd.as_table().rows():
     print(assignment, "->", f"{dist[1]:.6f}")
 """)
 
 md("""
-`calibrated` carries `LR = 1.0`, which means it contributes nothing on its own.
+`calibrated` carries a weight of `0.0` bits, which means it contributes nothing on its own.
 That is the usual shape for a parent that exists to *gate* another edge, and it
-gets its job in §8. **The inputs are the keys of `likelihood_ratios`**, so an
+gets its job in §8. **The inputs are the keys of `weights`**, so an
 input that does nothing has to be written down rather than omitted — an absent
 key is an absent input, not a silent default.
 
@@ -802,24 +803,30 @@ intrusion_g.set_prior(0.05); maintenance_g.set_prior(0.20); calibrated_g.set_pri
 for v in (intrusion_g, maintenance_g, calibrated_g):
     v.causes(alert_g)
 
-def alert_cpd(gate_lr):
+def alert_cpd(gate_w):
     return IndependentEvidence(baseline=0.02,
-        likelihood_ratios={intrusion_g: 3.0, maintenance_g: 4.0},       # uncalibrated strength
-        gates=[Gate(calibrated_g, modulates=intrusion_g, lr_when_gated=gate_lr)],
+        weights={intrusion_g: log2(3.0), maintenance_g: log2(4.0)},       # uncalibrated strength
+        gates=[Gate(calibrated_g, modulates=intrusion_g, weight_when_gated=gate_w)],
     )
 """)
 
 md("""
-**Hard gating is `lr_when_gated=1.0`, not `0`.** The gated edge then contributes
+**Hard gating is `weight_when_gated=0.0`.** The gated edge then contributes
 nothing, which is what *removing a reason* means — an undercutter does not make
-the conclusion impossible. `0` would mean `log 0`, and a `-inf` meeting a `+inf`
-from another edge is `nan`; the form never needs a zero, so that path does not
-exist:
+the conclusion impossible.
+
+This used to be the awkward corner of the API. When the parameter held a ratio,
+the neutral value was `1.0` and `0` had to be **refused**, because `log 0` is
+`-inf` and a `-inf` meeting a `+inf` from another edge is `nan`. In bits the
+parameter is already in log space: the neutral value *is* zero, and the only
+thing left to refuse is an infinity.
 """)
 
 py("""
+print("hard gating, w' = 0.0:",
+      Gate(calibrated_g, modulates=intrusion_g, weight_when_gated=0.0))
 try:
-    Gate(calibrated_g, modulates=intrusion_g, lr_when_gated=0.0)
+    Gate(calibrated_g, modulates=intrusion_g, weight_when_gated=float("-inf"))
 except ValueError as e:
     print(e)
 """)
@@ -833,7 +840,7 @@ observation moves you** — in both directions.
 """)
 
 py("""
-for label, w in (("hard  (1.0)", 1.0), ("soft  (60.0)", 60.0)):
+for label, w in (("hard  (0.00 bits)", 0.0), ("soft  (5.91 bits)", log2(60.0))):
     alert_g.set_cpd(alert_cpd(w))
     base = float(intrusion_g.posterior())
     on = float(intrusion_g.posterior({alert_g: True, calibrated_g: True}))
@@ -844,7 +851,7 @@ for label, w in (("hard  (1.0)", 1.0), ("soft  (60.0)", 60.0)):
 
 md("""
 With the hard gate, calibration only ever *subtracts* — an alert from a
-calibrated detector is worth nothing, because that is what `lr_when_gated=1.0`
+calibrated detector is worth nothing, because that is what `weight_when_gated=log2(1.0)`
 means.
 With the soft gate the same alert is strong evidence when calibrated and weak
 evidence when not. The hard gate has no way to express that: it has one setting
@@ -857,8 +864,9 @@ claim about the ontology:
 py("""
 try:
     IndependentEvidence(baseline=0.02,
-                        likelihood_ratios={intrusion_g: 3.0},
-                        gates=[Gate(calibrated_g, modulates=calibrated_g, lr_when_gated=2.0)])
+                        weights={intrusion_g: log2(3.0)},
+                        gates=[Gate(calibrated_g, modulates=calibrated_g,
+                                    weight_when_gated=log2(2.0))])
 except ValueError as e:
     print(e)
 """)
@@ -869,8 +877,8 @@ Put the real gated CPD on the main graph:
 
 py("""
 alert.set_cpd(IndependentEvidence(baseline=0.02,
-    likelihood_ratios={intrusion: 3.0, maintenance: 4.0},
-    gates=[Gate(calibrated, modulates=intrusion, lr_when_gated=60.0)],
+    weights={intrusion: log2(3.0), maintenance: log2(4.0)},
+    gates=[Gate(calibrated, modulates=intrusion, weight_when_gated=log2(60.0))],
 ))
 float(intrusion.posterior({alert: True, calibrated: True}))
 """)
@@ -1335,8 +1343,8 @@ either.set_cpd(logical.Or(over=[U1, U2]))
 H = idiom.add_variable("H")
 A.causes(H); either.causes(H)
 H.set_cpd(IndependentEvidence(baseline=0.05,
-                              likelihood_ratios={A: 8.0},
-                              gates=[Gate(either, modulates=A, lr_when_gated=1.0)]))
+                              weights={A: log2(8.0)},
+                              gates=[Gate(either, modulates=A, weight_when_gated=log2(1.0))]))
 
 for u1, u2 in ((False, False), (True, False), (False, True), (True, True)):
     obs = {A: True, U1: u1, U2: u2}
@@ -1359,9 +1367,9 @@ h2 = direct.add_variable("H")
 for v in (a2, b2, u1, u2):
     v.causes(h2)
 h2.set_cpd(IndependentEvidence(baseline=0.05,
-                               likelihood_ratios={a2: 8.0, b2: 6.0},
-                               gates=[Gate(u1, modulates=a2, lr_when_gated=1.0),
-                                      Gate(u2, modulates=b2, lr_when_gated=1.0)]))
+                               weights={a2: log2(8.0), b2: log2(6.0)},
+                               gates=[Gate(u1, modulates=a2, weight_when_gated=log2(1.0)),
+                                      Gate(u2, modulates=b2, weight_when_gated=log2(1.0))]))
 for label, s1, s2 in (("neither fires", False, False),
                       ("U1 fires     ", True, False),
                       ("U2 fires     ", False, True),
@@ -1445,7 +1453,7 @@ net = loop.add_variable("outbound traffic is high")
 for child, base, w_i, w_m in ((siem, 0.02, 40.0, 5.0), (net, 0.05, 12.0, 9.0)):
     intr2.causes(child); maint2.causes(child)
     child.set_cpd(IndependentEvidence(baseline=base,
-                                      likelihood_ratios={intr2: w_i, maint2: w_m}))
+                                      weights={intr2: w_i, maint2: w_m}))
 
 print("the DAG is acyclic, but undirected it is a 4-cycle:")
 print("   intrusion -> SIEM  <- maintenance -> traffic <- intrusion")

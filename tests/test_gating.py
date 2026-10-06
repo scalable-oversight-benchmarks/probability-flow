@@ -3,6 +3,9 @@
 Split out when the one-gate-per-node rule was relaxed to one-gate-per-edge.
 """
 
+import math
+from math import log2
+
 import pytest
 
 from probability_flow import CausalGraph
@@ -10,7 +13,7 @@ from probability_flow import CausalGraph
 # -- the relaxation: one gate per EDGE, not per node -------------------------
 
 
-def _two_undercutters(w1=1.0, w2=1.0):
+def _two_undercutters(w1=0.0, w2=0.0):
     from probability_flow import Gate, IndependentEvidence
 
     g = CausalGraph("two undercutters")
@@ -22,9 +25,9 @@ def _two_undercutters(w1=1.0, w2=1.0):
     for v in (a, b, u1, u2):
         v.causes(h)
     h.set_cpd(IndependentEvidence(baseline=0.05,
-        likelihood_ratios={a: 8.0, b: 6.0},
-        gates=[Gate(u1, modulates=a, lr_when_gated=w1),
-               Gate(u2, modulates=b, lr_when_gated=w2)]))
+        weights={a: log2(8.0), b: log2(6.0)},
+        gates=[Gate(u1, modulates=a, weight_when_gated=w1),
+               Gate(u2, modulates=b, weight_when_gated=w2)]))
     return g, (a, b, u1, u2), h
 
 
@@ -62,7 +65,7 @@ def test_two_gates_on_the_SAME_edge_are_refused():
     for v in (a, u1, u2):
         v.causes(h)
     with pytest.raises(ValueError, match="One gate per EDGE"):
-        IndependentEvidence(baseline=0.05, likelihood_ratios={a: 8.0},
+        IndependentEvidence(baseline=0.05, weights={a: log2(8.0)},
                             gates=[Gate(u1, modulates=a), Gate(u2, modulates=a)])
 
 
@@ -76,7 +79,7 @@ def test_one_source_may_gate_two_different_edges():
     h = g.add_variable("H")
     for v in (a, b, u):
         v.causes(h)
-    h.set_cpd(IndependentEvidence(baseline=0.05, likelihood_ratios={a: 8.0, b: 6.0},
+    h.set_cpd(IndependentEvidence(baseline=0.05, weights={a: log2(8.0), b: log2(6.0)},
         gates=[Gate(u, modulates=a), Gate(u, modulates=b)]))
     on = {a: True, b: True}
     assert float(h.posterior({**on, u: True})) == pytest.approx(0.05)
@@ -84,10 +87,18 @@ def test_one_source_may_gate_two_different_edges():
 
 
 def test_a_gate_can_strengthen_and_can_reverse_an_edge():
-    """`lr_when_gated` REPLACES the edge's LR, so gating generalises undercutting."""
+    """`weight_when_gated` REPLACES the edge's weight, so gating generalises
+    undercutting: a gate can strengthen an edge and can reverse it.
+
+    In bits the three cases read off the sign directly, which they did not when
+    this was a ratio: 0.0 neutralises, a larger magnitude strengthens, and the
+    opposite sign reverses. The numbers below are the same arithmetic as before
+    the unit changed -- log2 of 1.0, 30.0 and 0.1 -- so the posteriors are
+    unchanged and this test still pins the figures it always did.
+    """
     from probability_flow import Gate, IndependentEvidence
 
-    def with_gate(gate_lr):
+    def with_gate(gated_weight):
         g = CausalGraph("strengthen")
         a, u = g.add_variable("A"), g.add_variable("U")
         a.set_prior(0.5)
@@ -95,31 +106,35 @@ def test_a_gate_can_strengthen_and_can_reverse_an_edge():
         h = g.add_variable("H")
         a.causes(h)
         u.causes(h)
-        h.set_cpd(IndependentEvidence(baseline=0.2, likelihood_ratios={a: 3.0},
-            gates=[Gate(u, modulates=a, lr_when_gated=gate_lr)]))
+        h.set_cpd(IndependentEvidence(baseline=0.2, weights={a: log2(3.0)},
+            gates=[Gate(u, modulates=a, weight_when_gated=gated_weight)]))
         return (float(h.posterior({a: True, u: False})),
                 float(h.posterior({a: True, u: True})))
 
-    ungated, _ = with_gate(1.0)
+    ungated, _ = with_gate(0.0)
     assert ungated == pytest.approx(0.4286, abs=1e-4)
-    assert with_gate(1.0)[1] == pytest.approx(0.2)          # neutralised
-    assert with_gate(30.0)[1] == pytest.approx(0.8824, abs=1e-4)   # STRENGTHENED
-    assert with_gate(30.0)[1] > ungated
-    assert with_gate(0.1)[1] == pytest.approx(0.0244, abs=1e-4)    # REVERSED
-    assert with_gate(0.1)[1] < 0.2                          # below the baseline
+    assert with_gate(0.0)[1] == pytest.approx(0.2)          # neutralised, w' = 0
+    stronger = math.log2(30.0)
+    assert with_gate(stronger)[1] == pytest.approx(0.8824, abs=1e-4)  # STRENGTHENED
+    assert with_gate(stronger)[1] > ungated
+    reversed_ = math.log2(0.1)                              # NEGATIVE bits
+    assert reversed_ < 0.0
+    assert with_gate(reversed_)[1] == pytest.approx(0.0244, abs=1e-4)  # REVERSED
+    assert with_gate(reversed_)[1] < 0.2                    # below the baseline
 
 
 def test_several_gates_round_trip():
     from probability_flow import from_json, to_json
 
-    g, _, _ = _two_undercutters(w1=1.0, w2=12.0)
+    g, _, _ = _two_undercutters(w1=0.0, w2=math.log2(12.0))
     doc = to_json(g)
     assert '"gates"' in doc
     assert to_json(from_json(doc)) == doc
     back = from_json(doc)
     cpd = back.by_name("H").cpd
     assert len(cpd.gates) == 2
-    assert sorted(g.lr_when_gated for g in cpd.gates) == [1.0, 12.0]
+    assert sorted(g.weight_when_gated for g in cpd.gates) == [
+        0.0, math.log2(12.0)]
 
 
 def test_a_strong_node_does_not_become_absorbing():
@@ -137,7 +152,7 @@ def test_a_strong_node_does_not_become_absorbing():
     for v in parents:
         v.causes(h)
     h.set_cpd(IndependentEvidence(baseline=0.5,
-                                  likelihood_ratios={v: 1e4 for v in parents}))
+                                  weights={v: log2(1e4) for v in parents}))
 
     false_branch, _ = dict(h.cpd.as_table().rows())[(1, 1, 1, 1, 1)]
     assert false_branch > 0.0
@@ -151,7 +166,12 @@ def test_a_strong_node_does_not_become_absorbing():
 
 
 def test_the_usable_range_is_float64_wide():
-    """Roughly 740 nats rather than 37."""
+    """Roughly 740 nats rather than 37.
+
+    Written in nats because the limit is a float64 fact, and converted to the
+    weight's own unit at the call. 700 nats is about 1010 bits; stating the bits
+    directly would hide which quantity the 740 belongs to.
+    """
     from probability_flow import IndependentEvidence
 
     g = CausalGraph("wide")
@@ -161,6 +181,6 @@ def test_the_usable_range_is_float64_wide():
     a.causes(h)
     import math
     h.set_cpd(IndependentEvidence(baseline=0.5,
-                                  likelihood_ratios={a: math.exp(700)}))
+                                  weights={a: 700.0 / math.log(2.0)}))
     false_branch, _ = dict(h.cpd.as_table().rows())[(1,)]
     assert false_branch > 0.0

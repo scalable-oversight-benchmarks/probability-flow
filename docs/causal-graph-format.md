@@ -1,4 +1,4 @@
-# Causal-graph JSON format, v1.2
+# Causal-graph JSON format, v1.3
 
 *Named `causal-graph-format`, not `graph-schema`: this document says plainly
 that there is no machine-checkable schema and that validation is prose, so a
@@ -53,11 +53,11 @@ nothing may write the question down.
 ```json
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "name": "Did someone take the spare key?",
   "hypothesis": "v6",
   "produced_by": {
-    "library": "probability-flow 1.2.0",
+    "library": "probability-flow 1.3.0",
     "generator": "examples/build_example.py",
     "seed": 20260923
   },
@@ -90,6 +90,14 @@ hypothesis. Loading-but-wrong is the outcome the version series exists to preven
 
 `1.2` added `engine_config`. A `1.1.x` reader **rejects** it, loudly and by the
 strict-key rule, rather than mis-reading it.
+
+`1.3` renamed `likelihood_ratios` to `weights` and changed its unit from a raw
+odds ratio to bits. This is the mis-reading case again and the worst instance of
+it so far: a `1.2.x` reader finds no `weights` key, reads an empty dict, and —
+because the `independent_evidence` arm does not cross-check its `parents` against
+the edges — can build a CPD over the gate sources alone and answer queries about
+it. A different model, silently. A removal-and-repurposing of one field would
+have earned a minor bump on its own; this one would have earned it twice over.
 
 *An earlier version of this paragraph claimed the second case would NOT need a
 minor bump, on the grounds that a loud rejection is a safe failure. That is
@@ -285,7 +293,7 @@ In the library, the id is also the subscript key: `g["v0"]` takes an id and
 the same key the document does.
 
 **Edges are never referenced at all.** Nothing points at an edge: a gate names
-the *parent* whose likelihood ratio it selects, and the edge is implicit in (that parent →
+the *parent* whose weight it selects, and the edge is implicit in (that parent →
 this child). Pairs identify edges uniquely because a node cannot be both an
 ordinary parent and a gate for another parent of the same child — that is not
 allowed, and it is the condition that would force edge ids later if it ever
@@ -535,9 +543,9 @@ then `v3` (hour: 9/13/17). Every reference is an **id**.
  "cpd": {"type": "independent_evidence",
          "parents": ["v2", "v3"],
          "baseline": 0.02,
-         "likelihood_ratios": {"v2": 1.5154639175257731, "v3": 1.0},
+         "weights": {"v2": 0.59958, "v3": 0.0},
          "gates": [{"source": "v3", "modulates": "v2",
-                    "lr_when_gated": 441.00000000000006}]}}
+                    "weight_when_gated": 8.78460}]}}
 ```
 
 Verbatim from the speeding-camera document: `v5` is *the camera recorded a
@@ -561,25 +569,36 @@ logit P(child) = logit(baseline) + SUM_i s_i log LR_i
   > naming it after the all-false corner would name only half of what it does. The
   > word is accurate precisely because it is not only that. Note this is specific
   > to **this** parameterisation: do not carry the meaning to `baseline` elsewhere.
-- `likelihood_ratios` maps each parent to its **likelihood ratio**. A parent with
-  `1.0` contributes nothing on its own, which is the usual case for a pure gate.
+- `weights` maps each parent to its **weight, in bits**: how far the child's
+  log-odds move when that parent goes false to true, holding the others fixed. A
+  parent at `0.0` contributes nothing on its own, which is the usual case for a
+  pure gate. A **negative** weight is evidence *against*.
 
-  > **`likelihood_ratios` are RATIOS; `baseline` and `leak` are PROBABILITIES**, and they
-  > sit in the same object with nothing in the field names to say so. A ratio
-  > above `1` gives itself away — the speeding-camera document carries `441.0` —
-  > but a node whose ratios all happen to fall in `(0, 1]` reads exactly like a
-  > node of probabilities, and `1.0` is the worst case: *no effect* as a ratio,
-  > *certainty* as a probability. Every gate in both shipped documents carries
-  > `1.0` in `likelihood_ratios`. **Renaming the field to `likelihood_ratios` is the
-  > obvious fix and is proposed, not adopted** — it is a breaking change and
-  > there is a consumer mid-build.
+  > **A weight is not a likelihood ratio**, and the field used to be called one.
+  > The old name misled because `baseline + Σ sᵢwᵢ` has the same shape as the
+  > identity where log likelihood ratios sum to a posterior — but that identity
+  > is about a credence computed from a node's independent *children*, which is a
+  > different quantity at a different node. This one is a conditional log-odds
+  > ratio.
+  >
+  > **It also closes a hazard this document used to flag and could not fix.**
+  > When the field held ratios, they sat in the same object as `baseline` and
+  > `leak`, which are probabilities, with nothing in the names to say so — and
+  > `1.0` was the worst case, meaning *no effect* as a ratio and *certainty* as a
+  > probability. A weight cannot be confused with a probability: it is negative
+  > as often as not, it is unbounded, and its neutral value is `0.0`.
 - **The gate is an ordinary parent edge.** What makes it a gate is `modulates`,
-  naming the edge whose ratio it selects. That annotation is **not derivable
+  naming the edge whose weight it selects. That annotation is **not derivable
   from the numbers** — "G gates A" and "A is irrelevant" produce identical
   tables — so it is stored.
-- **Hard gating is `lr_when_gated: 1.0`, not `0`.** The gated edge then contributes
-  nothing, which is what removing a reason means. A value of `0` is refused: it
-  would mean `log 0`, and a `-inf` meeting a `+inf` from another edge is `nan`.
+- **Hard gating is `weight_when_gated: 0.0`.** The gated edge then contributes
+  nothing, which is what removing a reason means.
+
+  > This used to read *"hard gating is `1.0`, not `0`; a `0` is refused, because
+  > it would mean `log 0`, and a `-inf` meeting a `+inf` from another edge is
+  > `nan`."* The parameter is now already in log space, so the pathological value
+  > does not exist and there is nothing to refuse but an infinity. A failure mode
+  > left when the unit changed.
 - Binary child and binary gate.
 
 The `gates` field is **optional** — an ungated additive CPD is the same tag
@@ -589,10 +608,10 @@ without it.
 ordinary causal edge into the child, in this CPD's `parents`, and again inside
 `gates`. Read cold that looks like duplication; it is not. The gate *is* an
 ordinary parent — that is the whole topological claim — and the gate entry
-only adds the annotation saying which other edge it modulates. **An LR of
-`1.0` in `likelihood_ratios` means "no independent effect, gating only"**: the
-gate contributes nothing on its own and exists solely to select the other edge's
-ratio.
+only adds the annotation saying which other edge it modulates. **A weight of
+`0.0` in `weights` means "no independent effect, gating only"**: the gate
+contributes nothing on its own and exists solely to select the other edge's
+weight.
 
 > **Why a gate source appears in `parents` at all, with an LR of `1.0`.** It
 > reads oddly and it is deliberate: **a gate IS a parent, topologically.** That is
@@ -608,9 +627,9 @@ undercut by U1; B supports H but is undercut by U2" is written directly:
 
 ```json
 "gates": [{"source": "v4", "modulates": "v2",
-           "lr_when_gated": 1.0},
+           "weight_when_gated": 0.0},
           {"source": "v5", "modulates": "v3",
-           "lr_when_gated": 1.0}]
+           "weight_when_gated": 0.0}]
 ```
 
 *This relaxes an earlier rule.* The field was a single gate object (singular,
@@ -631,21 +650,23 @@ is rejected outright. **Both shipped documents contain gates**, so this is not
 hypothetical: ignoring the field silently discards an undercutter in the
 spare-key graph and the calibration multiplexer in the externally-validated one.
 
-**A gate is a multiplexer, not an attenuator.** `lr_when_gated`
-*replaces* the edge's
-likelihood ratio rather than scaling it, so gating **generalises undercutting**:
+**A gate is a multiplexer, not an attenuator.** `weight_when_gated` *replaces*
+the edge's weight rather than scaling it, so gating **generalises undercutting**:
 
 ```
-LR' = 1.0        hard gating -- the edge contributes nothing
-LR' < LR         weakened
-LR' > LR         STRENGTHENED
-LR' < 1 < LR     REVERSED -- a reason becomes a reason against
+w' = 0.0                  hard gating -- the edge contributes nothing
+|w'| < |w|                weakened
+|w'| > |w|                STRENGTHENED
+sign(w') != sign(w)       REVERSED -- a reason becomes a reason against
 ```
+
+In bits the three cases read off the sign and the magnitude directly, which they
+did not when this was a ratio and the reader had to hold `1` in mind as the
+neutral point.
 
 The speeding-camera document uses the strengthening case: calibration raises the
-speed edge from `LR 1.52` to `LR 441`. The only constraint is
-`lr_when_gated > 0`, and
-that is about `log 0` rather than about direction.
+speed edge from `0.60` bits to `8.78`. The only constraint is that
+`weight_when_gated` be finite.
 
 ### `logical`
 
@@ -983,7 +1004,7 @@ documents populate it** — library version, generating script, and the external
 source where there is one:
 
 ```json
-"produced_by": {"library": "probability-flow 1.2.0",
+"produced_by": {"library": "probability-flow 1.3.0",
                 "generator": "examples/speeding_camera.py",
                 "source": "elicit/docs/speeding_figures.pdf"}
 ```
@@ -1010,16 +1031,15 @@ probability-flow's own arithmetic.
 
 ### Not yet exercised
 
-A gate whose source **also carries its own evidence LR** — every gate in both
-documents has `1.0` in `likelihood_ratios`, i.e. is a pure gate — and any graph
+A gate whose source **also carries its own evidential weight** — every gate in
+both documents sits at `0.0` in `weights`, i.e. is a pure gate — and any graph
 larger than the examples.
 
 *Soft gates used to be on this list and should not have been.* The
-speeding-camera gate carries `lr_when_gated: 441.0`, and it is not
-merely soft but
-**enabling**: calibration raises the speed edge from `LR 1.52` to `LR 441`
-instead of removing it. That is the externally-validated document, so it is the
+speeding-camera gate carries `weight_when_gated: 8.78`, and it is not merely
+soft but **enabling**: calibration raises the speed edge from `0.60` bits to
+`8.78` instead of removing it. That is the externally-validated document, so it is the
 best-evidenced behaviour in the repository, and the doc was calling it untested.
-The spare-key document covers the hard case, `lr_when_gated: 1.0`,
+The spare-key document covers the hard case, `weight_when_gated: 0.0`,
 twice. Both
 directions of the multiplexer are exercised.

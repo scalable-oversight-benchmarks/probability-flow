@@ -28,7 +28,7 @@ import json
 from .variable import short
 
 FORMAT = "probability-flow/causal-graph"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 #: Every key a document may carry, at each level. An unknown key is REJECTED.
 #:
@@ -144,7 +144,7 @@ def _reject_unknown(spec, known, where) -> None:
 # decoration. That makes a decorator NON-DESTRUCTIVE BY CONSTRUCTION rather
 # than loudly-failing, which is the property actually wanted.
 # EDGES ARE NEVER REFERENCED. Nothing in the format points at an edge: a gate
-# names the PARENT whose likelihood ratio it selects, and the edge is implicit in
+# names the PARENT whose weight it selects, and the edge is implicit in
 # (that parent -> this child). So no edge identity scheme is needed, and one
 # should not be invented until something needs it.
 #
@@ -227,14 +227,13 @@ def _cpd_json(graph, variable) -> dict:
             "type": "independent_evidence",
             "parents": [node_ref(p) for p in cpd.parents],
             "baseline": cpd.baseline,
-            "likelihood_ratios": {node_ref(p): cpd.likelihood_ratio(p)
-                                  for p in cpd.parents},
+            "weights": {node_ref(p): cpd.weight(p) for p in cpd.parents},
         }
         if cpd.gates:
             out["gates"] = [
                 {"source": node_ref(g.source),
                  "modulates": node_ref(g.modulates),
-                 "lr_when_gated": g.lr_when_gated}
+                 "weight_when_gated": g.weight_when_gated}
                 for g in cpd.gates
             ]
         return out
@@ -585,13 +584,13 @@ def from_json(text: str):
             from .independent import Gate, IndependentEvidence
             parents = [_resolve(by_id, p, "cpd parents") for p in cpd["parents"]]
             ratios = {
-                _resolve(by_id, n, "cpd likelihood_ratios"): float(w)
-                for n, w in cpd.get("likelihood_ratios", {}).items()
+                _resolve(by_id, n, "cpd weights"): float(w)
+                for n, w in cpd.get("weights", {}).items()
             }
             gates = [
                 Gate(_resolve(by_id, gs["source"], "gate source"),
                      _resolve(by_id, gs["modulates"], "gate modulates"),
-                     float(gs.get("lr_when_gated", 1.0)))
+                     float(gs.get("weight_when_gated", 0.0)))
                 for gs in cpd.get("gates", [])
             ]
             g._set_cpd(v, IndependentEvidence(cpd["baseline"], ratios, gates))

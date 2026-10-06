@@ -20,7 +20,7 @@ Three ways to write one down, all ending in the same `Table`:
     # a CPD object, for the compact parameterised forms
     theft.set_cpd(Exactly(1, over=[alice, bob, carol]))
     alarm.set_cpd(IndependentEvidence(alarm, [burglary, quake], baseline=0.001,
-                                      likelihood_ratios={burglary: 940.0}))
+                                      weights={burglary: 9.88}))
 
 Compact forms subclass `CPD` and materialise to the same rows via `as_table()`,
 so each can be tested against the table it claims to abbreviate.
@@ -102,7 +102,7 @@ class CPD(ABC):
 
     #: Whether a new parent can be added to this CPD WITHOUT CHANGING WHAT IT
     #: SAYS. That is the test, and it is not a taste call: an additive form
-    #: extended with LR 1.0 is the identity, so every existing answer survives,
+    #: extended at weight 0.0 is the identity, so every existing answer survives,
     #: while a table gains rows nobody wrote and a definition gains a constituent
     #: that changes the proposition. Where no identity extension exists, the CPD
     #: is cleared with a warning rather than silently reinterpreted.
