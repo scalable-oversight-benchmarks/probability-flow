@@ -196,10 +196,33 @@ What it does already demonstrate, measured: a 60-node chain that enumeration
 refuses outright is answered by elimination, because the largest clique is 4 and
 the joint is irrelevant. That is the whole claim of D4 in one test.
 
+**The junction tree, in `junction.py`.** The cliques elimination throws away,
+kept: linked into a maximum-weight spanning tree, with messages passed inward then
+outward, after which every clique holds its own marginal. Shafer-Shenoy rather
+than Hugin, because Hugin divides by a separator potential and this library's
+factors carry structural `-inf` from every deterministic CPD, so a division is
+the one place a `nan` could be manufactured.
+
+Measured on the renderer's two graphs, all marginals:
+
+| | `n` x elimination | junction tree |
+|---|---|---|
+| dive-16, 21 nodes | 14.9 ms | **1.4 ms** |
+| forgery-30, 36 nodes | 56.7 ms | **2.7 ms** |
+
+They agree to `2.5e-16`.
+
+**One measurement retired a plan.** D1 proposed keeping the enumerator as the
+`marginals` implementation below the ceiling, on the grounds that it does every
+marginal in one pass for free. On a real graph it is 42x SLOWER than simply
+looping elimination (622 ms against 14.9 ms on dive-16). The enumerator should
+stay purely as the oracle and never be a query path.
+
 **Still to build:** the compilation step that decomposes structured CPDs into
-auxiliary nodes on a working copy (D6), the junction tree for `marginals` above the
-ceiling (D1), the rungs of the ladder below elimination (D4), and the clamp with
-its per-term provenance and contradiction detector (D5).
+auxiliary nodes on a working copy (D6), the rungs of the ladder below elimination
+(D4), and the clamp with its per-term provenance and contradiction detector (D5).
+Wiring either engine into `posterior` and `marginals` waits on D6, because a
+factor built from `cpd.rows()` is still exponential in the parent count.
 
 ## The harness
 

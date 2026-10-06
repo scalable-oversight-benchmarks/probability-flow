@@ -1,4 +1,4 @@
-"""A wide hunt for disagreement between the three inference implementations.
+"""A wide hunt for disagreement between the four inference implementations.
 
     uv run python tests/sweep.py 4000
 
@@ -55,6 +55,19 @@ def one(seed, shape):
         for state, (a, b) in zip(v.states, zip(elim[v].probabilities, want)):
             if abs(a - b) > TOLERANCE:
                 return "ELIMINATION DISAGREES", (abs(a - b), (v.name, state, a, b))
+
+    from probability_flow import junction
+    try:
+        tree = junction.marginals(g, obs)
+    except ValueError as e:
+        return "JUNCTION TREE refused where reference answered", f"{e}"
+    if set(tree) != set(g.variables):
+        return "JUNCTION TREE dropped a variable", sorted(
+            v.name for v in set(g.variables) - set(tree))
+    for v, want in expected.items():
+        for state, (a, b) in zip(v.states, zip(tree[v].probabilities, want)):
+            if abs(a - b) > TOLERANCE:
+                return "JUNCTION TREE DISAGREES", (abs(a - b), (v.name, state, a, b))
 
     worst, where = 0.0, None
     for v, want in expected.items():

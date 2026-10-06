@@ -147,6 +147,35 @@ def _factors_for(graph, fixed, skip):
     return out
 
 
+def cost(graph, query=None, observations=None) -> int:
+    """Entries in the largest factor elimination would build. No arithmetic.
+
+    What a query COSTS, answered before paying it. `MAX_JOINT_STATES` measures
+    what enumeration costs; this measures what elimination costs, and the two are
+    unrelated -- a 60-node chain is 2**60 joint states and a largest factor of 4.
+
+    `query=None` keeps every variable, which is the cost of asking for all
+    marginals rather than one.
+
+    Deliberately a NUMBER rather than a sentence. The one consumer asking for this
+    is a renderer that wants to tell a reader why a picture has no probabilities
+    on it, and it knows what that picture should say better than this module does.
+    Compare against `MAX_JOINT_STATES` and write your own line.
+
+    Note the other half of that question needs nothing from here:
+    `graph.missing_cpds()` already distinguishes a graph with no numbers yet from
+    a graph too expensive to answer.
+    """
+    graph.check()
+    fixed = _observations(graph, observations)
+    skip = {id(v) for v in _barren(graph, fixed)}
+    factors = _factors_for(graph, fixed, skip)
+    keep = () if query is None else (query,)
+    if query is None:
+        return max((len(f.log_values) for f in factors), default=1)
+    return largest_factor(graph, factors, keep=keep)
+
+
 def posterior(graph, query, observations=None) -> Distribution:
     """P(query | observations), by variable elimination.
 

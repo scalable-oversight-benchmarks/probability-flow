@@ -405,3 +405,150 @@ def test_elimination_costs_the_largest_clique_and_not_the_joint():
     assert eliminate.posterior(short, last).p_true == pytest.approx(
         last.posterior().p_true, abs=TOLERANCE
     )
+
+
+# ===========================================================================
+# The junction tree, as a FOURTH implementation. Every marginal, two passes.
+#
+# It shares the triangulation with elimination and the arithmetic with both, so
+# these tests are aimed at what is NOT shared: the clique set, the running
+# intersection property the spanning tree is supposed to give, the one-factor-
+# one-clique assignment, and the second pass.
+
+from probability_flow import junction  # noqa: E402
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_junction_tree_agrees_with_brute_force(seed):
+    g = random_graph(seed)
+    if reference_size(g) > MAX_REFERENCE_STATES:
+        pytest.skip("reference joint too large")
+    obs = random_observations(seed, g)
+    compare_marginals(seed, g, obs, lambda graph, o: junction.marginals(graph, o))
+
+
+@pytest.mark.parametrize("seed", SEEDS[:60])
+def test_the_junction_tree_agrees_when_tables_contain_exact_zeros(seed):
+    """Shafer-Shenoy was chosen over Hugin precisely so there is no division to
+    turn a structural -inf into a nan. This is the test that would catch it."""
+    g = random_graph(seed, zeros=True)
+    if reference_size(g) > MAX_REFERENCE_STATES:
+        pytest.skip("reference joint too large")
+    obs = random_observations(seed, g)
+    compare_marginals(seed, g, obs, lambda graph, o: junction.marginals(graph, o))
+
+
+@pytest.mark.parametrize("seed", SEEDS[:60])
+def test_all_three_engines_agree_variable_by_variable(seed):
+    """Enumeration, elimination and the junction tree on the same graph. They
+    share the CPD interface and nothing else, so a disagreement names its pair."""
+    g = random_graph(seed)
+    if reference_size(g) > MAX_REFERENCE_STATES:
+        pytest.skip("reference joint too large")
+    obs = random_observations(seed, g)
+    try:
+        enumerated = g.marginals(obs)
+    except ValueError as e:
+        if "probability zero" in str(e):
+            pytest.skip("impossible observations")
+        raise
+    tree = junction.marginals(g, obs)
+    for v in g.variables:
+        single = eliminate.posterior(g, v, obs)
+        assert tree[v].probabilities == pytest.approx(
+            enumerated[v].probabilities, abs=TOLERANCE), f"seed {seed}: jt vs enum, {v.name}"
+        assert single.probabilities == pytest.approx(
+            tree[v].probabilities, abs=TOLERANCE), f"seed {seed}: ve vs jt, {v.name}"
+
+
+@pytest.mark.parametrize("seed", SEEDS[:60])
+def test_the_junction_tree_answers_for_EVERY_variable(seed):
+    """D3: barren-node dropping is an invisible optimisation, not a change in
+    what the library answers. The dropped evidence nodes must come back."""
+    g = random_graph(seed)
+    if reference_size(g) > MAX_REFERENCE_STATES:
+        pytest.skip("reference joint too large")
+    obs = random_observations(seed, g)
+    try:
+        tree = junction.marginals(g, obs)
+    except ValueError as e:
+        if "probability zero" in str(e):
+            pytest.skip("impossible observations")
+        raise
+    assert set(tree) == set(g.variables), "a variable went missing"
+    for v, d in tree.items():
+        assert sum(d.probabilities) == pytest.approx(1.0, abs=1e-12), v.name
+
+
+def test_the_clique_tree_has_the_RUNNING_INTERSECTION_PROPERTY():
+    """The property that makes local message passing globally correct: for any
+    two cliques, every variable in both appears in every clique on the path
+    between them. The maximum-weight spanning tree is supposed to guarantee it,
+    and 'supposed to' is the reason this is a test.
+    """
+    from probability_flow.eliminate import _factors_for
+    from probability_flow.junction import _cliques, _tree
+
+    for seed in range(40):
+        g = random_graph(seed)
+        factors = _factors_for(g, {}, set())
+        cliques, by_id = _cliques(g, factors)
+        neighbours = _tree(cliques, g._position)
+
+        def path(a, b):
+            previous, stack, seen = {a: None}, [a], {a}
+            while stack:
+                i = stack.pop()
+                if i == b:
+                    break
+                for j in sorted(neighbours[i]):
+                    if j not in seen:
+                        seen.add(j)
+                        previous[j] = i
+                        stack.append(j)
+            out, i = [], b
+            while i is not None:
+                out.append(i)
+                i = previous[i]
+            return out
+
+        sets = [set(c) for c in cliques]
+        for i in range(len(cliques)):
+            for j in range(i + 1, len(cliques)):
+                shared = sets[i] & sets[j]
+                if not shared:
+                    continue
+                for k in path(i, j):
+                    assert shared <= sets[k], (
+                        f"seed {seed}: clique {k} on the path between {i} and "
+                        f"{j} is missing variables they share"
+                    )
+
+
+def test_the_junction_tree_handles_the_graph_enumeration_refuses():
+    """A 60-node chain: 2**60 joint states, treewidth 1."""
+    from probability_flow import CausalGraph
+
+    g = CausalGraph("long chain")
+    previous = None
+    for i in range(60):
+        v = g.add_variable(f"V{i}")
+        if previous is None:
+            v.set_prior(0.3)
+        else:
+            previous.causes(v)
+            v.set_cpd({(False,): 0.2, (True,): 0.8})
+        previous = v
+
+    with pytest.raises(ValueError, match="unobserved variables"):
+        g.marginals()
+
+    tree = junction.marginals(g)
+    assert len(tree) == 60
+    for v, d in tree.items():
+        assert sum(d.probabilities) == pytest.approx(1.0)
+    # and it agrees with elimination, which agrees with the enumerator below the
+    # ceiling, so the chain of evidence reaches all the way down
+    for v in list(g.variables)[:5]:
+        assert tree[v].probabilities == pytest.approx(
+            eliminate.posterior(g, v).probabilities, abs=TOLERANCE)
