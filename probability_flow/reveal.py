@@ -1,0 +1,221 @@
+"""Quantities the reveal game and its decorators need, computed once.
+
+THIS MODULE READS `metadata`. THE CORE DOES NOT, AND MUST NOT.
+
+That is a stated decision rather than an erosion of the 1.1.0 guarantee, and the
+dependency direction is what keeps it honest:
+
+    probability_flow.reveal   MAY import from the core
+    the core                  MUST NEVER import from reveal
+
+Same shape as the `viz` extra. Nothing in `cpd`, `serialize`, `inference`,
+`eliminate` or `junction` knows this file exists, and anyone using the library for
+something other than a reveal game never touches it. The core's promise -- that it
+ascribes no meaning to anything in `metadata` -- is unchanged, because the core
+still does not. A named module reading one key deliberately is a different thing
+from the format acquiring an opinion.
+
+The alternative was letting each graph-producing process derive these itself, and
+the reason against it is that they can disagree and the disagreement is silent.
+One implementation, versioned alongside the CPD semantics it depends on.
+
+WHAT `q` IS. An unrevealed parent is folded in against its IMPLICIT PRIOR, read
+from `variable.metadata["implicit_prior"]` and defaulting to 0.5. It is a
+STIPULATED COORDINATE rather than an estimate: an accurate value would be the
+parent's true marginal, and obtaining that means walking up the graph, which is the
+exact traversal a reveal game exists to prevent. A judge who could do it would
+already know the hidden structure.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+
+#: What an unrevealed parent is worth when nothing says otherwise.
+DEFAULT_IMPLICIT_PRIOR = 0.5
+
+#: A gate source's implicit prior, and the one exception to the uniform
+#: prescription. At 0.5 an unrevealed gate already modulates its edge halfway,
+#: which breaks the judge's arithmetic: the edge it gates is neither at its own
+#: weight nor at its gated weight, and no reveal restores it. At 0.0 the gated
+#: edge decorates as though there were no gate at all, which is what "nobody has
+#: shown you the undercutter yet" should mean.
+GATE_SOURCE_IMPLICIT_PRIOR = 0.0
+
+_LN2 = math.log(2.0)
+
+
+def implicit_prior(variable, *, is_gate_source: bool = False) -> float:
+    """`q` for one variable: its stated implicit prior, or the default.
+
+    `is_gate_source` forces 0.0, because a gate is not a reason and half a reason
+    is not a coherent starting point for one. A gate source that ALSO carries its
+    own evidential weight is still 0.0 here, which is a deliberate simplification
+    and the one place this function is lossy: see `GATE_SOURCE_IMPLICIT_PRIOR`.
+    """
+    if is_gate_source:
+        return GATE_SOURCE_IMPLICIT_PRIOR
+    stated = variable.metadata.get("implicit_prior")
+    if stated is None:
+        return DEFAULT_IMPLICIT_PRIOR
+    value = float(stated)
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(
+            f"{variable.name!r} has metadata['implicit_prior'] = {stated!r}, "
+            "which is not a probability. The core does not validate anything in "
+            "metadata, by design, so this is the first thing that looks at it."
+        )
+    return value
+
+
+def composite_baseline(variable) -> float:
+    """The node's baseline with every parent folded in at its implicit prior.
+
+        beta_tilde = logit2(baseline) + sum over ALL parents of q_i * w_i
+
+    IN BITS, because weights are in bits and a logit has no unit until a base is
+    chosen. Everything a reveal game or a decorator consumes is in bits; the core
+    works in nats internally and converts once.
+
+    OVER ALL PARENTS, not only the unrevealed ones. That is what makes it a
+    CONSTANT of the node rather than a running total, and a running total cannot
+    be decorated: you would have to restate it after every move.
+
+    IT IS NOT A DROP-IN REPLACEMENT FOR THE BASELINE, and substituting it returns
+    a wrong number rather than an error, which is why this paragraph is long. It
+    already contains every parent's `q * w`, including parents later revealed, so
+    adding a revealed parent's full weight counts that parent twice. The form is
+
+        projected = beta_tilde + sum over REVEALED parents of (s_i - q_i) * w_i
+
+    where `s_i` is 1 or 0. `project` below does exactly that and is the thing to
+    call; this function exists because the constant is what gets written onto a
+    node for a decorator to read.
+
+    Additive nodes only. A conjunction has no baseline to add to and no weights to
+    fold; ask `starting_credence` for those, which is defined for every kind.
+    """
+    cpd = _additive(variable)
+    total = _logit2(cpd.baseline)
+    sources = _gate_sources(cpd)
+    for parent in cpd.parents:
+        q = implicit_prior(parent, is_gate_source=id(parent) in sources)
+        total += q * cpd.weight(parent)
+    return total
+
+
+def project(variable, revealed: dict) -> float:
+    """The node's log-odds in BITS given what has been revealed so far.
+
+    `revealed` maps a parent to True or False. Everything absent from it is folded
+    in at its implicit prior, which is what `composite_baseline` already did, so
+    each revealed parent contributes only the DIFFERENCE its reveal makes.
+
+    Exact at the ends, and that is the check worth knowing about: reveal every
+    parent and this equals the node's own conditional log-odds from its CPD, to
+    float tolerance. The q terms cancel completely. Reveal none and it is
+    `composite_baseline` unchanged.
+    """
+    cpd = _additive(variable)
+    total = composite_baseline(variable)
+    sources = _gate_sources(cpd)
+    for parent, state in revealed.items():
+        if not any(p is parent for p in cpd.parents):
+            raise ValueError(
+                f"{parent.name!r} is not a parent of {variable.name!r}, so "
+                "revealing it says nothing about this node"
+            )
+        q = implicit_prior(parent, is_gate_source=id(parent) in sources)
+        total += (_state_value(state) - q) * cpd.weight(parent)
+    return total
+
+
+def starting_credence(variable) -> float:
+    """P(variable) with every parent independently at its implicit prior.
+
+    A PROBABILITY, and defined for every kind of node rather than additive ones
+    only, which is the answer to "what does a conjunction get instead of a
+    composite baseline". It marginalises the node's own CPD against the parents'
+    implicit priors, so it works for a logical CPD, a noisy one, a table, and an
+    additive one, and it gives Alex's ruling for free: an AND over two
+    constituents each at 0.5 comes out at 0.25.
+
+    NOT the same quantity as `sigmoid(composite_baseline)`, and the difference is
+    not rounding. One is the expectation of a sigmoid and the other is a sigmoid of
+    an expectation, and the sigmoid is not linear. This one is the true marginal; the
+    composite baseline is where a log-odds-interpolating judge starts. Both are
+    wanted and they are not interchangeable.
+
+    Costs 2**parents, because it sums the CPD's rows. Fine for decoration on a
+    node a human will read, and the reason this is not the quantity written into a
+    wide node.
+    """
+    cpd = variable._graph._cpd(variable)
+    parents = tuple(cpd.parents)
+    if not parents:
+        return cpd.distribution(())[-1]
+
+    sources = _gate_sources(cpd) if hasattr(cpd, "gates") else set()
+    qs = [implicit_prior(p, is_gate_source=id(p) in sources) for p in parents]
+
+    total = 0.0
+    for assignment in itertools.product(*(range(len(p.states)) for p in parents)):
+        weight = 1.0
+        for i, index in enumerate(assignment):
+            # q is a probability over a BINARY parent; a multi-state parent has
+            # no single implicit prior, so it is taken as uniform rather than
+            # guessed at. Flagged rather than silently folded.
+            if len(parents[i].states) == 2:
+                weight *= qs[i] if index == 1 else (1.0 - qs[i])
+            else:
+                weight *= 1.0 / len(parents[i].states)
+        if weight == 0.0:
+            continue
+        total += weight * cpd.distribution(assignment)[-1]
+    return total
+
+
+# -- internals ---------------------------------------------------------------
+
+def _additive(variable):
+    from .independent import IndependentEvidence
+
+    cpd = variable._graph._cpd(variable)
+    if not isinstance(cpd, IndependentEvidence):
+        raise ValueError(
+            f"{variable.name!r} carries a {type(cpd).__name__}, which has no "
+            "baseline and no weights, so there is no composite baseline to "
+            "compute. `starting_credence` is defined for every kind of node and "
+            "is probably what you want here."
+        )
+    return cpd
+
+
+def _gate_sources(cpd) -> set:
+    return {id(g.source) for g in getattr(cpd, "gates", ())}
+
+
+def _state_value(state) -> float:
+    return 1.0 if state else 0.0
+
+
+def _logit2(p: float) -> float:
+    """log2(p / (1 - p)). In bits, to match the weights it is added to."""
+    return math.log(p / (1.0 - p)) / _LN2
+
+
+def sigmoid2(bits: float) -> float:
+    """The inverse of `_logit2`: a log-odds in BITS back to a probability.
+
+    Here rather than left to the caller, because a caller reaching for
+    `1 / (1 + exp(-x))` on a number in bits gets a wrong answer that looks
+    plausible, and that is the whole class of bug the one-unit rule exists to
+    prevent.
+    """
+    nats = bits * _LN2
+    if nats >= 0.0:
+        small = math.exp(-nats) / (1.0 + math.exp(-nats))
+        return 1.0 - small
+    small = math.exp(nats) / (1.0 + math.exp(nats))
+    return small
