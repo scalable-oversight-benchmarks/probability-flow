@@ -80,9 +80,10 @@ class GraphSpec:
     conjunction_prob: float = 0.0
     disjunction_prob: float = 0.0
 
-    #: gating. A node can host a gate only where it is a CO-CAUSE: the gate
-    #: source and the edge it modulates are both already parents of the child.
-    gate_prob: float = 0.0
+    #: Undercutting. Rolled PER EDGE at construction, not per node: each edge
+    #: may acquire an undercutter, which is a NEW node of its own that targets
+    #: that edge. See `_place_undercutters`.
+    undercut_prob: float = 0.0
     gate_weight_bits_range: tuple[float, float] = (0.0, 1.0)
 
     #: numbers
@@ -93,9 +94,11 @@ class GraphSpec:
     activation_range: tuple[float, float] = (0.6, 0.95)   #: noisy families
     leak_range: tuple[float, float] = (0.01, 0.1)
 
-    #: virtual evidence: a false-positive anchor plus a log-uniform weight
-    evidence_fpr_range: tuple[float, float] = (0.02, 0.35)
-    evidence_bits_range: tuple[float, float] = (0.5, 4.0)
+    #: Virtual evidence, named to match the ordinary-node pair above: the
+    #: baseline sets the scale (it is P(observation | node false), so the largest
+    #: reachable LR is 1/baseline), and the weight range sets the log-LR.
+    evidence_baseline_range: tuple[float, float] = (0.02, 0.35)
+    evidence_weight_bits_range: tuple[float, float] = (0.5, 4.0)
     p_evidence_against: float = 0.25   #: P(observing it LOWERS its parent)
 
     hypothesis_name: str = "H"
@@ -255,51 +258,95 @@ def _evidence_pair(rng, spec):
     argument. `p_if_not` is never 0: deterministic virtual evidence is forbidden
     outright, and an epsilon decorates cleanly where a zero does not.
     """
-    p_if_not = rng.uniform(*spec.evidence_fpr_range)
-    bits = _log_uniform_bits(rng, *spec.evidence_bits_range,
+    p_if_not = rng.uniform(*spec.evidence_baseline_range)
+    bits = _log_uniform_bits(rng, *spec.evidence_weight_bits_range,
                              p_negative=spec.p_evidence_against)
     ceiling = math.log2(0.99 / p_if_not)
     p_if = p_if_not * 2.0 ** min(bits, ceiling)
     return min(p_if, 0.99), p_if_not
 
 
-def _draw_gates(var, parents, rng, spec, graph):
-    """Gates for one independent-evidence node, per Alex's rule (2026-10-06).
+def _place_undercutters(graph, hypothesis, edges_of, rng, spec, tags):
+    """Give some edges an undercutter, per Alex's 2026-10-06/07 specification.
 
-    A node has an opportunity to gate only where it is a CO-CAUSE: if `C` has
-    several parents, one of them can modulate the edge another one brings in.
+    This REPLACES an earlier co-cause design, in which the gate source was drawn
+    from the target's existing parents. Alex: *"well then the design is wrong. We
+    do not want the edge. Connecting the gate directly to the parent, the gate
+    only targets the edge. Topologically, it's still a child, so it's still
+    revealable."*
 
-    Drawing both ends from `C`'s EXISTING parents has a property worth naming.
-    No edge is added, so the graph's topology is identical with and without the
-    gate -- which means the loopiness hazard §6.1 inherited from the undercut
-    splice (a gate source sharing ancestry with the edge it modulates) is
-    STRUCTURALLY IMPOSSIBLE here. That hazard belongs to constructions that splice
-    a fresh gate node in; this one cannot reach it.
+    So an undercutter is a **new node**, it targets an **edge** rather than
+    contributing a cause of its own, it is not counted as ordinary fan-in, and it
+    gets its own cluster tag and a closed subcomponent of its own.
 
-    The ancestry check below is therefore NOT about loopiness. It is a modelling
-    choice: a gate source that is itself an ancestor of the parent it modulates
-    both causes that parent and modulates its effect, which is a confusing claim
-    rather than a wrong number.
+    Rolled per EDGE at construction. `H` is never gated and never a gate, so its
+    attachment edges do not roll -- Alex: *"This decision may be subject to change
+    in the future, but that's what it is now."* An edge incident to one that is
+    already gated does not roll either.
 
-    One gate per EDGE is the library's rule, so at most one gate is drawn here.
+    KNOWN DIVERGENCE, reported upward and not silently worked around: the library
+    REFUSES a gate whose source is not also a parent edge of the target, because
+    `P(target | cause, undercutter)` genuinely depends on the undercutter -- that
+    is arithmetic, not a representation choice. So the `undercutter -> target`
+    edge exists in the graph and is emitted as `kind: "causal"`, which is what
+    Alex asked not to have. What distinguishes it in the document today is that
+    the node appears as a `gates[].source` and carries weight 0.0. Resolving it
+    properly needs a format change (a distinct edge kind), which is not this
+    seat's call.
     """
-    if len(parents) < 2 or rng.random() >= spec.gate_prob:
-        return []
-    # Try several pairs: in a small graph the first draw is often the one
-    # ancestral pair, and giving up on it would make gates far rarer than
-    # gate_prob says.
-    for _ in range(8):
-        source, modulated = rng.sample(parents, 2)
-        if source.is_cause_of(modulated) or modulated.is_cause_of(source):
+    placed = []
+    touched: set = set()
+    counter: dict = {}        # per PARENT cluster, so each restarts at .0
+    for source, target in list(edges_of):
+        if source is hypothesis or target is hypothesis:
+            continue                      # H is never gated and never a gate
+        if source in touched or target in touched:
+            continue                      # no edge incident to a gated one
+        if rng.random() >= spec.undercut_prob:
             continue
-        return [Gate(source, modulates=modulated,
-                     weight_when_gated=rng.uniform(*spec.gate_weight_bits_range))]
-    return []
+
+        parent_tag = tags[target]
+        index = counter.get(parent_tag, 0)
+        counter[parent_tag] = index + 1
+        tag = f"{parent_tag}.{index}"
+        gate = graph.add_variable(f"u{len(placed)}_{target.name}")
+        tags[gate] = tag                  # its own cluster, and it is CLOSED
+        graph.add_edge(gate, target, Causal)
+        placed.append((target, gate, source))
+        touched.update((source, target))
+    return placed
 
 
-def _assign_cpd(var, rng, spec, graph, gate_sources):
-    """Give one caused node a structured CPD. Raw tables are never emitted."""
+def _assign_cpd(var, rng, spec, graph, undercutters):
+    """Give one caused node a structured CPD. Raw tables are never emitted.
+
+    `undercutters` is the list of (gate_source, modulated_parent) placed on this
+    node. A node carrying one is FORCED to independent evidence: gates live only
+    there, and a gate-targeted edge is causal by definition, so the node is
+    ordinary and was never in the definitional pool.
+    """
     parents = list(var.parents)
+    gates = [Gate(src, modulates=mod,
+                  weight_when_gated=rng.uniform(*spec.gate_weight_bits_range))
+             for src, mod in undercutters]
+    if gates:
+        # Gate sources are left OUT of `weights` rather than written as 0.0. The
+        # library derives the zero -- parents are the dict keys plus the gate
+        # sources -- and the two produce an identical document, verified. Leaving
+        # them out means a nonzero own-weight cannot be written by accident, which
+        # is the failure core traced on 2026-10-07: a gate carrying its own weight
+        # both contributes evidence AND switches the edge it modulates, so it is a
+        # wrong model, and it also makes the renderer correctly draw the gate as a
+        # second direct cause.
+        sources = {id(s) for s, _ in undercutters}
+        var.set_cpd(IndependentEvidence(
+            baseline=rng.uniform(*spec.baseline_range),
+            weights={p: _log_uniform_bits(rng, *spec.weight_bits_range,
+                                          p_negative=spec.p_attack)
+                     for p in parents if id(p) not in sources},
+            gates=gates))
+        return
+
     roll = rng.random()
     conj, disj = spec.conjunction_prob, spec.disjunction_prob
 
@@ -311,15 +358,12 @@ def _assign_cpd(var, rng, spec, graph, gate_sources):
                               for p in parents},
                              leak=rng.uniform(*spec.leak_range)))
     else:
-        gates = _draw_gates(var, parents, rng, spec, graph)
         var.set_cpd(IndependentEvidence(
             baseline=rng.uniform(*spec.baseline_range),
             weights={p: _log_uniform_bits(rng, *spec.weight_bits_range,
                                           p_negative=spec.p_attack)
                      for p in parents},
-            gates=gates,
         ))
-        gate_sources.update(g.source for g in gates)
 
 
 def _sample_world(graph, rng):
@@ -357,31 +401,49 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
     graph = CausalGraph(f"generated/{seed}")
     hypothesis = graph.add_variable(spec.hypothesis_name)
 
-    gate_sources: set = set()
+    #: cluster-membership tag per node. Dotted numeric: structure 0's nodes are
+    #: "0", an undercutter component inside it is "0.0", the next "0.1", nested
+    #: deeper "0.1.0". Chatrik reads independence straight off this instead of
+    #: recomputing it, so it has to reach the JSON.
+    tags: dict = {hypothesis: "H"}
+    built: list = []
+
     for s_index, s in enumerate(spec.structures):
         edges = _grow(s.size, rng, spec)
         causes, effects = _choose_attachments(s.size, edges, s.n, s.m, rng)
 
         local = [graph.add_variable(f"s{s_index}_v{i}") for i in range(s.size)]
+        for node in local:
+            tags[node] = str(s_index)
         for a, b in edges:
             graph.add_edge(local[a], local[b], Causal)
+            built.append((local[a], local[b]))
         for c in causes:
             graph.add_edge(local[c], hypothesis, Causal)
         for e in effects:
             graph.add_edge(hypothesis, local[e], Causal)
 
+    # Undercutters are placed on EDGES, after the topology exists and before any
+    # CPD, because a node carrying one is forced to independent evidence.
+    undercutters = _place_undercutters(graph, hypothesis, built, rng, spec, tags)
+    by_target: dict = {}
+    for target, gate, modulated in undercutters:
+        by_target.setdefault(id(target), []).append((gate, modulated))
+
     # CPDs come after every edge exists, because a CPD is over a FIXED parent set
     for var in graph.topological_order():
         if var.parents:
-            _assign_cpd(var, rng, spec, graph, gate_sources)
+            _assign_cpd(var, rng, spec, graph, by_target.get(id(var), []))
         else:
             var.set_prior(rng.uniform(*spec.prior_range))
 
-    # implicit priors: 0.5 everywhere, 0 on gate sources, none on virtual evidence
+    gate_sources = {gate for _t, gate, _m in undercutters}
     for var in graph.variables:
         if isinstance(var, Evidence):
             continue
+        # 0.5 everywhere, 0 on gate sources, never on virtual evidence
         var.metadata["implicit_prior"] = 0.0 if var in gate_sources else 0.5
+        var.metadata["cluster"] = tags.get(var, "?")
 
     graph.hypothesis = hypothesis
 
@@ -394,7 +456,11 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
         if var is hypothesis or isinstance(var, Evidence):
             continue
         p_if, p_if_not = _evidence_pair(rng, spec)
-        var.add_evidence("observation", p_if=p_if, p_if_not=p_if_not)
+        observation = var.add_evidence("observation", p_if=p_if, p_if_not=p_if_not)
+        # Virtual evidence DOES get a cluster tag, unlike implicit_prior: it is
+        # revealed with the variable it is about, so it belongs to the same
+        # cluster, and a consumer walking every variable should not meet a hole.
+        observation.metadata["cluster"] = var.metadata["cluster"]
     _observe_evidence(graph, world, rng)
 
     graph.metadata.update(seed=seed, generator="probability_flow.generate")
