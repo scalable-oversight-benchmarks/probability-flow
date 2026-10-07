@@ -16,8 +16,21 @@ The kinds here are the ones the causal formalism needs:
   together say one thing: a node's incoming edges are either all constitutive
   or none are. Mixing is what is ruled out.
 
-`Gating` is not here yet.  It is a genuinely different shape, because a gate
-targets an *edge* rather than a node.
+GATING IS A KIND OF EDGE, and it has been in the spec and in the renderer for a
+long time.  What is absent here is only an `Edge` SUBCLASS alongside the two
+above, and the reason is that a gate targets an *edge* rather than a node: it
+says which of two weights another edge uses, so it hangs off the child's CPD as
+a `Gate` object and is recovered from there.  `viz` lifts gates out of the CPDs
+when it builds a scene and draws them with their own colour and glyph, so a
+reader looking for gating finds it in `independent.py` and `viz.py` rather than
+in this file.
+
+That distinction is worth stating positively, because the earlier wording here
+-- "Gating is not here yet" -- was true of this module's class hierarchy and
+false about the model, and it was read as evidence that the format had no such
+kind.  A gating edge then got proposed as a new one, to somebody who had settled
+it long before.  A comment that is accurate about a class and wrong about the
+thing the class represents is the more expensive kind of stale.
 """
 
 from __future__ import annotations
