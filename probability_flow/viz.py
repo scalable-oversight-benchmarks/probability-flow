@@ -773,7 +773,14 @@ def layout(graph, observations=None, styles=None, style=None):
     roomy = set()
     if style.gate_glyph == "switch":
         for _s, mod, tgt, _b, _g in scene.gates:
-            roomy.update(range(layer[id(mod)], layer[id(tgt)]))
+            # ONLY THE RANK THE SWITCH IS DRAWN IN. This used to widen every rank
+            # the gated edge SPANS, which on dive-16 meant one edge crossing three
+            # ranks bought all three the allowance -- 2.85 of the 6.45 inches of
+            # clear air in that graph, for a switch that occupies one of them. The
+            # switch is drawn on the leg entering the child, so that is the only
+            # gap that needs the room; the others just have an edge passing
+            # through.
+            roomy.add(layer[id(tgt)] - 1)
     deep, run = {}, 0.0
     along = (lambda wh: wh[1]) if style.flow == "down" else (lambda wh: wh[0])
     for d in range(top + 1):
