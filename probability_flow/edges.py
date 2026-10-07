@@ -25,6 +25,17 @@ when it builds a scene and draws them with their own colour and glyph, so a
 reader looking for gating finds it in `independent.py` and `viz.py` rather than
 in this file.
 
+A WEIGHT OF ZERO ANSWERS A DRAWING QUESTION AND NOT AN IDENTITY ONE, and the two
+are easy to confuse because they look at the same number.  `viz` tests a gate
+source's own weight for ~0 to decide whether its edge should be DRAWN -- an edge
+carrying no evidence of its own is redundant next to the switch glyph, so it is
+marked inert and suppressed.  That is legitimate.  What the same zero cannot
+answer is "is this a gating edge", because an ordinary cause may honestly carry
+zero weight.  For identity the test is whether the variable appears as a
+`gates[].source` on the child's CPD, and that is unambiguous on its own with no
+reference to any weight.  One number, two questions, and it answers only the
+first.
+
 That distinction is worth stating positively, because the earlier wording here
 -- "Gating is not here yet" -- was true of this module's class hierarchy and
 false about the model, and it was read as evidence that the format had no such
