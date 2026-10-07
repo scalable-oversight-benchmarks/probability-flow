@@ -97,7 +97,13 @@ def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
 
     assert c.parents == (a, b)
     g.check()                                     # no CPD was lost
-    assert float(c.posterior()) == before       # and no answer moved
+    # To TOLERANCE rather than to the bit, and the distinction is the point. The
+    # claim is exact in arithmetic: a new parent at the identity contributes
+    # exactly zero to the sum, so the answer does not move. The BITS matched only
+    # while one engine summed one fixed set of terms; adding a parent gives
+    # elimination another factor to multiply, which reorders the summation and
+    # moves the last digit. Pinning the bits would be pinning the engine.
+    assert float(c.posterior()) == pytest.approx(before, abs=1e-14)
     assert c.cpd.weight(b) == 0.0
 
 

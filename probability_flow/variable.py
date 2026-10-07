@@ -593,10 +593,16 @@ class Variable:
     def cpd(self):
         return self.graph._cpd(self)
 
-    def posterior(self, observations=None):
-        """P(this | evidence): the graph-level `posterior(graph, this, ...)`."""
-        from .inference import _posterior
-        return _posterior(self.graph, self, observations)
+    def posterior(self, observations=None, engine=None):
+        """P(this | evidence).
+
+        `engine` picks one explicitly: see `engines`. The default comes from the
+        graph's `engine_config`, and its default is `auto`, which here means
+        variable elimination -- it touches only what the question needs and its
+        peak memory is one clique.
+        """
+        from .query import posterior
+        return posterior(self.graph, self, observations, engine=engine)
 
     def __repr__(self) -> str:
         if self.is_binary:

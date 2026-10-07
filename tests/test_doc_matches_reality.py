@@ -350,7 +350,9 @@ def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
         # the same reason as `metadata`, and neither example has a considered
         # engine configuration to state. Delete these three when the engine
         # lands and the examples carry one.
-        "engine_config", "max_log_odds", "exact",
+        "engine_config", "max_log_odds", "exact", "engine",
+        "max_factor_entries", "max_clique_entries", "max_joint_states",
+        "junction_tree", "enumeration", "elimination", "auto",
         # --- proposed future tags, named in the doc as hypotheticals ---
         "noisy_or", "noisy_and", "multi_gated_evidence", "correlated_evidence",
         "independent_evidence", "graph_schema", "causal_graph", "spare_key",

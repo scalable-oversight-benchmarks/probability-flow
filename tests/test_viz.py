@@ -63,7 +63,16 @@ def test_render_draws_every_variable_and_edge():
 
 def test_a_multi_state_variable_never_shows_a_bare_number():
     """One number on a node with three states would read as "the" probability
-    of something that has several."""
+    of something that has several.
+
+    The guarantee is unchanged; the way it is kept is not. A multi-state node
+    used to print one row per state inside its label, which is a table rather
+    than a picture and grew the node for every state it gained. It now draws one
+    stacked bar with a slice per state, and the state NAMES sit under their own
+    slices as separate text. So the assertion is that every state is named
+    somewhere and that the node's own caption carries no lone probability --
+    not that the names are inside the caption.
+    """
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
     from probability_flow import CPT, render
@@ -82,11 +91,27 @@ def test_a_multi_state_variable_never_shows_a_bare_number():
         import matplotlib.pyplot as plt
         plt.close("all")
 
-    ocean_label = next(t for t in labels if t.startswith("Ocean"))
     for state in ocean.states:
-        assert state in ocean_label
-    hurr_label = next(t for t in labels if t.startswith("Hurricane"))
-    assert hurr_label.splitlines()[1].strip() == "0.195"   # binary: one number
+        assert state in labels, f"{state!r} is drawn nowhere"
+    ocean_label = next(t for t in labels if t.startswith("Ocean"))
+    assert "\n" not in ocean_label, "a multi-state node must not carry a number"
+
+
+def test_a_binary_node_may_show_one_number():
+    """Two states have a single odds, so one number is unambiguous."""
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    from probability_flow import render
+
+    g, b, q, a = alarm()
+    try:
+        ax = render(g, probabilities="number")
+        labels = [t.get_text() for t in ax.texts]
+    finally:
+        import matplotlib.pyplot as plt
+        plt.close("all")
+    alarm_label = next(t for t in labels if t.startswith("Alarm"))
+    assert alarm_label.splitlines()[-1].strip() == "P = 0.00"
 
 
 def test_to_text_shows_every_state_of_a_multi_state_variable():

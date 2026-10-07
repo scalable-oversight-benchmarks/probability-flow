@@ -384,7 +384,7 @@ def test_elimination_costs_the_largest_clique_and_not_the_joint():
 
     every = list(g.variables)
     with pytest.raises(ValueError, match="unobserved variables"):
-        every[-1].posterior()                      # enumeration refuses: 2**60
+        every[-1].posterior(engine="enumeration")                   # 2**60
 
     answer = eliminate.posterior(g, every[-1])     # elimination does not
     assert 0.0 < answer.p_true < 1.0
@@ -403,7 +403,7 @@ def test_elimination_costs_the_largest_clique_and_not_the_joint():
         previous = v
     last = short.variables[-1]
     assert eliminate.posterior(short, last).p_true == pytest.approx(
-        last.posterior().p_true, abs=TOLERANCE
+        last.posterior(engine="enumeration").p_true, abs=TOLERANCE
     )
 
 
@@ -541,7 +541,7 @@ def test_the_junction_tree_handles_the_graph_enumeration_refuses():
         previous = v
 
     with pytest.raises(ValueError, match="unobserved variables"):
-        g.marginals()
+        g.marginals(engine="enumeration")
 
     tree = junction.marginals(g)
     assert len(tree) == 60

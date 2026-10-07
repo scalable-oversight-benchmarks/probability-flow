@@ -96,6 +96,22 @@ ENGINE_SETTINGS = {
     # not a wrong one, and an approximate answer announces itself in the
     # result's `is_exact` either way.
     "exact": ("true or false", lambda v: isinstance(v, bool)),
+    # Which engine answers. Ignorable in the strongest sense: all three agree to
+    # float tolerance, so a reader that does not know a name and falls back to
+    # `auto` returns the same number by a different route. An UNKNOWN VALUE here
+    # therefore warns rather than refusing -- see `engines.choose`, and note the
+    # asymmetry with a per-call `engine=`, which raises.
+    "engine": ("one of auto, enumeration, elimination, junction_tree",
+               lambda v: isinstance(v, str)),
+    # Budgets. They move the line between an answer and a refusal rather than
+    # changing any answer, so a consumer with its own idea of how long it will
+    # wait can say so, and this library cannot know it for them.
+    "max_factor_entries": ("a positive integer", lambda v: (
+        isinstance(v, int) and not isinstance(v, bool) and v > 0)),
+    "max_clique_entries": ("a positive integer", lambda v: (
+        isinstance(v, int) and not isinstance(v, bool) and v > 0)),
+    "max_joint_states": ("a positive integer", lambda v: (
+        isinstance(v, int) and not isinstance(v, bool) and v > 0)),
 }
 
 

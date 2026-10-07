@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import math
 
+from . import engines
 from .eliminate import _factors_for
 from .factors import Factor
 from .inference import Distribution, _barren, _observations
@@ -157,10 +158,11 @@ def marginals(graph, observations=None) -> "dict":
 
     cliques, by_id = _cliques(graph, factors)
     biggest = max((entries([by_id[vid] for vid in c]) for c in cliques), default=1)
-    if biggest > MAX_CLIQUE_ENTRIES:
+    budget = engines.limit(graph, "max_clique_entries", MAX_CLIQUE_ENTRIES)
+    if biggest > budget:
         raise ValueError(
             f"the largest clique in this graph holds {biggest:,} entries, over "
-            f"the {MAX_CLIQUE_ENTRIES:,} limit. A junction tree holds every "
+            f"the {budget:,} limit. A junction tree holds every "
             "clique at once, so this is a memory bound rather than a time one; "
             "a single posterior may still be reachable by elimination, whose "
             "peak is one clique rather than their sum."

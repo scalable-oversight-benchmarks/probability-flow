@@ -141,7 +141,13 @@ def test_noisy_or_extends_because_activation_zero_is_the_identity():
         b.causes(h)
 
     g.check()
-    assert float(h.posterior()) == before
+    # To TOLERANCE rather than to the bit, and the distinction is the point. The
+    # claim is exact in arithmetic: a new parent at the identity contributes
+    # exactly zero to the sum, so the answer does not move. The BITS matched only
+    # while one engine summed one fixed set of terms; adding a parent gives
+    # elimination another factor to multiply, which reorders the summation and
+    # moves the last digit. Pinning the bits would be pinning the engine.
+    assert float(h.posterior()) == pytest.approx(before, abs=1e-14)
     assert h.cpd.activation(b) == 0.0
     assert h.cpd.leak == 0.01
 

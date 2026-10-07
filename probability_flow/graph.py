@@ -365,15 +365,37 @@ class CausalGraph:
 
     #: asking -----------------------------------------------------------
 
-    def _posterior(self, query: Variable, observations=None):
+    def _posterior(self, query: Variable, observations=None, engine=None):
         """P(query | evidence).  The same call as `inference.posterior`."""
-        from .inference import _posterior
-        return _posterior(self, query, observations)
+        from .query import posterior
+        return posterior(self, query, observations, engine=engine)
 
-    def marginals(self, observations=None):
-        """P(v | evidence) for every variable, in one pass."""
-        from .inference import _marginals
-        return _marginals(self, observations)
+    def marginals(self, observations=None, engine=None):
+        """P(v | evidence) for every variable.
+
+        `engine` picks one explicitly: see `engines`. The default comes from
+        `engine_config`, and its default is `auto`, which here means a junction
+        tree -- every marginal from two message passes rather than one sweep each.
+        """
+        from .query import marginals
+        return marginals(self, observations, engine=engine)
+
+    def render(self, observations=None, **kwargs):
+        """Draw the graph.  Returns the matplotlib axes.  See `viz.render`.
+
+            graph.render(probabilities="bar", instruments="ring")
+            graph.render(styles={"v0": {"presence": "hidden"}})
+            graph.render(dpi=300, legend=True)
+
+        The legend is off by default: most of these go into something that
+        explains itself, and a caller who wants one asks.
+
+        A method rather than a function because the graph is the subject, not an
+        argument. `viz.render` stays importable: the optional-matplotlib guard
+        lives there, in one place, and this only forwards.
+        """
+        from .viz import render
+        return render(self, observations, **kwargs)
 
     #: queries about shape ----------------------------------------------
 

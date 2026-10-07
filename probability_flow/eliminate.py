@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 
+from . import engines
 from .factors import Factor
 from .inference import (
     Distribution,
@@ -159,10 +160,11 @@ def posterior(graph, query, observations=None) -> Distribution:
     factors = _factors_for(graph, fixed, skip)
     size = largest_factor(graph, [f.variables for f in factors],
                           keep=(query,))
-    if size > MAX_FACTOR_ENTRIES:
+    budget = engines.limit(graph, "max_factor_entries", MAX_FACTOR_ENTRIES)
+    if size > budget:
         raise ValueError(
             f"eliminating this graph would build a factor of {size:,} entries, "
-            f"over the {MAX_FACTOR_ENTRIES:,} limit. That is the largest clique "
+            f"over the {budget:,} limit. That is the largest clique "
             "rather than the whole joint, so the graph is too densely connected "
             "rather than too large: removing an edge helps where removing a "
             "variable may not."

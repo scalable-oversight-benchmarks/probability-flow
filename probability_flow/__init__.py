@@ -26,7 +26,7 @@ graph: being "the hypothesis" is a fact about the question, not about the causal
 structure.
 """
 
-from . import eliminate, junction, logical, noisy
+from . import eliminate, engines, junction, logical, noisy
 from .cpd import CPD, CPT, Table
 from .edges import Causal, Constitutive, Edge
 from .evidence import Evidence
@@ -56,6 +56,7 @@ __all__ = [
     "noisy",
     "eliminate",
     "junction",
+    "engines",
     "Logical",
     "IndependentEvidence",
     "Gate",

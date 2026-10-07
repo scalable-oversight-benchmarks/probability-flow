@@ -226,8 +226,8 @@ def _enumerate(graph, observations):
     return order, totals, evidence_total, dropped
 
 
-def _posterior(graph, query, observations=None) -> Distribution:
-    """P(query | evidence).
+def _enumerated_posterior(graph, query, observations=None) -> Distribution:
+    """P(query | evidence), by enumeration.
 
     `observations` is a dict of `{variable: state}`: what was seen. An entry of
     `None` means "treat this one as unobserved for this query", overriding
@@ -283,8 +283,13 @@ def _dropped_marginal(graph, node, totals, total) -> Distribution:
     return Distribution(node, tuple(out))
 
 
-def _marginals(graph, observations=None) -> "dict[Variable, Distribution]":
-    """P(v | evidence) for every variable `v`, in one pass."""
+def _enumerated_marginals(graph, observations=None) -> "dict[Variable, Distribution]":
+    """P(v | evidence) for every variable `v`, in one pass.
+
+    The ORACLE's marginals. Not what `graph.marginals()` calls any more: that
+    dispatches on `engine_config`, and no automatic path chooses enumeration. This
+    stays reachable as `engine="enumeration"` for anyone checking the others.
+    """
     order, totals, total, dropped = _enumerate(graph, observations)
     out = {
         v: Distribution(v, tuple(t / total for t in totals[id(v)])) for v in order

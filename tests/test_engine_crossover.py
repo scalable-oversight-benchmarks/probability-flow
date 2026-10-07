@@ -93,8 +93,8 @@ def test_the_two_ceilings_disagree_in_opposite_directions():
         wide, wide.hypothesis)
 
     with pytest.raises(ValueError, match="unobserved variables"):
-        narrow.hypothesis.posterior()          # enumeration: 2**30
-    assert 0.0 < wide.hypothesis.posterior().p_true < 1.0   # enumeration: 2**21
+        narrow.hypothesis.posterior(engine="enumeration")       # 2**30
+    assert 0.0 < wide.hypothesis.posterior(engine="enumeration").p_true < 1.0   # 2**14
 
     for g in (narrow, wide):
         assert 0.0 < eliminate.posterior(g, g.hypothesis).p_true < 1.0
@@ -119,7 +119,7 @@ def test_the_two_factor_engines_agree_to_machine_epsilon():
 
 def test_both_engines_agree_with_the_enumerator_where_it_can_run():
     g = wide_clique()
-    expected = g.marginals()
+    expected = g.marginals(engine="enumeration")
     tree = junction.marginals(g)
     for v in g.variables:
         assert tree[v].probabilities == pytest.approx(
@@ -204,7 +204,7 @@ def test_the_ORACLE_is_the_least_accurate_of_the_three_on_a_large_joint():
     exact = float(totals[1] / grand)
 
     errors = {
-        "enumerator": abs(h.posterior(obs).p_true - exact),
+        "enumerator": abs(h.posterior(obs, engine="enumeration").p_true - exact),
         "elimination": abs(eliminate.posterior(g, h, obs).p_true - exact),
         "junction tree": abs(junction.marginals(g, obs)[h].p_true - exact),
     }

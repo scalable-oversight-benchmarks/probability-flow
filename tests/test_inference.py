@@ -139,7 +139,7 @@ def test_enumeration_refuses_graphs_it_cannot_size():
         v = g.add_variable(f"V{i}")
         v.set_prior(0.5)
     with pytest.raises(ValueError, match="joint states"):
-        g.by_name("V0").posterior()
+        g.by_name("V0").posterior(engine="enumeration")
 
 
 def test_the_ceiling_counts_free_variables_and_not_observed_ones():
@@ -159,15 +159,16 @@ def test_the_ceiling_counts_free_variables_and_not_observed_ones():
         previous = v
 
     every = list(g.variables)
-    assert 0.0 < every[-1].posterior({v: True for v in every[:18]}).p_true < 1.0
+    assert 0.0 < every[-1].posterior(
+        {v: True for v in every[:18]}, engine="enumeration").p_true < 1.0
 
     # and it still refuses when they really are free
     with pytest.raises(ValueError, match="23 unobserved variables"):
-        every[-1].posterior()
+        every[-1].posterior(engine="enumeration")
 
     # the message says what to do about it
     with pytest.raises(ValueError, match="Observing more of them shrinks it"):
-        every[-1].posterior()
+        every[-1].posterior(engine="enumeration")
 
 
 def test_results_report_exactness():

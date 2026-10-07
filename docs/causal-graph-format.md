@@ -216,9 +216,14 @@ is given, and it is the only party that knows what the keys mean.
 A real validated field rather than a corner of `metadata`, because the library
 *reads* it, and `metadata` promises that the library reads nothing.
 
-**Nothing honours these yet.** The engine they configure is not written. They
-validate and round-trip today so that documents can be written against them
-before it lands; they change no number.
+**`engine` and the budgets are honoured. `max_log_odds` and `exact` are not yet**
+— the clamp and the approximate engine they configure are unbuilt, so those two
+validate and round-trip and change no number.
+
+**Leaving `engine_config` out entirely is the normal case.** Every key has a
+default and the defaults are the right answer unless a consumer has a particular
+reason otherwise, of which there are two: checking one engine against another, or
+a budget different from this library's.
 
 ### Unknown settings here are preserved and ignored, not rejected
 
@@ -263,8 +268,30 @@ answer* side of the line above, inside the container whose other keys are on the
 *changes the method* side. The two can coexist here as long as the distinction is
 made per key rather than per container.
 
+**`engine`** — which engine answers queries about this document: `auto` (the
+default), `enumeration`, `elimination` or `junction_tree`. `auto` means elimination
+for a single posterior and a junction tree for every marginal, and enumeration is
+never chosen automatically: it is the oracle, measurably the slowest and the least
+accurate of the three, and it stays selectable only so the others can be checked
+against it.
+
+An **unrecognised value warns and falls back to `auto`** rather than refusing. All
+three engines agree to float tolerance, so a reader that does not know a name
+still returns the right number by a different route, and refusing to answer a
+question it can answer correctly would be the worse failure. Note the asymmetry
+with the library's own `engine=` argument, which **raises** on a bad name: a
+document may have been written against a newer version, where a call was typed a
+moment ago.
+
+**`max_factor_entries`, `max_clique_entries`, `max_joint_states`** — budgets, one
+per engine, each a positive integer. They move the line between an answer and a
+refusal rather than changing any answer. Three rather than one because they
+measure different things: the largest clique elimination builds, every clique a
+junction tree holds at once, and the whole joint enumeration sums.
+
 **`exact`** — whether the caller requires an exact answer or will take a fast
-approximate one. Safe to ignore in the direction that matters: a reader that
+approximate one. **There is no approximate engine**, so this changes nothing
+today. Safe to ignore in the direction that matters: a reader that
 ignores `false` and answers exactly has given a better answer, not a wrong one,
 and an approximate answer announces itself in the result either way.
 
