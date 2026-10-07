@@ -489,7 +489,65 @@ def _layers(scene, mode, hypothesis=None):
     return alap, top
 
 
-def _order(scene, layer, top):
+def _branches(graph, scene):
+    """Which independent piece of the graph each node belongs to.
+
+    A BRANCH is what you get by deleting the hypothesis and asking how many
+    pieces are left -- Alex's definition, and the one the generator builds to.
+    Branches share no edges with each other by construction, so when the layout
+    interleaves them the picture asserts a connection the model does not have:
+    a diamond from one branch with a node of another sitting inside it reads as
+    one structure.
+
+    Returned as a sort key per node. The hypothesis belongs to no branch and
+    takes the mean of the ones it touches, so it sits among them rather than at
+    one end. If the document carries a cluster tag -- dotted, "0.1.0" -- its
+    leading component wins, which keeps an undercutter subcomponent inside its
+    parent's block instead of floating off as a branch of its own.
+    """
+    h = graph.hypothesis
+    nodes = [v for v in scene.nodes if v is not h]
+    nbr = {id(v): set() for v in nodes}
+    for u, v, _k, _d in scene.edges:
+        if u is h or v is h:
+            continue
+        if id(u) in nbr and id(v) in nbr:
+            nbr[id(u)].add(id(v))
+            nbr[id(v)].add(id(u))
+
+    tagged = {}
+    for v in nodes:
+        tag = (getattr(v, "metadata", None) or {}).get("cluster")
+        if isinstance(tag, str) and tag.split(".")[0].isdigit():
+            tagged[id(v)] = int(tag.split(".")[0])
+
+    key, seen, nxt = {}, set(), 0
+    for v in nodes:                        # topological order, so stable
+        if id(v) in seen:
+            continue
+        stack, piece = [id(v)], []
+        while stack:
+            k = stack.pop()
+            if k in seen:
+                continue
+            seen.add(k)
+            piece.append(k)
+            stack.extend(nbr[k] - seen)
+        index = min((tagged[k] for k in piece if k in tagged), default=None)
+        if index is None:
+            index, nxt = nxt, nxt + 1
+        for k in piece:
+            key[k] = float(index)
+    if h is not None and id(h) in {id(x) for x in scene.nodes}:
+        touching = [key[id(x)] for x in scene.nodes
+                    if x is not h and id(x) in key
+                    and any({id(a), id(b)} == {id(h), id(x)}
+                            for a, b, _k, _d in scene.edges)]
+        key[id(h)] = sum(touching) / len(touching) if touching else -1.0
+    return key
+
+
+def _order(scene, layer, top, branch=None):
     """Median sweeps plus adjacent swaps.  The graphs are small; take the best."""
     rows = {d: [] for d in range(top + 1)}
     for v in scene.nodes:
@@ -530,6 +588,19 @@ def _order(scene, layer, top):
     def key(n):
         return id(n) if not isinstance(n, tuple) else id(n)
 
+    # A dummy belongs to the branch of the edge it is standing in for. Edges do
+    # not cross branches except through the hypothesis, so the two endpoints
+    # agree except on H's own edges, where the other end decides.
+    branch = dict(branch or {})
+    for (uid, vid), chain in chains.items():
+        side = [branch[i] for i in (uid, vid) if i in branch]
+        for node in chain:
+            branch[id(node)] = max(side) if side else 0.0
+
+    def block(n):
+        """The sort key that may not decrease left to right along a level."""
+        return branch.get(key(n), 0.0)
+
     def crossings(rows):
         total = 0
         for d in range(top):
@@ -545,6 +616,14 @@ def _order(scene, layer, top):
                         total += 1
         return total
 
+    # Put every level into branch order BEFORE measuring anything. The sweeps
+    # only replace the arrangement when they beat the crossing count, so the
+    # initial one survives whenever they cannot -- and insertion order has no
+    # reason to respect the blocks. Ordering first makes the constraint hold on
+    # the baseline, and every candidate after it is block-ordered by
+    # construction.
+    for d in rows:
+        rows[d].sort(key=block)
     best = {d: list(rows[d]) for d in rows}
     best_c = crossings(best)
     for sweep in range(12):
@@ -556,7 +635,7 @@ def _order(scene, layer, top):
             def med(n):
                 xs = sorted(ref[key(m)] for m in nbr.get(key(n), []) if key(m) in ref)
                 return xs[len(xs) // 2] if xs else -1
-            rows[d] = sorted(rows[d], key=lambda n: (med(n),))
+            rows[d] = sorted(rows[d], key=lambda n: (block(n), med(n)))
         c = crossings(rows)
         if c < best_c:
             best_c, best = c, {d: list(rows[d]) for d in rows}
@@ -567,6 +646,10 @@ def _order(scene, layer, top):
         improved = False
         for d in range(top + 1):
             for i in range(len(rows[d]) - 1):
+                # only ever swap within one branch's block: the blocks' own
+                # left-to-right order is the constraint, not something to optimise
+                if block(rows[d][i]) != block(rows[d][i + 1]):
+                    continue
                 rows[d][i], rows[d][i + 1] = rows[d][i + 1], rows[d][i]
                 c = crossings(rows)
                 if c < best_c:
@@ -639,7 +722,8 @@ def layout(graph, observations=None, styles=None, style=None):
     style = style or Style()
     scene = build_scene(graph, observations, styles)
     layer, top = _layers(scene, style.layering, graph.hypothesis)
-    rows, succ, pred, chains = _order(scene, layer, top)
+    rows, succ, pred, chains = _order(scene, layer, top,
+                                      _branches(graph, scene))
     box = _sizes(scene, style)
 
     across = (lambda wh: wh[0]) if style.flow == "down" else (lambda wh: wh[1])
