@@ -249,3 +249,33 @@ def test_why_there_are_no_numbers_distinguishes_its_two_causes():
     fine = gated()
     belief, why = viz._beliefs(fine, None)
     assert belief is not None and why is None
+
+
+def test_a_supplied_axes_is_not_stretched():
+    """One data unit is one inch in BOTH directions, however the axes was made.
+
+    Every length in the drawing is in inches, and when render owns the figure
+    that premise holds for free because figsize is the layout extent. A supplied
+    axes keeps aspect "auto" unless told otherwise, and matplotlib then scales
+    each direction independently to fill its cell -- measured at a 7.6x vertical
+    stretch inside a gridspec.
+
+    It failed SILENTLY, which is why it needs a test rather than a docstring:
+    text is drawn in points and does not stretch with the boxes, so a distorted
+    graph reads as a deliberate style. It reached Alex looking merely odd.
+    """
+    _agg()
+    import matplotlib.pyplot as plt
+    g = gated()
+    try:
+        fig, axes = plt.subplots(1, 3, figsize=(18, 3))
+        g.render(ax=axes[1])
+        fig.canvas.draw()
+        ax = axes[1]
+        box = ax.get_window_extent()
+        per_x = (box.width / fig.dpi) / (ax.get_xlim()[1] - ax.get_xlim()[0])
+        per_y = (box.height / fig.dpi) / (ax.get_ylim()[1] - ax.get_ylim()[0])
+    finally:
+        plt.close("all")
+    assert per_x == pytest.approx(per_y, rel=1e-6), (
+        f"{per_y / per_x:.1f}x distortion in a supplied axes")

@@ -238,8 +238,13 @@ def wrap_to_width(s: str, size: float, target: float) -> list:
 class Style:
     """How a renderer draws.  Every knob a candidate varies lives here."""
     flow: str = "down"             # "down" | "right"
-    routing: str = "direct"        # "direct" | "curve" -- see `_curve`
-    curve: float = 0.55            # how hard a curved edge leaves along the flow
+    routing: str = "curve"         # "curve" | "direct" -- see `_curved`
+    curve: float = 0.50            # an UPPER bound on the pull; monotonicity
+                                   # usually binds first, on about nine edges in
+                                   # ten, so the shape is set by the geometry
+                                   # rather than by this number
+    attach: str = "auto"           # "auto" (bias) | "face" (always) | "ray" (never)
+    bias: float = 2.0              # exponent on the across-flow fraction; see `_shallowness`
     layering: str = "alap"         # "alap" (compact toward effects) | "asap"
     wrap: float = 1.55             # target label width, inches
     gap: float = 0.26              # minimum gap between boxes, inches
@@ -721,39 +726,115 @@ def _clip(p, q, half):
     return (p[0] + dx * t, p[1] + dy * t)
 
 
-def _curved(path, flow, strength, steps=14):
-    """An S through the waypoints: leave along the flow, bend, come back to it.
+def _curved(path, flow, strength, ends=None, steps=14):
+    """An S through the waypoints, with a boundary condition at each end.
 
-    One cubic Bezier per span, with both control points pulled along the FLOW
-    axis. That fixes the tangent at every waypoint to vertical (for a downward
-    graph), so consecutive spans meet smoothly and the last one arrives square
-    into its node -- which is the arrowhead problem solved by construction
-    rather than by aiming.
+    One cubic Bezier per span, written from the TANGENTS rather than from fixed
+    control offsets, so the direction of travel at every point is something we
+    choose:
 
-    `strength` is the whole family: 0 reproduces the straight line and 1 is as
-    hard an S as the span can hold, so a caller can tune it continuously and the
-    curve moves smoothly with its defining points.
+      at a node        radial -- along the line joining the node's centre to the
+                       point the edge touches its border
+      at a waypoint    along the flow, since a dummy has no box and no centre
 
-    Returned FLATTENED. Everything downstream -- annotation placement, the
-    crossing tests -- works on segments, and a curve that is secretly a polyline
-    keeps all of that exact instead of approximate.
+    The radial condition is what makes an arrow arrive pointing AT the node
+    instead of parallel to its edge. Pulling both controls along the flow axis
+    put every arrowhead vertical, which is right in the middle of a box and
+    wrong at a corner: an edge reaching the top-left corner curved away and came
+    in sideways. Since the touch point is itself the exit of the ray from the
+    centre, "radial" and "aimed at the centre" are the same vector, and it costs
+    one subtraction rather than a box normal.
+
+    `strength` is the family: 0 is the straight line, 1 as hard an S as the span
+    holds. Flattened on return -- annotation placement and the crossing tests
+    work on segments, and a curve that is secretly a polyline keeps them exact.
     """
+    axis = (0.0, -1.0) if flow == "down" else (1.0, 0.0)
+    tang = [axis] * len(path)
+    if ends:
+        tang[0], tang[-1] = ends
     out = [path[0]]
-    for p, q in zip(path, path[1:]):
+    for i, (p, q) in enumerate(zip(path, path[1:])):
+        span = math.hypot(q[0] - p[0], q[1] - p[1])
+        t0, t1 = tang[i], tang[i + 1]
+        # NEVER DOUBLE BACK. Along the flow the cubic's derivative is
+        #     y'(t)/3 = (1-t)^2 (P1-P0) + 2(1-t)t (P2-P1) + t^2 (P3-P2)
+        # and with both tangents pointing downstream the outer terms are already
+        # negative, so the whole thing keeps its sign as long as the middle one
+        # does: k*(t0.flow + t1.flow) <= drop. Past that the curve turns back on
+        # itself, which is what put edges on top of nodes they had no business
+        # near. The bound is exact, not a fudge: at equality the derivative
+        # touches zero and never crosses.
         if flow == "down":
-            k = (p[1] - q[1]) * strength
-            c1, c2 = (p[0], p[1] - k), (q[0], q[1] + k)
+            drop, f0, f1 = abs(q[1] - p[1]), max(0.0, -t0[1]), max(0.0, -t1[1])
         else:
-            k = (q[0] - p[0]) * strength
-            c1, c2 = (p[0] + k, p[1]), (q[0] - k, q[1])
-        for i in range(1, steps + 1):
-            s = i / steps
+            drop, f0, f1 = abs(q[0] - p[0]), max(0.0, t0[0]), max(0.0, t1[0])
+        k = min(span * strength, drop / max(f0 + f1, 1e-9))
+        c1 = (p[0] + t0[0] * k, p[1] + t0[1] * k)
+        c2 = (q[0] - t1[0] * k, q[1] - t1[1] * k)
+        for j in range(1, steps + 1):
+            s = j / steps
             m = 1 - s
             out.append((m * m * m * p[0] + 3 * m * m * s * c1[0]
                         + 3 * m * s * s * c2[0] + s * s * s * q[0],
                         m * m * m * p[1] + 3 * m * m * s * c1[1]
                         + 3 * m * s * s * c2[1] + s * s * s * q[1]))
     return out
+
+
+def _face_point(centre, half, toward, flow, inset=0.10):
+    """Where an edge meets a box, on the face it is ARRIVING THROUGH.
+
+    The corner problem was never the tangent. It was that the touch point came
+    from the line of sight -- which for a shallow edge lands on the SIDE of the
+    box -- while the direction of travel was vertical. A vertical arrival at a
+    side is a graze by construction; the two were describing different edges.
+
+    Pinning the touch point to the leading face instead makes them agree: the
+    edge arrives perpendicular to the face it actually crosses. And it restores
+    the curve, because a radial condition at both ends of a straight edge makes
+    the tangents collinear and the cubic collapses back to the straight line it
+    was meant to replace.
+    """
+    if flow == "down":
+        face = centre[1] - half[1] if toward[1] < centre[1] else centre[1] + half[1]
+        dy = toward[1] - centre[1]
+        x = centre[0] + (toward[0] - centre[0]) * ((face - centre[1]) / dy) if dy else centre[0]
+        lo, hi = centre[0] - half[0] + inset, centre[0] + half[0] - inset
+        return (min(max(x, lo), hi), face)
+    face = centre[0] + half[0] if toward[0] > centre[0] else centre[0] - half[0]
+    dx = toward[0] - centre[0]
+    y = centre[1] + (toward[1] - centre[1]) * ((face - centre[0]) / dx) if dx else centre[1]
+    lo, hi = centre[1] - half[1] + inset, centre[1] + half[1] - inset
+    return (face, min(max(y, lo), hi))
+
+
+def _shallowness(pu, pv, flow, power):
+    """How far across the flow this edge runs: 0 straight down, 1 straight across.
+
+    The ACROSS-FLOW FRACTION of the chord, raised to `power`. No knee, because a
+    threshold means every edge either side of it is treated identically and the
+    treatment switches on abruptly -- a 44-degree edge and a 46-degree one got
+    visibly different drawings for no reason in the graph. This is smooth
+    everywhere and still near zero for an edge that mostly runs with the flow:
+    at power 2 a 30-degree edge gets a quarter of the pull, not none and not
+    half.
+    """
+    dx, dy = pv[0] - pu[0], pv[1] - pu[1]
+    n = math.hypot(dx, dy)
+    if not n:
+        return 0.0
+    across = abs(dx) / n if flow == "down" else abs(dy) / n
+    return across ** power
+
+
+def _lerp(p, q, s):
+    return (p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s)
+
+
+def _unit(dx, dy):
+    n = math.hypot(dx, dy) or 1.0
+    return (dx / n, dy / n)
 
 
 def _longest(path):
@@ -1095,12 +1176,24 @@ _ARGUMENTS = {
     "flow": "flow",
     "routing": "routing",              # "direct" | "curve"
     "curve": "curve",                  # 0 is a straight line, 1 is a hard S
+    "attach": "attach",                # "auto" | "face" | "ray"
+    "bias": "bias",                    # exponent on the across-flow fraction
     "probabilities": "show_prob",      # "bar" | "number" | "none"
     "instruments": "idle_badge",       # "ring" | "weights" | "off"
     "gate": "gate_glyph",              # "switch" | "valve" | "tee" | "tap"
     "weights": "edge_labels",          # True -> "bits"
     "hypothesis": "hypothesis",        # "thick" | "blue" | "none"
     "legend": "legend",
+    # The typography knobs keep their own names on purpose. Everywhere else the
+    # outward word says what the reader sees and the inner one says how it is
+    # drawn, but these four have no such split -- and a caller composing panels
+    # at several scales needs exactly these and nothing else. Leaving them out
+    # forced that caller down to the dataclass and into writing half a call in
+    # each vocabulary.
+    "fontsize": "fontsize",
+    "wrap": "wrap",                    # target label width, inches
+    "gap": "gap",                      # least space between boxes in a rank
+    "rank_gap": "rank_gap",            # least space between ranks
     "colours": "bar_colors",
     "outcomes": "badge_outcome",
 }
@@ -1114,7 +1207,10 @@ def _style_from(style, kwargs):
     fields = dataclasses.asdict(style or Style())
     for name, value in kwargs.items():
         if name not in _ARGUMENTS:
-            raise TypeError(f"render() got an unexpected keyword argument {name!r}")
+            public = {v: k for k, v in _ARGUMENTS.items()}.get(name)
+            hint = (f"; the drawing calls that {public!r}" if public else "")
+            raise TypeError(
+                f"render() got an unexpected keyword argument {name!r}{hint}")
         field = _ARGUMENTS[name]
         fields[field] = _VALUES.get((field, value), value)
     return Style(**fields)
@@ -1194,6 +1290,16 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
         ax.figure.set_dpi(dpi)
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
+    # ONE DATA UNIT IS ONE INCH IN BOTH DIRECTIONS, ALWAYS. When render owns the
+    # figure this already holds, because figsize is the layout extent. When a
+    # caller passes `ax`, it does not: the axes keeps aspect "auto" and
+    # matplotlib scales each direction independently to fill whatever cell it
+    # was given. Measured in a gridspec, that was a 7.6x vertical stretch -- and
+    # it fails SILENTLY, because text is drawn in points and does not stretch
+    # with the boxes, so the result reads as a deliberate style rather than a
+    # bug. Every length in this module is in inches; without this line that
+    # premise is false for exactly the callers who compose figures.
+    ax.set_aspect("equal", adjustable="box")
     ax.axis("off")
     if heading:
         ax.text((x0 + x1) / 2, y1 - 0.20, heading, fontsize=style.fontsize + 3.0,
@@ -1234,11 +1340,23 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
         # node puts the arrowhead on the wrong part of the border. Clipping the
         # last leg toward the target's CENTRE is also what keeps arrowheads
         # pointing into the node rather than grazing it.
-        a = _clip(pu, mid[0] if mid else pv, (box[id(u)][0] / 2, box[id(u)][1] / 2))
-        b = _clip(pv, mid[-1] if mid else pu, (box[id(v)][0] / 2, box[id(v)][1] / 2))
-        path = [a, *mid, b]
-        if style.routing == "curve" and (id(u), id(v)) not in gated_edges:
-            path = _curved(path, style.flow, style.curve)
+        hu = (box[id(u)][0] / 2, box[id(u)][1] / 2)
+        hv = (box[id(v)][0] / 2, box[id(v)][1] / 2)
+        curving = style.routing == "curve" and (id(u), id(v)) not in gated_edges
+        ta = mid[0] if mid else pv
+        tb = mid[-1] if mid else pu
+        if not curving:
+            a, b = _clip(pu, ta, hu), _clip(pv, tb, hv)
+            path = [a, *mid, b]
+        else:
+            s = {"face": 1.0, "ray": 0.0}.get(
+                style.attach, _shallowness(pu, pv, style.flow, style.bias))
+            a = _lerp(_clip(pu, ta, hu), _face_point(pu, hu, ta, style.flow), s)
+            b = _lerp(_clip(pv, tb, hv), _face_point(pv, hv, tb, style.flow), s)
+            axis = (0.0, -1.0) if style.flow == "down" else (1.0, 0.0)
+            path = _curved([a, *mid, b], style.flow, style.curve, ends=(
+                _unit(*_lerp(_unit(a[0] - pu[0], a[1] - pu[1]), axis, s)),
+                _unit(*_lerp(_unit(pv[0] - b[0], pv[1] - b[1]), axis, s))))
         seg[(id(u), id(v))] = path
         if not drawn and style.hide_inert_gate_edge:
             continue
