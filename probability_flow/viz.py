@@ -750,7 +750,18 @@ def _curved(path, flow, strength, ends=None, steps=14):
     work on segments, and a curve that is secretly a polyline keeps them exact.
     """
     axis = (0.0, -1.0) if flow == "down" else (1.0, 0.0)
+    # A WAYPOINT LOOKS WHERE THE PATH IS GOING, not along the flow. Pinning every
+    # interior tangent to the axis made each span an independent little S that
+    # left vertically and arrived vertically, and a run of those reads as
+    # straight segments with kinks rather than as one edge -- which is what a
+    # seven-rank edge in the zoo looked like. The Catmull-Rom tangent, the
+    # direction from the previous waypoint to the next, joins them into one
+    # curve. Its flow component is positive by construction, since consecutive
+    # waypoints are on consecutive ranks, so monotonicity is untouched.
     tang = [axis] * len(path)
+    for i in range(1, len(path) - 1):
+        tang[i] = _unit(path[i + 1][0] - path[i - 1][0],
+                        path[i + 1][1] - path[i - 1][1])
     if ends:
         tang[0], tang[-1] = ends
     out = [path[0]]

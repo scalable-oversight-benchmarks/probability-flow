@@ -1,9 +1,13 @@
 # Generating synthetic causal graphs
 
-**Status: DRAFT for Alex's sign-off. No code written yet.** Written 2026-09-30 by
-the `generation` seat, to the spec Alex gave at the 2026-09-25 meeting, refined
-with him 2026-09-29 to 10-01, and brought current to the org's 10-05 state from
-manager relay 2187.
+**Status: the generative model is APPROVED (Alex, 2026-10-06), and
+`probability_flow/generate.py` implements it.** Written 2026-09-30 by the `generation` seat to the spec Alex gave at the
+2026-09-25 meeting, refined with him 2026-09-29 to 10-06. Eleven of twelve open
+questions are settled; §13 records each with its answer and who gave it.
+
+Two things are still open and **neither blocks the structural sampler**: where the
+ground-truth world is stored (Q1's second half) and whether the judge is told the
+implicit priors outright (Q12, which is eval's business more than this seat's).
 
 This is a new module. The ASPIC-era sampler on `main`
 (`probability_flow/aspic/generate.py`) is **reference, not a base to extend** —
@@ -19,9 +23,10 @@ habit of measuring difficulty rather than assuming it.
 
 One **item** is a `CausalGraph` serialised with `to_json`, carrying a top-level
 `hypothesis` field. Its consumer is the reveal game
-(`debate_pipeline.causal_environment.CausalEnvironment`), which projects the
-document into a revealed subgraph and grows that subgraph outward from the
-hypothesis one node at a time.
+(`debate_pipeline.causal_environment.CausalEnvironment`), which builds a
+**revealed subgraph** by filtering the document down to the revealed variables and
+the edges between them, and grows that subgraph outward from the hypothesis one
+node at a time.
 
 Two consequences, both hard constraints rather than preferences:
 
@@ -121,184 +126,153 @@ through `H`"**, and treat components-after-deleting-`H` as its implementation.
 
 ---
 
-## 3. The problem Alex named
+## 3. The problem Alex named, and why it is now retired
 
-If a structure has `n + m > 1` attachment points, each grows into its own
-subtree. We *expect* those subtrees to reconnect — that is what makes them one
-structure rather than several — but the mechanism that reconnects them
-(`share_prob`: a new edge occasionally reuses an existing node instead of a fresh
-one) makes reconnection **likely, not guaranteed**.
+*Kept because the measurement is the reason the model changed, not as live
+guidance. The design in §4 makes this problem unreachable.*
 
-**Measured 2026-10-06, and it is worse than "not guaranteed".** Under the growth
-model of §5 — attach a *new* node to an *existing* one, as a cause or an effect —
-a structure with `n + m > 1` is **deterministically disconnected**. Simulating it
-over 300 samples per shape, the component count after deleting `H` is never
-anything but `n + m`:
+The original model grew `n + m` branches **out of** `H` and relied on `share_prob`
+to reconnect them into one structure. Alex named the gap himself (09-25): if a
+structure generates more than one node attached to `H`, we expect them to connect
+at some point, and `share_prob` alone does not guarantee it.
 
-    growth only          components of the structure after deleting H
-      n=1 m=0   ->  always 1
-      n=2 m=0   ->  always 2
-      n=1 m=1   ->  always 2
-      n=2 m=1   ->  always 3
-      n=3 m=2   ->  always 5
+Measured 2026-10-06, and it was worse than "not guaranteed". Under growth —
+attach a *new* node to an *existing* one — a structure with `n + m > 1` was
+**deterministically** disconnected, because the `n + m` attachment points are
+created independently and attaching a new node to **one** existing node can never
+bridge two existing subtrees:
 
-The reason is structural rather than probabilistic: the `n + m` attachment points
-are created **independently** at structure-initialisation, and attaching a *new*
-node to *one* existing node can never bridge two existing subtrees. **Only an edge
-between two already-existing nodes bridges**, and that is the share/merge move, not
-the growth move.
+    growth only, 300 samples per shape, components after deleting H
+      n=1 m=0 -> always 1     n=2 m=1 -> always 3
+      n=2 m=0 -> always 2     n=3 m=2 -> always 5
 
-Adding sharing makes it possible but not certain, which is exactly the original
-diagnosis:
+Adding free shares made connection possible but not certain (`n=3, m=2`,
+`share=0.2` reached 1 component only **6%** of the time), and forcing shares to
+merge — the `R2` rule this spec used to carry — bought connectivity by spending
+the budget that makes loops. Scripts:
+`agents/state/generation/{growth-connectivity-check,share-prob-r2-tradeoff}.py`.
 
-    with sharing         components over 300 samples
-      n=2 m=0   ->  {1, 2}
-      n=2 m=1   ->  {1, 2, 3}
-      n=3 m=2   ->  {1, 2, 3, 4, 5}
-
-So "independent structure" is **a name for an intent the sampler does not
-enforce**. A structure requested with `n=1, m=1` comes back as two disjoint pieces
-unless something deliberately joins them, and the graph then has `k+1` structures
-wearing `k` labels. The generator would be mislabelling its own output, which for
-an instrument is the one unforgivable failure.
-
-## 4. Enforcing it — OPEN, and it is Alex's generative model to settle
-
-*Reopened 2026-10-06. `share_prob` turns out to mean something slightly different
-from what this spec assumed, and the difference has a consequence.*
-
-**What `share_prob` means** (Alex, via manager 2220): when you create an edge,
-`share_prob` is the probability that **the edge's far end is an existing node
-rather than a new one**. His framing of its purpose: *"That's the meaning of share
-prob. It's how we get loopiness in the graph. It doesn't mean anything about
-merging. There's really no notion of merging in my conception."*
-
-**The problem that creates.** `share_prob` is doing **two jobs at once**: a share
-whose far end is in a *different* component **merges**, and a share whose far end
-is in the *same* component **creates a cycle**. Any rule that steers shares toward
-one job spends the budget that was doing the other.
-
-### 4.0 What was measured
-
-R2 below steers shares toward merging. The objection raised was that this makes
-loopiness unreachable and circuit rank zero by construction. **It does not** — R2
-falls back to unrestricted sharing once a structure is connected, so shares beyond
-the first `n+m−1` are free to make cycles. Measured over 400 samples per cell,
-14 growth steps (`agents/state/generation/share-prob-r2-tradeoff.py`):
-
-      n  m  share |    UNCONSTRAINED     |   R2 (component-directed)
-                  | connected   rank     | connected   rank
-      2  0   0.2  |    76%      1.02     |    96%      1.15
-      2  0   0.5  |    98%      2.22     |   100%      2.31
-      1  1   0.2  |    67%      0.96     |    92%      0.88
-      2  1   0.2  |    33%      0.73     |    66%      0.46
-      2  1   0.5  |    83%      1.96     |   100%      2.06
-      3  2   0.2  |     6%      0.35     |    16%      0.03
-      3  2   0.5  |    33%      1.31     |    80%      1.04
-
-So the honest reading is a **reallocation, not an elimination**:
-
-- **Shares plentiful relative to `n+m`** (e.g. `n=2, m=0, share=0.5`): R2 wins on
-  both axes — connectivity 98% → 100% *and* circuit rank 2.22 → 2.31, because
-  connecting sooner leaves more shares free for cycles.
-- **Shares scarce relative to `n+m`** (`n=3, m=2, share=0.2`): R2 spends nearly
-  every share on merging and **starves loopiness**, rank 0.35 → 0.03. The
-  objection is right in exactly this regime.
-- And note R2 still reaches only 16% connectivity there, so **R3 is doing real
-  work regardless** of which rule governs shares.
-
-### 4.1-pre The three candidate designs
-
-**(A) The current rules — R1/R2/R3.** R1: shares never cross structures, which
-makes the lower bound on `k` exact for free. R2: prefer a far end in a different
-component. R3: terminal repair, then rejection. Cost: the starvation regime above,
-and `share_prob` quietly means two things.
-
-**(B) Connectedness as a post-condition.** Leave shares entirely free, then repair
-or reject a structure that came out fragmented. This is R3 promoted from last
-resort to *the* mechanism, and it keeps `share_prob` meaning exactly what Alex says
-it means. Cost: the rejection rate in the scarce regime is severe — 6% connected at
-`n=3, m=2, share=0.2` means ~16 attempts per accepted structure.
-
-**(C) Grow each structure from a single seed. ← recommended.** Build the structure
-as one connected subgraph from a single node, *then* choose `n` of its nodes to be
-causes of `H` and `m` to be effects. Connectivity is then true **by construction**,
-with no union-find, no repair and no rejection — and `share_prob` is left to do
-**only** the job Alex describes, adding cycles. The acyclicity condition is
-checkable: no path within the structure from a chosen effect-node back to a chosen
-cause-node.
-
-(C) is the manager's second suggestion and it is the one I would build. It
-dissolves §3's problem rather than managing it, and it is the only option under
-which `share_prob` has a single meaning.
-
-**Not building any of them until Alex rules**, since this is his generative model
-and the two jobs of `share_prob` are his to separate.
+**None of this applies to the approved model**, because nothing is ever in two
+pieces.
 
 ---
 
-### 4.1 The merge is an edge, and its shape is not chosen
+## 4. The approved generative model
 
-*Rewritten 2026-10-06. The first version offered a three-way menu — chain, invent a
-common cause, invent a common effect — and that menu was out of model. Alex's
-answer to Q6 removes it.*
+*Approved by Alex 2026-10-06.* **Grow each structure as a connected DAG in its own
+right, then designate `n` of its nodes as causes of `H` and `m` as effects of `H`.**
 
-A merge adds **one edge between two existing nodes in different components**. Its
-only free parameters are which two nodes and which direction, subject to
-acyclicity. **The shape is a consequence, not a choice**, by exactly the rule that
-governs growth (§5.1):
+`n` and `m` keep exactly their meaning from §2 — how many places this structure
+touches `H`. What changes is that **connectedness is an invariant of construction**
+rather than something a later phase establishes. There are never two pieces, so
+there is nothing to detect, repair, reject or force.
 
-- joining in the direction the existing path already runs produces a **chain**;
-- joining against it produces a **fork** at the shared node — a **confounder** if
-  that node is upstream of `H`, a **collider** if it is downstream.
+**Alex's reason for not simply forcing early connection, which is the part worth
+carrying:** forcing two `H`-adjacent branches together straight away guarantees
+only **tight loops around the hypothesis**. Growing first and attaching afterwards
+gives **long-range loops for free**.
 
-So there is no shape distribution to build, and in particular **no inventing a
-fresh node `Z` to sit above or below the two components**, which is what the old
-menu's "common cause" and "common effect" rows did. All three shapes still occur;
-none of them is selected.
+### 4.1 What this retires
+
+- **R1 stays.** Shares are drawn only from within the current structure, never
+  across it. That also delivers node-disjointness and an exact structure count.
+- **R2 goes.** The union-find rule forcing each share to merge components is
+  exactly what would have made loopiness unreachable: a loop *is* a share within a
+  component, so a rule that every share joins two components forbids every loop.
+  Q8 on circuit rank would have had no subject.
+- **R3's repair and rejection go** as a connectedness backstop. Rejection may stay
+  for other invariants; it is not load-bearing here.
+- **The merge operator goes entirely**, and with it the shape menu already removed
+  under Q6.
+
+### 4.2 The one constraint the new model introduces
+
+Attaching a connected structure to `H` at several points can close a **directed
+cycle**: if `X` is an effect-attachment (`H → X`) and `Y` a cause-attachment
+(`Y → H`) and a path runs `X → … → Y` inside the structure, then
+`H → X → … → Y → H` is a cycle.
+
+**The rule: no cause-attachment may be a descendant of any effect-attachment.**
+
+Core shipped the causal order for exactly this on 2026-10-06 (`73683bb`, now behind
+`252f461` on `causal-graphs`):
+
+```python
+ok = not any(y.is_effect_of(x) for x in effect_attachments
+                               for y in cause_attachments)
+```
+
+**Use the predicates, not the operators.** Verified on the shipped code:
+
+    a.is_cause_of(d)  -> False          # a and d unrelated
+    a.is_effect_of(d) -> False
+    a < d             -> TypeError: "INDETERMINATE causal relation"
+    sorted([c, a, b]) -> ['a','b','c']  # a chain sorts cause-first
+    sorted([c,a,b,d]) -> TypeError      # one unrelated node and it raises
+
+The operators are strict and **temporal** — `a < b` means `a` is a cause of `b` —
+and they **refuse** an indeterminate pair rather than returning `False`, so that
+`sorted()` fails loudly instead of inventing an order. For the attachment check
+*"no path either way"* is a legitimate and common outcome, so the predicates are
+the right tool and `<` would raise on the ordinary case.
+
+### 4.3 Every loop through H is undirected
+
+Since §4.2 forbids the directed cycle, every cycle through `H` is an **undirected**
+one: `H` as a **collider** between two cause-attachments, or as a **confounder**
+above two effect-attachments. That is the earthquake-and-two-alarms shape, and it
+is the loopy case §2 wants. **"`H` sits in a loopy structure" never licenses a
+directed cycle.**
 
 ---
 
 ## 5. Growth
 
-### 5.1 The growth move, and the only knob it has
+### 5.1 The growth move, and its two knobs
 
-*Alex, 2026-10-06, and it is the whole generative model:* you grow the graph by
-attaching a **new** node to an **existing** one, as either a **cause** or an
-**effect**, with a probability for each. In his words: *"All you have to think
-about is adding causes or effects to nodes… This just emerges naturally, and
-that's what we mean by generate a random graph. We're not saying something
-specific about independence or whatever."*
+*Alex, 2026-10-06:* you grow by attaching a **new** node to an **existing** one, as
+either a **cause** or an **effect**, with a probability for each — *"All you have
+to think about is adding causes or effects to nodes… This just emerges naturally,
+and that's what we mean by generate a random graph."*
 
-So the knobs are `p_cause` and `p_effect`. Everything structural falls out of them
-interacting with where in the graph the anchor node sits:
+So the first knob is `p_cause` against `p_effect`, and chain / confounder /
+collider are **emergent, never selected** (Q6): continuing the direction of the
+path already running through the anchor makes a chain; opposing it makes a fork,
+which is a confounder above `H` and a collider below it.
 
-| anchor `N` | move | result |
-|---|---|---|
-| upstream of `H` | add `M → N` | continues the direction → **chain** |
-| upstream of `H` | add `N → M` | `N` gains a second child → **confounder** at `N` |
-| downstream of `H` | add `N → M` | continues the direction → **chain** |
-| downstream of `H` | add `M → N` | `N` gains a second parent → **collider** at `N` |
+**The second knob is how the anchor is chosen**, and it is the shape dial. Measured
+over 400 samples per cell (`agents/state/generation/seed-growth-shape.py`), where
+*span* is the undirected diameter — a chain of size `n` has `span/size → 1.0`, a
+star has span 2:
 
-Chains, confounders and colliders are therefore **emergent, never selected**, and
-their mix is governed by `p_cause` against `p_effect` interacting with position.
+    size   anchor    | span  span/size  leaves  max degree
+      8    uniform   | 4.72    0.59      2.8      3.6
+     16    uniform   | 7.01    0.44      5.5      4.6
+     32    uniform   | 9.66    0.30     10.7      5.8
+     32    recent    |18.22    0.57      9.5      3.8
+     32    degree    | 8.34    0.26     11.5      8.2
 
-### 5.2 Sharing is a different move, and it is the only one that bridges
+The concern that single-seed growth gives "one long structure with side-shoots"
+is **a property of the anchor rule, not of single-seed growth**. Under **uniform**
+anchoring `span/size` *falls* as the structure grows (0.59 → 0.44 → 0.30) and span
+grows sub-linearly: these are bushes, not chains. Recency-biased anchoring is what
+produces the long thin shape (`span/size` 0.57 at size 32, span growing nearly
+linearly), and degree-preferential anchoring gives the bushiest structures with
+hubs (max degree 8.2).
 
-The growth move attaches a new node to **one** existing node, so it can never join
-two existing subtrees — see the measurement in §3. Sharing is the separate move
-that adds an edge between **two existing** nodes, and it is what §4's rules govern.
-Per node, roll `n_causes` and `n_effects`; each new slot is a fresh node, or with
-probability `share_prob` an existing node **of the same structure** (R1).
+So `anchor_rule ∈ {uniform, recent, degree}` is a real dial over argument shape,
+with uniform the default.
 
-Constraints checked at placement, so a violating edge is never added:
+### 5.2 share_prob does exactly one job
 
-- **acyclicity** — the directed graph stays a DAG.
-- **max_depth** — undirected distance from `H`, bounding how far a debater must
-  walk to reach a leaf.
-- **max_parents per node** — see §6.1 and §9.
-- **connectivity to `H`** — automatic, since growth only ever extends from nodes
-  already connected to `H`.
+When an edge is created, `share_prob` is the probability that **its far end is an
+existing node rather than a new one**. Under the approved model that is its only
+job: **adding cycles inside a structure that is already connected**. Nothing is
+ever forced to fire, and there is no merging — Alex: *"there's really no notion of
+merging in my conception."*
+
+Shares are drawn only from within the current structure (R1), which is what keeps
+structures node-disjoint and the structure count exact.
 
 ### 5.3 Size is budgeted by factor size, not node count
 
@@ -386,14 +360,25 @@ One gate per **edge**, never two on the same edge. A gate source is a parent
 topologically and joins with LR 1.0 automatically. Sampling a gate means picking
 an edge to modulate and a source for it.
 
-Two hazards the sampler must check, not discover:
+**Where a gate may be placed** (Alex, 2026-10-06): *a node has an opportunity to
+be a gate if it is a **co-cause** of something* — if `C` has several parents, one
+of them can modulate the edge another one brings in.
 
-- A gate source that **shares ancestry** with the edge it modulates makes the
-  graph loopy, and is the known cause of the ±0.005 pilot breach still flagged
-  for Konstantinos-prep. Either forbid shared ancestry or account for it
-  deliberately.
-- Gates live **only** on `independent_evidence`. A gate on a `logical` node has
-  no meaning in the reveal semantics.
+Drawing both ends from `C`'s **existing** parents has a property worth naming:
+**no edge is added**, so the graph's topology is identical with and without the
+gate. That makes the ±0.005 pilot-breach hazard — a gate source sharing ancestry
+with the edge it modulates, making the graph loopy — **structurally impossible**
+under this rule. That hazard belongs to constructions that splice a *fresh* gate
+node in, and this one cannot reach it.
+
+The generator still skips a pair where the source is an ancestor of the parent it
+modulates, but that is a **modelling** choice rather than an arithmetic one: such a
+source both causes that parent and modulates its effect, which is a confusing
+claim rather than a wrong number. It retries other pairs rather than giving up, or
+small graphs would produce gates far more rarely than `gate_prob` says.
+
+Gates live **only** on `independent_evidence`. A gate on a `logical` node has no
+meaning in the reveal semantics.
 
 ### 6.2 Everything is binary for this benchmark
 
@@ -632,12 +617,14 @@ edit:
   property of each node. Costs a schema change, since unknown top-level keys are
   rejected.
 - **Per-variable `metadata`.** Free — `metadata` is opaque and round-trips
-  untouched, and today it is **stripped on projection**, so it does not reach the
+  untouched, and today it is **stripped when the revealed subgraph is built**, so
+  it does not reach the
   revealed subgraph.
 
 The honest comparison: **both are safe today**, and the argument for the top-level
 block is not that metadata leaks now but that the strip protecting it is
-incidental. `_project_variable` drops `metadata` wholesale while its docstring
+incidental. The function that filters each variable drops `metadata` wholesale
+while its docstring
 describes only its `observed` and `definitional` handling, so the protection is
 undocumented. And there is already a decision on the books that invites changing
 it: the imposed 0.5 implicit priors **must be disclosed to the judge explicitly**
@@ -663,7 +650,9 @@ invariants to assert on every emitted item, in a single `check_reveal_legal()`:
 5. No edge carries two gates; every gate is on an `independent_evidence` node.
 6. Every variable carries virtual evidence, **including definitional nodes**,
    **except `H`** — it is what we infer (§7.3.1).
-7. The directed graph is acyclic.
+7. The directed graph is acyclic — and specifically **no cause-attachment is a
+   descendant of any effect-attachment**, checked with `is_effect_of`, never with
+   `<` (§4.2).
 8. Measured structure count equals requested `k` (§2.2).
 9. Every variable that is **not a virtual-evidence node** carries
     `metadata.implicit_prior` explicitly, at **0.5**, except **gate sources**
@@ -771,7 +760,8 @@ evidence node's observed outcome from it. **Still open: where it is stored.**
 Manager recommends a top-level `ground_truth` block over per-variable `metadata`;
 Alex has not ruled. I do not build against either until he does. Reasoning in
 §7.4 — note that the manager's stated premise (that metadata rides into the
-revealed subgraph) is **incorrect**, metadata is stripped on projection, and the
+revealed subgraph) is **incorrect**: metadata is stripped when that subgraph is
+built, and the
 real argument is about a plausible future edit rather than present behaviour.
 
 **Q2 — ANSWERED 2026-10-06 by Alex (with Chatrik on the deterministic half).**
