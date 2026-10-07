@@ -1,22 +1,8 @@
 """Build `figures/zoo.png` — fifteen generated graphs, three sizes, one grid.
 
-⚠ THE COMMITTED FIGURE IS PINNED TO AN UNPUSHED RENDERER (2026-10-07).
-`figures/zoo.png` was built against `probability_flow/viz.py` carrying the
-`render` seat's uncommitted curve work: curve routing as the default, face
-attachment, the monotonicity bound. On `origin/causal-graphs` the default is still
-`routing="direct"` and those helpers do not exist, so running this script on a
-clean checkout today produces a DIFFERENT figure — straight edges, and a different
-packing, because every panel's size here is derived from its rendered aspect.
-Regenerate once that work is pushed, so the builder and the artifact agree.
-
-(The seats share this checkout, so an import reflects whatever anyone has dirty.
-What is pushed comes from `git show origin/<branch>:<path>`, not from importing.)
-
-    uv run python notebook/build_zoo.py
-
-The point is the VARIETY OF STRUCTURE, so the numbers are turned off and the
-topology is what is left: cause cones, effect cones, loopy structures where H
-sits inside an undirected cycle, colliders, confounders and shared parents.
+Everything the figure depends on is pushed: curve routing, face attachment and
+the rank-gap default are all on `origin/causal-graphs`, so a clean checkout
+reproduces this.
 """
 
 import pathlib
@@ -27,7 +13,6 @@ import matplotlib.pyplot as plt
 
 import probability_flow as pf
 from probability_flow.generate import generate, GraphSpec, StructureSpec
-from probability_flow.viz import Style
 
 S = StructureSpec
 
@@ -60,20 +45,24 @@ TIERS = [
 
 #: Growth differs by tier only in how much cycling there is: a big structure can
 #: afford more shares before it stops being readable.
-GROWTH = {"small":        dict(share_prob=0.15, gate_prob=0.25),
-          "intermediate": dict(share_prob=0.20, gate_prob=0.30),
-          "large":        dict(share_prob=0.22, gate_prob=0.30)}
+#: Undercutting is now rolled PER EDGE, so these are lower than the old
+#: per-node gate probabilities and still produce more gates.
+GROWTH = {"small":        dict(share_prob=0.15, gate_prob=0.12),
+          "intermediate": dict(share_prob=0.20, gate_prob=0.10),
+          "large":        dict(share_prob=0.22, gate_prob=0.08)}
 
 def style_for(tier):
-    """Typography only. Everything else is left at the renderer's defaults,
-    which since the #11 work are already what this figure wants: curved edges,
-    causation strictly down, legend off, virtual evidence as a badge rather than
-    a node, and gates drawn as a switch on the edge they modulate."""
-    return Style(
+    """Typography only, as public keyword arguments -- the renderer exposes these
+    four directly now, so no Style dataclass is needed and one vocabulary covers
+    the whole call. Everything else stays at the defaults, which are already what
+    this figure wants: curved edges, causation strictly down, legend off, virtual
+    evidence as a badge rather than a node, and a gate drawn as a switch
+    on the edge it modulates rather than as a second arrow."""
+    return dict(
         fontsize={"small": 7.0, "intermediate": 5.6, "large": 4.2}[tier],
         wrap=0.50,
         gap=0.10,
-        rank_gap={"small": 0.46, "intermediate": 0.38, "large": 0.30}[tier],
+        rank_gap={"small": 0.42, "intermediate": 0.36, "large": 0.30}[tier],
     )
 
 
@@ -107,9 +96,8 @@ for row, (tier, shapes) in enumerate(TIERS):
         free = sum(1 for v in graph.variables if not v.is_observed)
         # the method, not the module function; posteriors are on, which on a
         # 32-free-variable graph needs the elimination engine behind it
-        ax = graph.render(style=style_for(tier), probabilities="bar",
-                          hypothesis="thick",
-                          title=f"{label} · {real} nodes")
+        ax = graph.render(probabilities="bar", hypothesis="thick",
+                          title=f"{label} · {real} nodes", **style_for(tier))
         buf = io.BytesIO()
         ax.figure.savefig(buf, format="png", dpi=190,
                           bbox_inches="tight", facecolor="white")

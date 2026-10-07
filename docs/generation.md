@@ -354,13 +354,34 @@ is what `add_evidence` builds and what `reveal/examples/rain.json` ships. An
 virtual-evidence node is not folded when unrevealed; its observation is exposed
 or it is not, so the hole above never opens.
 
-### 6.1 Undercutters (gates)
+### 6.1 Gates
+
+**The name is "gate", not "undercutter"** (Alex, 2026-10-07). An earlier version of
+this spec called them undercutters, which I had generalised out of one phrase in a
+meeting relay. It is wrong on the substance. `weight_when_gated` **replaces** the
+edge's weight rather than scaling it, so a gate is a **multiplexer**: it can weaken
+an edge, strengthen it, or reverse its sign. The library says so in `Gate`'s own
+docstring — *"gating generalises undercutting rather than only weakening"* — and
+undercutting is the single special case `weight_when_gated == 0`.
+
+It is not only a naming preference. Measured on this generator's own output, 691
+gates over 150 seeds:
+
+      hard, w' = 0 (the undercut case)      0.0%
+      weakened,  |w'| < |w|                68.5%
+      strengthened, |w'| > |w|              3.8%
+      reversed, the sign flips             27.8%
+
+So **31.5% of what the generator produces are not undercuts at all**, and with the
+current `gate_weight_bits_range` the pure undercut never occurs. Calling the knob
+`undercut_prob` was wrong about a third of its own output.
+
 
 *Redesigned 2026-10-07 by Alex. This REVERSES the co-cause rule this spec carried
 on 10-06, under which the gate source was drawn from the target's existing
 parents. Alex: "well then the design is wrong. We do not want the edge."*
 
-An undercutter is a **new node** that **targets an edge**. It is rolled **per
+A gate is a **new node** that **targets an edge**. It is rolled **per
 edge** at construction, not per node:
 
 - the gate source is a fresh node, never an existing parent of the target;
@@ -380,17 +401,17 @@ pool (§6.4).
 
 **One divergence, reported upward rather than worked around.** The library
 **refuses** a gate whose source is not also a parent edge of the target, and it is
-right to: `P(target | cause, undercutter)` genuinely depends on the undercutter,
+right to: `P(target | cause, gate)` genuinely depends on the gate,
 so the dependency must exist in the network. That is arithmetic, not a
-representation choice. The consequence is that the `undercutter -> target` edge
+representation choice. The consequence is that the `gate -> target` edge
 exists and is emitted as `kind: "causal"`, indistinguishable in `edges` from an
 ordinary cause — which is exactly what Alex asked not to have, and what Chatrik is
 stripping by hand.
 
-What identifies an undercutter in the document is that it appears as a
+What identifies a gate in the document is that it appears as a
 **`gates[].source`**. That alone, and nothing else. It is tempting to add "and
 carries weight 0.0", and that is wrong: an ordinary cause may honestly have a zero
-weight, so the conjunction matches things that are not undercutters. The weight
+weight, so the conjunction matches things that are not gates. The weight
 answers a *drawing* question — whether the node is also a direct cause and so needs
 its own arrow — which is what `viz` uses it for, correctly. It cannot answer an
 identity question.
@@ -515,7 +536,7 @@ treating 0.5 as universal.
 
 It is the right default on the merits. A gate source at `q = 0` means an
 **unmentioned gate does not fire**, so the edge it modulates keeps its own weight
-unmodulated. At `q = 0.5` an undercutter nobody has raised would be treated as
+unmodulated. At `q = 0.5` a gate nobody has raised would be treated as
 half-present, silently weakening an edge no debater has argued against. Zero is
 the reading that matches what an unraised objection means.
 

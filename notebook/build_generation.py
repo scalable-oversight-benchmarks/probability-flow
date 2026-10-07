@@ -80,7 +80,7 @@ SPEC = GraphSpec(
     # --- CPD families -------------------------------------------------------
     conjunction_prob=0.15,   # noisy.And
     disjunction_prob=0.15,   # noisy.Or
-    undercut_prob=0.30,      # per EDGE: this edge acquires an undercutter
+    gate_prob=0.30,      # per EDGE: this edge acquires a gate
                              # the CPD remainder is IndependentEvidence
 
     # --- numbers ------------------------------------------------------------
@@ -156,7 +156,7 @@ The stronger statement, which is the one to check: *no edge runs between two
 structures except through H.* Two independent structures do not directly cause
 each other.
 
-**Undercutters show up inside a structure here, and that is correct.** A node like
+**Gates show up inside a structure here, and that is correct.** A node like
 `u0_s0_v0` is listed as a member of structure 0 because it is genuinely connected
 to it — by the forced edge described in §4. What separates it is its **cluster
 tag** (§4.5): it is its own closed subcomponent `0.0`, not part of `0`. Connectivity
@@ -268,23 +268,23 @@ independently revealed.
 """)
 
 py("""
-def undercutters_of(graph):
+def gates_of(graph):
     "Every (gated node, Gate) pair. A Gate names the EDGE it modulates."
     return [(v, gate) for v in graph.variables
             for gate in (getattr(v.cpd, "gates", ()) or ()) if v.parents]
 
-for child, gate in undercutters_of(g):
+for child, gate in gates_of(g):
     source = gate.source
-    print(f"{source.name} undercuts the {gate.modulates.name} -> {child.name} edge")
+    print(f"{source.name} gates the {gate.modulates.name} -> {child.name} edge")
     print(f"    cluster {source.metadata['cluster']}, "
           f"q = {source.metadata['implicit_prior']}, "
           f"weight when gated {gate.weight_when_gated:+.2f} bits")
 """)
 
 md("""
-### The edge an undercutter is forced to have
+### The edge a gate is forced to have
 
-Alex's design is that an undercutter **targets an edge** and is *not* an ordinary
+Alex's design is that a gate **targets an edge** and is *not* an ordinary
 cause, so it should have no causal edge of its own into the node it gates. The
 library will not allow that, and it is right not to: if `U` modulates the
 `A -> B` edge then `P(B | A, U)` genuinely depends on `U`, so `U` has to be a
@@ -295,10 +295,10 @@ parent of `B` in the network. The dependency cannot exist without the edge.
          but its inputs are [A]; not an input: ['U']
 
 So the edge is emitted, and in `edges` it looks like any other cause. **What
-identifies an undercutter is that it appears as a `gates[].source` — that alone.**
+identifies a gate is that it appears as a `gates[].source` — that alone.**
 
 Do not add "and carries weight 0.0". An ordinary cause may honestly have a zero
-weight, so the conjunction matches things that are not undercutters. The weight
+weight, so the conjunction matches things that are not gates. The weight
 answers a *drawing* question, namely whether the node is also a direct cause and so
 needs its own arrow, which is what the renderer uses it for. It cannot answer an
 identity question.
@@ -314,7 +314,7 @@ for entry in doc["cpds"]:
         continue
     for gate in gates:
         print(f"node {entry['variable']}: {gate['source']} appears as a gate "
-              f"source -> an undercutter of the {gate['modulates']} edge")
+              f"source -> a gate of the {gate['modulates']} edge")
 """)
 
 # ===========================================================================
@@ -324,7 +324,7 @@ md("""
 Every node carries a **cluster-membership tag** in its metadata, so a consumer can
 read independence straight off it rather than recomputing it from the topology.
 
-The scheme is dotted numeric. Structure 0's nodes all tag `"0"`; an undercutter
+The scheme is dotted numeric. Structure 0's nodes all tag `"0"`; a gate
 component inside it tags `"0.0"`, the next `"0.1"`, one nested deeper `"0.1.0"`.
 `H` belongs to no structure and tags `"H"`. A virtual-evidence node carries its
 subject's tag, since the two are revealed together — unlike `implicit_prior`,
@@ -333,11 +333,11 @@ which such a node deliberately does not carry at all.
 Two rules, and the second is the load-bearing one:
 
 - `share_prob` may only draw its far end from a node carrying the **same** tag.
-- **An undercutter component is CLOSED.** Nothing outside it connects in, and any
+- **A gate component is CLOSED.** Nothing outside it connects in, and any
   parents or children added to it later inherit its tag and connect only among
   themselves.
 
-Closure is what makes an undercutter's subgraph disjoint from the thing it
+Closure is what makes a gate's subgraph disjoint from the thing it
 undercuts.
 """)
 
@@ -351,7 +351,7 @@ for v in g.variables:
 
 for tag in sorted(members):
     kind = ("the hypothesis" if tag == "H"
-            else "undercutter component" if "." in tag else "structure")
+            else "gate component" if "." in tag else "structure")
     print(f"{tag:8} {kind:22} {sorted(members[tag])}")
 
 # the invariant: no edge joins two different root clusters
@@ -524,7 +524,7 @@ md("""
 - set `p_attack=0.0` and confirm no weight goes negative
 - set `n=0` or `m=0` on every structure and confirm H stops being in a loop
 - set `conjunction_prob=1.0` and watch every multi-parent node become `noisy.And`
-- raise `undercut_prob` and watch undercutter components appear, each with
+- raise `gate_prob` and watch gate components appear, each with
   its own dotted tag
 """)
 
