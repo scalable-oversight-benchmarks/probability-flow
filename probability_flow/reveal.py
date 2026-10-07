@@ -108,27 +108,59 @@ def composite_baseline(variable) -> float:
 def project(variable, revealed: dict) -> float:
     """The node's log-odds in BITS given what has been revealed so far.
 
-    `revealed` maps a parent to True or False. Everything absent from it is folded
-    in at its implicit prior, which is what `composite_baseline` already did, so
-    each revealed parent contributes only the DIFFERENCE its reveal makes.
+        logit2(baseline) + sum over ALL parents of (s_i if revealed else q_i) * w_i
 
-    Exact at the ends, and that is the check worth knowing about: reveal every
-    parent and this equals the node's own conditional log-odds from its CPD, to
-    float tolerance. The q terms cancel completely. Reveal none and it is
-    `composite_baseline` unchanged.
+    where `w_i` is the GATED weight when that parent's gate source has been
+    revealed true, and its own weight otherwise. Everything absent from
+    `revealed` is folded in at its implicit prior, which is what makes the result
+    continuous with `composite_baseline`: reveal nothing and the two are equal.
+
+    GATING IS WHY THIS IS NOT WRITTEN AS A CORRECTION TO THE BASELINE. The
+    earlier form was `composite_baseline + sum of (s_i - q_i) * w_i`, which is
+    exact for a purely additive node and WRONG for a gated one, because gating is
+    a multiplexer and a multiplexer is not linear. Measured on a node with a hard
+    gate: the row where the gate fires came out 2.0 bits off, which is a wrong
+    number and not a rounding error. Computing the whole sum each time costs
+    nothing and cannot drift.
+
+    Exact at the ends, and now for gated nodes too: reveal every parent and this
+    equals the node's own conditional log-odds from its CPD, to float tolerance.
     """
     cpd = _additive(variable)
-    total = composite_baseline(variable)
     sources = _gate_sources(cpd)
-    for parent, state in revealed.items():
+    for parent in revealed:
         if not any(p is parent for p in cpd.parents):
             raise ValueError(
                 f"{parent.name!r} is not a parent of {variable.name!r}, so "
                 "revealing it says nothing about this node"
             )
-        q = implicit_prior(parent, is_gate_source=id(parent) in sources)
-        total += (_state_value(state) - q) * cpd.weight(parent)
+
+    # Which gate sources are revealed TRUE. An unrevealed gate source sits at
+    # q = 0, which is exactly "decorate as though there were no gate", so only a
+    # revealed-true one switches the weight it modulates.
+    firing = {id(p) for p, state in revealed.items()
+              if id(p) in sources and _state_value(state) == 1.0}
+    gated_weight = {id(g.modulates): g.weight_when_gated
+                    for g in getattr(cpd, "gates", ())
+                    if id(g.source) in firing}
+
+    total = _logit2(cpd.baseline)
+    for parent in cpd.parents:
+        weight = gated_weight.get(id(parent), cpd.weight(parent))
+        if any(p is parent for p in revealed):
+            share = _state_value(revealed[_key(revealed, parent)])
+        else:
+            share = implicit_prior(parent, is_gate_source=id(parent) in sources)
+        total += share * weight
     return total
+
+
+def _key(revealed, parent):
+    """`parent` as it appears in `revealed`, by identity rather than by hash."""
+    for p in revealed:
+        if p is parent:
+            return p
+    raise KeyError(parent)
 
 
 def starting_credence(variable) -> float:

@@ -288,3 +288,91 @@ def test_everything_here_is_in_BITS():
     assert reveal.sigmoid2(1.0) == pytest.approx(2 / 3)       # odds of 2:1
     assert reveal.sigmoid2(-1.0) == pytest.approx(1 / 3)
     assert h.cpd.baseline == pytest.approx(1 / 3)
+
+
+# -- gating, which is where the first version of `project` was wrong ---------
+
+def gated(own_weight=2.0, gated_weight=0.0, baseline_bits=-1.0):
+    g = CausalGraph("gated")
+    a, u = g.add_variable("A"), g.add_variable("U")
+    a.set_prior(0.5)
+    u.set_prior(0.5)
+    b = g.add_variable("B")
+    a.causes(b)
+    u.causes(b)
+    b.set_cpd(IndependentEvidence(
+        reveal.sigmoid2(baseline_bits), {a: own_weight},
+        gates=[Gate(u, modulates=a, weight_when_gated=gated_weight)]))
+    return g, a, u, b
+
+
+@pytest.mark.parametrize("gated_weight", [0.0, 3.0, -2.5])
+def test_the_projection_is_exact_on_a_GATED_node_too(gated_weight):
+    """The defect that made this section exist.
+
+    `project` was written as `composite_baseline + sum of (s - q) * w`, which is
+    exact for a purely additive node and WRONG for a gated one, because gating is
+    a multiplexer and a multiplexer is not linear. Measured before the fix: the
+    row where the gate fires was 2.0 bits off, with a hard gate. That is a wrong
+    number and not a rounding error, and the ungated test could never have caught
+    it.
+
+    Parametrised over a hard gate, a strengthening gate and a reversing one,
+    because the first version happened to be right when the gated weight equalled
+    the ungated one and nothing else.
+    """
+    g, a, u, b = gated(gated_weight=gated_weight)
+    for sa in (False, True):
+        for su in (False, True):
+            projected = reveal.project(b, {a: sa, u: su})
+            p = b.cpd.distribution((int(sa), int(su)))[1]
+            assert projected == pytest.approx(
+                math.log(p / (1 - p)) / math.log(2), abs=1e-12), (sa, su)
+
+
+def test_an_unrevealed_gate_decorates_as_though_there_were_no_gate():
+    """q = 0 for a gate source, so the edge it modulates sits at its OWN weight
+    until somebody shows the gate. That is what makes the baseline a starting
+    point a judge can reason forward from."""
+    g, a, u, b = gated(own_weight=2.0, gated_weight=0.0, baseline_bits=-1.0)
+    # -1.0 + 0.5 * 2.0, with U contributing nothing at q = 0
+    assert reveal.composite_baseline(b) == pytest.approx(0.0, abs=1e-12)
+    assert reveal.project(b, {}) == reveal.composite_baseline(b)
+    assert reveal.project(b, {u: False}) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_revealing_the_GATE_alone_moves_the_credence():
+    """It has to, or an undercutter would be unrevealable in effect: its own
+    weight is 0, so a form that only summed weights would have the judge learn
+    nothing from being shown it."""
+    g, a, u, b = gated(own_weight=2.0, gated_weight=0.0)
+    before = reveal.project(b, {})
+    after = reveal.project(b, {u: True})
+    assert after != pytest.approx(before, abs=1e-9)
+    # the gate removes A's contribution, which was folded in at q = 0.5
+    assert after == pytest.approx(before - 0.5 * 2.0, abs=1e-12)
+
+
+def test_the_gate_sources_own_weight_is_DERIVED_not_required():
+    """Writing it as 0.0 and omitting it entirely produce the same document, so
+    the 0.0 in a shipped file is the library's doing rather than an author's
+    convention that a consumer has to honour."""
+    from probability_flow import to_json
+    import json
+
+    g, a, u, b = gated()
+    omitted = json.loads(to_json(g))
+
+    g2 = CausalGraph("gated")
+    a2, u2 = g2.add_variable("A"), g2.add_variable("U")
+    a2.set_prior(0.5)
+    u2.set_prior(0.5)
+    b2 = g2.add_variable("B")
+    a2.causes(b2)
+    u2.causes(b2)
+    b2.set_cpd(IndependentEvidence(
+        reveal.sigmoid2(-1.0), {a2: 2.0, u2: 0.0},
+        gates=[Gate(u2, modulates=a2, weight_when_gated=0.0)]))
+    written = json.loads(to_json(g2))
+
+    assert omitted["cpds"] == written["cpds"]
