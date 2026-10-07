@@ -248,7 +248,10 @@ class Style:
     layering: str = "alap"         # "alap" (compact toward effects) | "asap"
     wrap: float = 1.55             # target label width, inches
     gap: float = 0.26              # minimum gap between boxes, inches
-    rank_gap: float = 0.72         # between layers, inches
+    rank_gap: float = 0.45         # clear air between layers, inches. At 0.72
+                                   # the gap was wider than a node box was tall
+                                   # -- 0.68 on the generator notebook's graph --
+                                   # and 37% of that figure was empty.
     fontsize: float = 9.0
     constitutive: str = "arrow"    # "arrow" (blue) | "diamond" | "double" | "brace"
     gate_glyph: str = "switch"     # "switch" (pole and two throws) | "valve" | "tee" | "tap"
