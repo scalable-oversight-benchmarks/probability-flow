@@ -504,9 +504,14 @@ def _branches(graph, scene):
 
     Returned as a sort key per node. The hypothesis belongs to no branch and
     takes the mean of the ones it touches, so it sits among them rather than at
-    one end. If the document carries a cluster tag -- dotted, "0.1.0" -- its
-    leading component wins, which keeps an undercutter subcomponent inside its
-    parent's block instead of floating off as a branch of its own.
+    one end.
+
+    DERIVED FROM THE STRUCTURE, never from a cluster tag in metadata. It read
+    the tag for a day, which broke the library's standing promise that it
+    ascribes no meaning to that container -- and the undercutter nesting the
+    tag was wanted for falls out of the components anyway: an undercutter is
+    wired into the edge it gates, so it already sits in that branch's
+    component and sorts inside its block without being told.
     """
     h = graph.hypothesis
     nodes = [v for v in scene.nodes if v is not h]
@@ -517,12 +522,6 @@ def _branches(graph, scene):
         if id(u) in nbr and id(v) in nbr:
             nbr[id(u)].add(id(v))
             nbr[id(v)].add(id(u))
-
-    tagged = {}
-    for v in nodes:
-        tag = (getattr(v, "metadata", None) or {}).get("cluster")
-        if isinstance(tag, str) and tag.split(".")[0].isdigit():
-            tagged[id(v)] = int(tag.split(".")[0])
 
     key, seen, nxt = {}, set(), 0
     for v in nodes:                        # topological order, so stable
@@ -536,9 +535,7 @@ def _branches(graph, scene):
             seen.add(k)
             piece.append(k)
             stack.extend(nbr[k] - seen)
-        index = min((tagged[k] for k in piece if k in tagged), default=None)
-        if index is None:
-            index, nxt = nxt, nxt + 1
+        index, nxt = nxt, nxt + 1
         for k in piece:
             key[k] = float(index)
     if h is not None and id(h) in {id(x) for x in scene.nodes}:

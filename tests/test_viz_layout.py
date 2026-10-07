@@ -205,7 +205,11 @@ def test_the_renderer_reads_no_metadata():
             return super().get(k, *a)
 
     for v in g.variables:
-        v.metadata = Loud(v.metadata or {})
+        # NON-EMPTY on purpose. An empty dict is falsy, so any `metadata or {}`
+        # in the renderer substitutes a fresh plain dict and reads THAT -- the
+        # probe never sees the call. This test passed for a day while viz was
+        # reading a 'cluster' key, for exactly that reason.
+        v.metadata = Loud({"_probe": 1, **(v.metadata or {})})
     try:
         g.render()
     finally:
