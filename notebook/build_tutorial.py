@@ -565,23 +565,44 @@ carry several gates as long as no two modulate the same edge.
 md("""
 ## 11. Where this stops
 
-Inference is exact enumeration over the joint. That is why the answers are
-trustworthy and why they will not scale.
+Inference is exact. `posterior()` uses variable elimination and `marginals()` uses
+a junction tree, and you do not normally pick: the default is `auto` and it is the
+right answer unless you have a reason.
+
+What a question costs is the largest **clique** in the graph, not the number of
+variables, and those two come apart fast.
 """)
 
 py("""
-from probability_flow.inference import MAX_JOINT_STATES
+from probability_flow import eliminate
 
 size = 1
 for v in s.variables:
     size *= len(v.states)
 print(f"this graph: {len(s.variables)} nodes, {size:,} joint states")
-print(f"the ceiling: {MAX_JOINT_STATES:,}, about 22 binary nodes")
+print(f"largest clique: {eliminate.cost(s, exceeded)} entries")
+print()
+print("elimination refuses only when a single clique gets too wide, so a long")
+print("chain is cheap however long it is:")
+
+chain = pf.CausalGraph("chain")
+previous = None
+for i in range(50):
+    v = chain.add_variable(f"V{i}")
+    if previous is None:
+        v.set_prior(0.3)
+    else:
+        previous.causes(v)
+        v.set_cpd({(False,): 0.2, (True,): 0.8})
+    previous = v
+print(f"  50 nodes, largest clique {eliminate.cost(chain, chain.variables[-1])},",
+      f"P = {float(chain.variables[-1].posterior()):.4f}")
 """)
 
 md("""
-Past that it refuses rather than taking a very long time. There is no belief
-propagation, no junction tree and no sampling.
+When a clique IS too wide it refuses rather than taking a very long time. There is
+no approximate engine to fall back to, which is a choice: everything here is
+exact, and an answer you cannot check is not what this library is for.
 
 Also missing, so you do not go looking:
 

@@ -1487,23 +1487,52 @@ because maintenance now accounts for the alert. Nothing about the intrusion
 changed — a *different* explanation got more likely. That is explaining away, and
 it is why a confounder cannot be handled by reasoning along one edge at a time.
 
-Exact enumeration gets this right without being told the graph is loopy, because
-it never reasons edge by edge in the first place.
+Every engine here gets this right without being told the graph is loopy, because
+none of them reasons edge by edge in the first place. Loops are not a special case
+to be handled; they are what a model of anything real looks like.
 
-That is also what it costs. **Everything here is exact enumeration over the
-joint**, which is why the answers are trustworthy and why they will not scale.
+**Three engines, and you do not normally choose.** `.posterior()` uses variable
+elimination, `.marginals()` uses a junction tree, and both are exact. Enumeration
+is still here as the thing the other two get checked against.
+
+What differs is what each one COSTS, and the two quantities are unrelated.
+Enumeration pays the whole joint. Elimination pays the largest clique, the densest
+neighbourhood in the graph, which has nothing to do with how many variables there
+are.
 """)
 
 py("""
-sizes = {v.name: len(v.states) for v in g.variables}
-total = 1
-for n in sizes.values():
-    total *= n
-print(f"this graph: {len(g.variables)} variables, {total:,} joint states")
-
+from probability_flow import eliminate
 from probability_flow.inference import MAX_JOINT_STATES
-print(f"the ceiling: {MAX_JOINT_STATES:,} states -- about 22 binary variables")
-print("Past that it refuses, rather than quietly taking a very long time.")
+
+total = 1
+for v in loop.variables:
+    total *= len(v.states)
+print(f"this graph: {len(loop.variables)} variables, {total:,} joint states")
+print(f"  enumeration pays the joint          : {total:,}"
+      f"   (ceiling {MAX_JOINT_STATES:,})")
+print(f"  elimination pays its largest clique : {eliminate.cost(loop, intr2):,}")
+
+chain = CausalGraph("a long chain")
+previous = None
+for i in range(60):
+    v = chain.add_variable(f"V{i}")
+    if previous is None:
+        v.set_prior(0.3)
+    else:
+        previous.causes(v)
+        v.set_cpd({(False,): 0.2, (True,): 0.8})
+    previous = v
+last = chain.variables[-1]
+
+print()
+print("a 60-variable chain is 2**60 joint states and a largest clique of",
+      eliminate.cost(chain, last))
+try:
+    last.posterior(engine="enumeration")
+except ValueError as e:
+    print("  enumeration:", str(e)[:64], "...")
+print("  elimination:", round(float(last.posterior()), 6))
 """)
 
 md("""
@@ -1520,9 +1549,12 @@ is sometimes "not decided yet".
 - **No asymmetric structured CPD.** A multi-parent causal node that is neither
   additive, a symmetric predicate, nor a noisy CPD still writes a full table,
   and the document grows as `2**k` with nothing warning you.
-- **No fast inference.** No belief propagation, no junction tree, no sampling.
-  The ceiling above is the whole story, and loopy BP would have to contend with
-  exactly the cycles in §16.
+- **No approximate inference.** Every engine is exact, so there is nothing to
+  fall back to when a graph's largest clique is too wide: it refuses instead.
+  Cutset conditioning, which trades time for memory, and an approximate method a
+  caller opts into are both named in `docs/engine-decisions.md` and neither is
+  built. Note what is *not* missing: loopy belief propagation is absent by choice
+  rather than by omission, because an exact method fits the graphs this is for.
 - **No removal.** No `remove_edge`, no `remove_variable`, and no way to drop a
   parent once added. Adding one is now recoverable (§3); taking one away is not.
 - **`exception` is not a `logical` parameter**, by decision rather than by

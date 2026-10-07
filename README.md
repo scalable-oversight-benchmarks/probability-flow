@@ -138,14 +138,34 @@ advice — it is now advice rather than a wall.
 
 ## Inference
 
-`posterior()` enumerates the full joint. That is exponential, and deliberately so:
-it is short enough to check by eye, which makes it the reference that every later
-engine is tested against. It refuses graphs beyond 2²² joint states rather than
-quietly taking a very long time.
+Three engines, all exact, and you do not normally choose between them.
+`posterior()` uses **variable elimination** and `marginals()` uses a **junction
+tree**; the default is `auto` and it is the right answer unless you have a
+particular reason otherwise.
 
-Because it enumerates the joint, nothing is special-cased. Evidence on a
-*descendant* of the variable you are asking about works exactly like evidence on
-an ancestor — the arithmetic never asks which way an edge points.
+```python
+rain.posterior({wet: True})                      # auto: elimination
+graph.marginals()                                # auto: a junction tree
+rain.posterior({wet: True}, engine="enumeration")  # the reference, explicitly
+```
+
+**Enumeration** is the third, and it is never chosen for you. It sums the whole
+joint, which is exponential and deliberately so: it is short enough to check by
+eye, which is what makes it the reference the other two are tested against. It is
+also the slowest and, measurably, the least accurate of the three, because it
+accumulates the entire joint under one scale where the others rescale per factor.
+Being obviously correct and being accurate are different properties.
+
+**What a question costs is the largest clique, not the number of variables**, and
+those come apart fast: a 60-variable chain is 2⁶⁰ joint states and a largest
+clique of 4. `eliminate.cost(graph, query)` answers that before doing any work,
+and a graph is refused when a clique is too wide rather than taking a very long
+time. `engine_config` can carry an engine and a budget per document, and leaving
+it empty is the normal case.
+
+Nothing is special-cased in any of them. Evidence on a *descendant* of the
+variable you are asking about works exactly like evidence on an ancestor — the
+arithmetic never asks which way an edge points.
 
 Every result carries `is_exact`. An approximate answer must never be mistaken for
 ground truth downstream, so exactness travels with the number rather than being a
