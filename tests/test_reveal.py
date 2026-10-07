@@ -268,13 +268,49 @@ def test_starting_credence_works_for_every_kind_of_node():
     assert reveal.starting_credence(x) == pytest.approx(0.5)
 
 
-def test_starting_credence_is_NOT_the_sigmoid_of_the_composite_baseline():
-    """Not rounding: one is the expectation of a sigmoid and the other a sigmoid
-    of an expectation, and the sigmoid is not linear. Both quantities are wanted
-    and they are not interchangeable."""
+def test_an_additive_node_INTERPOLATES_so_the_two_agree_exactly():
+    """This test previously asserted the OPPOSITE, and the opposite was my bug.
+
+    I had `starting_credence` marginalising every family, which gave an additive
+    node a different number from `sigmoid2(composite_baseline)` -- measured 0.602
+    against 0.619 -- and I reported that as two quantities both worth having. The
+    reveal model says otherwise and says why: the additive exponent is linear in
+    the parents' states, so `E[f] = f(q)` by linearity of expectation, and the
+    restriction to the hyperplane IS the average over the corners it stands in
+    for. For this family interpolating is not an approximation to marginalising,
+    it is the prescribed operation, and the two agree in log-odds exactly.
+    """
     g, a, b, h = two_parents()
-    assert reveal.starting_credence(h) != pytest.approx(
-        reveal.sigmoid2(reveal.composite_baseline(h)), abs=1e-6)
+    assert reveal.starting_credence(h) == pytest.approx(
+        reveal.sigmoid2(reveal.composite_baseline(h)), abs=1e-15)
+    assert reveal.credence(h, {}) == reveal.starting_credence(h)
+
+
+def test_what_MARGINALISING_an_additive_node_would_have_given_and_why_it_is_not_used():
+    """The Jensen gap is real; it is just not a gap between two things on offer.
+
+    `sigmoid(E[f])` and `E[sigmoid(f)]` differ because the sigmoid is not linear,
+    and the model is explicit that interpolating along an axis and marginalising
+    over a hidden state are different operations. It picks interpolation for this
+    family, so the marginalised number below is computed here and used nowhere --
+    recorded so that nobody rediscovers the difference and files it as an error.
+    """
+    import itertools
+
+    g, a, b, h = two_parents()
+    marginalised = 0.0
+    for assignment in itertools.product((0, 1), repeat=2):
+        weight = 1.0
+        for index in assignment:
+            weight *= 0.5
+        marginalised += weight * h.cpd.distribution(assignment)[1]
+
+    interpolated = reveal.starting_credence(h)
+    assert marginalised != pytest.approx(interpolated, abs=1e-6)
+    # and the direction is not arbitrary: the sigmoid is concave above its
+    # midpoint, so averaging in probability space sits below the interpolation
+    # whenever the baseline is on that side
+    assert marginalised < interpolated
 
 
 # -- the unit ----------------------------------------------------------------
@@ -377,3 +413,109 @@ def test_the_gate_sources_own_weight_is_DERIVED_not_required():
     written = json.loads(to_json(g2))
 
     assert omitted["cpds"] == written["cpds"]
+
+
+# -- the non-additive families, and the closed forms they are checked against -
+
+def three(make, definitional=False, qs=(0.4, 0.5, 0.7)):
+    g = CausalGraph("families")
+    xs = [g.add_variable(f"x{i}") for i in range(3)]
+    for v, q in zip(xs, qs):
+        v.set_prior(0.5)
+        v.metadata["implicit_prior"] = q
+    node = g.add_definition("N") if definitional else g.add_variable("N")
+    for v in xs:
+        (v.constitutes if definitional else v.causes)(node)
+    node.set_cpd(make(xs))
+    return g, xs, node
+
+
+@pytest.mark.parametrize("revealed_count", [0, 1, 2, 3])
+def test_a_leak_free_CONJUNCTION_matches_the_models_closed_form(revealed_count):
+    """The model: P(X | s, r) = prod over revealed of s_i times prod over
+    unrevealed of q_i. `credence` does not implement that formula -- it
+    marginalises -- and the point of this test is that the two agree, because the
+    product factorises under independence."""
+    qs = (0.4, 0.5, 0.7)
+    g, xs, node = three(lambda ps: logical.And(over=ps), definitional=True, qs=qs)
+    states = (True, False, True)
+    revealed = {xs[i]: states[i] for i in range(revealed_count)}
+
+    expected = 1.0
+    for i, p in enumerate(xs):
+        expected *= (1.0 if states[i] else 0.0) if i < revealed_count else qs[i]
+
+    assert reveal.credence(node, revealed) == pytest.approx(expected, abs=1e-12)
+
+
+@pytest.mark.parametrize("revealed_count", [0, 1, 2, 3])
+def test_a_NOISY_DISJUNCTION_matches_the_models_closed_form(revealed_count):
+    """The model: P(X | s, r) = 1 - prod over revealed of (1 - a_i s_i) times
+    prod over unrevealed of (1 - a_i q_i). Which is the observation that an
+    unrevealed parent behaves like a present one of strength a_i * q_i."""
+    from probability_flow import noisy
+
+    qs = (0.4, 0.5, 0.7)
+    acts = (0.8, 0.5, 0.3)
+    g, xs, node = three(
+        lambda ps: noisy.Or({p: a for p, a in zip(ps, acts)}), qs=qs)
+    states = (True, False, True)
+    revealed = {xs[i]: states[i] for i in range(revealed_count)}
+
+    product = 1.0
+    for i, a in enumerate(acts):
+        share = (1.0 if states[i] else 0.0) if i < revealed_count else qs[i]
+        product *= 1.0 - a * share
+
+    assert reveal.credence(node, revealed) == pytest.approx(
+        1.0 - product, abs=1e-12)
+
+
+def test_an_unrevealed_parent_IS_a_discounted_version_of_itself():
+    """The model's words, and the thing that has to be sayable to a judge: a
+    cause that would fire 80% of the time, unrevealed at q = 1/2, acts exactly
+    like a present cause that fires 40% of the time."""
+    from probability_flow import noisy
+
+    g = CausalGraph("one cause")
+    x = g.add_variable("x")
+    x.set_prior(0.5)
+    x.metadata["implicit_prior"] = 0.5
+    node = g.add_variable("N")
+    x.causes(node)
+    node.set_cpd(noisy.Or({x: 0.8}))
+    unrevealed = reveal.credence(node, {})
+
+    discounted = CausalGraph("discounted")
+    y = discounted.add_variable("y")
+    y.set_prior(0.5)
+    n2 = discounted.add_variable("N")
+    y.causes(n2)
+    n2.set_cpd(noisy.Or({y: 0.4}))
+    assert reveal.credence(n2, {y: True}) == pytest.approx(unrevealed, abs=1e-12)
+
+
+def test_the_operation_is_chosen_by_the_CPD_and_not_by_the_caller():
+    """The model: "which one applies is fixed by the shape of the CPD, not
+    chosen". So there is one function and no flag, and asking for a composite
+    baseline on a family that has none still refuses."""
+    from probability_flow import noisy
+
+    for make, definitional in (
+        (lambda ps: logical.And(over=ps), True),
+        (lambda ps: noisy.Or({p: 0.5 for p in ps}), False),
+    ):
+        g, xs, node = three(make, definitional=definitional)
+        assert 0.0 < reveal.credence(node, {}) < 1.0
+        with pytest.raises(ValueError, match="no baseline"):
+            reveal.composite_baseline(node)
+
+
+def test_credence_refuses_a_non_parent_for_every_family():
+    from probability_flow import noisy
+
+    g, xs, node = three(lambda ps: noisy.Or({p: 0.5 for p in ps}))
+    stranger = g.add_variable("S")
+    stranger.set_prior(0.5)
+    with pytest.raises(ValueError, match="is not a parent"):
+        reveal.credence(node, {stranger: True})

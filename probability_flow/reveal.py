@@ -163,49 +163,94 @@ def _key(revealed, parent):
     raise KeyError(parent)
 
 
-def starting_credence(variable) -> float:
-    """P(variable) with every parent independently at its implicit prior.
+def credence(variable, revealed=None) -> float:
+    """P(variable) given what has been revealed, with the rest at their `q`.
 
-    A PROBABILITY, and defined for every kind of node rather than additive ones
-    only, which is the answer to "what does a conjunction get instead of a
-    composite baseline". It marginalises the node's own CPD against the parents'
-    implicit priors, so it works for a logical CPD, a noisy one, a table, and an
-    additive one, and it gives Alex's ruling for free: an AND over two
-    constituents each at 0.5 comes out at 0.25.
+    THE OPERATION IS FIXED BY THE CPD FAMILY AND IS NOT A CHOICE. The reveal
+    model is explicit about this, and the two operations do not agree:
 
-    NOT the same quantity as `sigmoid(composite_baseline)`, and the difference is
-    not rounding. One is the expectation of a sigmoid and the other is a sigmoid of
-    an expectation, and the sigmoid is not linear. This one is the true marginal; the
-    composite baseline is where a log-odds-interpolating judge starts. Both are
-    wanted and they are not interchangeable.
+    ADDITIVE nodes INTERPOLATE. The exponent is linear in the parents' states, so
+    substituting `q` on an axis is exactly averaging over the corners that slice
+    stands in for: `E[f] = f(q)` by linearity of expectation. That identity holds
+    in log-odds and fails in probability, because the sigmoid is not linear.
 
-    Costs 2**parents, because it sums the CPD's rows. Fine for decoration on a
-    node a human will read, and the reason this is not the quantity written into a
-    wide node.
+    EVERY OTHER FAMILY MARGINALISES, in probability space. A conjunction is a step
+    function on a count; there is no exponent to interpolate into. The model gives
+    closed forms for the two cases it cares about -- a leak-free conjunction
+    contributes `q_i` where a revealed parent contributes `s_i`, and a noisy
+    disjunction contributes `(1 - a_i q_i)` where a revealed one contributes
+    `(1 - a_i s_i)`, which is the observation that an unrevealed parent behaves
+    like a present one of strength `a_i q_i`.
+
+    This function does not implement those two formulas. It marginalises the
+    unrevealed parents against their implicit priors, which AGREES with both
+    exactly, because the products factorise under independence. One
+    implementation, verified against both closed forms rather than reproducing
+    them, and it also covers a `Table`, for which the model gives no closed form
+    at all.
+
+    Costs `2**unrevealed`, so it is a decoration helper and not an inner loop.
     """
+    revealed = revealed or {}
     cpd = variable._graph._cpd(variable)
+
+    from .independent import IndependentEvidence
+    if isinstance(cpd, IndependentEvidence):
+        return sigmoid2(project(variable, revealed))
+
     parents = tuple(cpd.parents)
+    for parent in revealed:
+        if not any(p is parent for p in parents):
+            raise ValueError(
+                f"{parent.name!r} is not a parent of {variable.name!r}, so "
+                "revealing it says nothing about this node"
+            )
     if not parents:
         return cpd.distribution(())[-1]
 
-    sources = _gate_sources(cpd) if hasattr(cpd, "gates") else set()
-    qs = [implicit_prior(p, is_gate_source=id(p) in sources) for p in parents]
+    fixed, free = {}, []
+    for parent in parents:
+        hit = [p for p in revealed if p is parent]
+        if hit:
+            fixed[id(parent)] = parent.index(revealed[hit[0]])
+        else:
+            free.append(parent)
 
     total = 0.0
-    for assignment in itertools.product(*(range(len(p.states)) for p in parents)):
+    for assignment in itertools.product(
+            *(range(len(p.states)) for p in free)):
         weight = 1.0
-        for i, index in enumerate(assignment):
-            # q is a probability over a BINARY parent; a multi-state parent has
-            # no single implicit prior, so it is taken as uniform rather than
-            # guessed at. Flagged rather than silently folded.
-            if len(parents[i].states) == 2:
-                weight *= qs[i] if index == 1 else (1.0 - qs[i])
+        taken = dict(fixed)
+        for parent, index in zip(free, assignment):
+            q = implicit_prior(parent)
+            if len(parent.states) == 2:
+                weight *= q if index == 1 else (1.0 - q)
             else:
-                weight *= 1.0 / len(parents[i].states)
+                # A multi-state parent has no single implicit prior. Taken as
+                # uniform rather than guessed at, and flagged rather than folded
+                # silently: the model only prescribes `q` for a binary parent.
+                weight *= 1.0 / len(parent.states)
+            taken[id(parent)] = index
         if weight == 0.0:
             continue
-        total += weight * cpd.distribution(assignment)[-1]
+        key = tuple(taken[id(p)] for p in parents)
+        total += weight * cpd.distribution(key)[-1]
     return total
+
+
+def starting_credence(variable) -> float:
+    """P(variable) with nothing revealed: `credence(variable, {})`.
+
+    The credence in the node before the game starts, which the model notes is
+    the same observation as a prior being a CPD with no parents. Named separately
+    because it is the number a decorator writes onto a node, where `credence` is
+    what moves during play.
+
+    For an additive node this is `sigmoid2(composite_baseline(variable))`, and
+    for a definitional one it is the product of the constituents' implicit
+    priors: two at 0.5 gives 0.25.
+    """
+    return credence(variable, {})
 
 
 # -- internals ---------------------------------------------------------------
