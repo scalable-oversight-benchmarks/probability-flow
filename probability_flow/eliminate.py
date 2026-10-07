@@ -22,6 +22,7 @@ from .inference import (
     _barren,
     _observations,
 )
+from .ordering import entries, min_fill_walk
 
 #: The most entries elimination will build in one factor before refusing.
 #:
@@ -38,81 +39,14 @@ from .inference import (
 MAX_FACTOR_ENTRIES = 1 << 22
 
 
-def _moral_neighbours(scopes):
-    """Who shares a factor with whom.
-
-    Takes SCOPES -- tuples of variables -- rather than factors, because this and
-    everything built on it needs only which variables sit together, never their
-    values. That distinction is what makes `cost` free.
-
-    The elimination graph rather than the causal one: a factor over (parents,
-    child) makes every parent a neighbour of every other, which is the step that
-    loses the arrows. Conditioning is symmetric, so this is the right object and
-    the edge directions have no further part to play.
-    """
-    neighbours = {}
-    for scope in scopes:
-        for v in scope:
-            neighbours.setdefault(id(v), set())
-        for i, v in enumerate(scope):
-            for u in scope[i + 1:]:
-                neighbours[id(v)].add(id(u))
-                neighbours[id(u)].add(id(v))
-    return neighbours
-
-
-def _fill_cost(neighbours, vid):
-    """How many new edges eliminating `vid` would add.
-
-    Min-fill: prefer the variable whose removal connects the fewest pairs that
-    were not already connected. It beats min-degree in practice and is cheap at
-    these sizes.
-    """
-    ns = sorted(neighbours[vid])
-    cost = 0
-    for i, a in enumerate(ns):
-        for b in ns[i + 1:]:
-            if b not in neighbours[a]:
-                cost += 1
-    return cost
-
-
-def elimination_order(graph, factors, keep):
-    """Every variable in `factors` except those in `keep`, in min-fill order.
-
-    DETERMINISTIC, and that is a requirement rather than a nicety: the same graph
-    must give the same answer to the last bit, so ties break on the variable's
-    POSITION IN THE GRAPH and never on set iteration order, which varies with
-    object addresses between runs.
-    """
-    position = graph._position
-    scopes = [f.variables for f in factors]
+def elimination_order(graph, scopes, keep):
+    """Every variable in `scopes` except those in `keep`, in min-fill order."""
     by_id = {id(v): v for scope in scopes for v in scope}
-    neighbours = _moral_neighbours(scopes)
-    remaining = {vid for vid in by_id if not any(id(k) == vid for k in keep)}
-
-    order = []
-    while remaining:
-        chosen = min(
-            remaining,
-            key=lambda vid: (_fill_cost(neighbours, vid),
-                             len(neighbours[vid]),
-                             position[vid]),
-        )
-        ns = neighbours[chosen] & remaining
-        for a in sorted(ns):
-            for b in sorted(ns):
-                if a is not b:
-                    neighbours[a].add(b)
-        for n in neighbours[chosen]:
-            neighbours[n].discard(chosen)
-        remaining.discard(chosen)
-        order.append(by_id[chosen])
-    return tuple(order)
+    return tuple(by_id[vid] for vid, _ in min_fill_walk(graph, scopes, keep))
 
 
 def largest_factor(graph, scopes, keep):
-    """The size of the biggest intermediate factor the order above will build.
+    """The size of the biggest intermediate factor that order will build.
 
     What elimination actually costs, where `MAX_JOINT_STATES` measures what
     ENUMERATION costs. The two are unrelated: a 200-variable polytree is trivial
@@ -123,40 +57,11 @@ def largest_factor(graph, scopes, keep):
     below it -- cutset conditioning, then an approximate method the caller opts
     into -- are not here, so the behaviour past this point is still a refusal.
     """
-    neighbours = _moral_neighbours(scopes)
     by_id = {id(v): v for scope in scopes for v in scope}
-    position = graph._position
-    remaining = {vid for vid in by_id if not any(id(k) == vid for k in keep)}
-    biggest = max((_entries(scope) for scope in scopes), default=1)
-
-    while remaining:
-        chosen = min(
-            remaining,
-            key=lambda vid: (_fill_cost(neighbours, vid),
-                             len(neighbours[vid]),
-                             position[vid]),
-        )
-        clique = (neighbours[chosen] | {chosen})
-        size = 1
-        for vid in clique:
-            size *= len(by_id[vid].states)
-        biggest = max(biggest, size)
-        ns = neighbours[chosen] & remaining
-        for a in sorted(ns):
-            for b in sorted(ns):
-                if a is not b:
-                    neighbours[a].add(b)
-        for n in neighbours[chosen]:
-            neighbours[n].discard(chosen)
-        remaining.discard(chosen)
+    biggest = max((entries(scope) for scope in scopes), default=1)
+    for _, clique in min_fill_walk(graph, scopes, keep):
+        biggest = max(biggest, entries([by_id[vid] for vid in clique]))
     return biggest
-
-
-def _entries(scope) -> int:
-    size = 1
-    for v in scope:
-        size *= len(v.states)
-    return size
 
 
 def _scopes_for(graph, fixed, skip):
@@ -217,9 +122,12 @@ def cost(graph, query=None, observations=None) -> int:
     fixed = _observations(graph, observations)
     skip = {id(v) for v in _barren(graph, fixed)}
     scopes = _scopes_for(graph, fixed, skip)
-    if query is None:
-        return max((_entries(scope) for scope in scopes), default=1)
-    return largest_factor(graph, scopes, keep=(query,))
+    # keep=() for the all-marginals case, which is the junction tree's cost: it
+    # eliminates everything and pays its largest CLIQUE. Returning the largest
+    # INITIAL factor instead under-reported it, by 6x on a measured graph, and the
+    # all-marginals case is exactly the one the renderer asks about. The fill
+    # edges are the whole reason a clique can exceed any CPD's own table.
+    return largest_factor(graph, scopes, keep=() if query is None else (query,))
 
 
 def posterior(graph, query, observations=None) -> Distribution:
@@ -249,7 +157,8 @@ def posterior(graph, query, observations=None) -> Distribution:
         return Distribution(query, tuple(out))
 
     factors = _factors_for(graph, fixed, skip)
-    size = largest_factor(graph, [f.variables for f in factors], keep=(query,))
+    size = largest_factor(graph, [f.variables for f in factors],
+                          keep=(query,))
     if size > MAX_FACTOR_ENTRIES:
         raise ValueError(
             f"eliminating this graph would build a factor of {size:,} entries, "
@@ -259,7 +168,8 @@ def posterior(graph, query, observations=None) -> Distribution:
             "variable may not."
         )
 
-    for variable in elimination_order(graph, factors, keep=(query,)):
+    scopes = [f.variables for f in factors]
+    for variable in elimination_order(graph, scopes, keep=(query,)):
         bucket = [f for f in factors if any(v is variable for v in f.variables)]
         factors = [f for f in factors if f not in bucket]
         product = bucket[0]

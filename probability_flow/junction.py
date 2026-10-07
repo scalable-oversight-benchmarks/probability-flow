@@ -32,6 +32,7 @@ import math
 from .eliminate import _factors_for
 from .factors import Factor
 from .inference import Distribution, _barren, _observations
+from .ordering import entries, min_fill_walk
 
 #: A junction tree holds EVERY clique at once, where elimination holds one at a
 #: time, so this is a MEMORY bound where `eliminate.MAX_FACTOR_ENTRIES` is a time
@@ -44,44 +45,24 @@ MAX_CLIQUE_ENTRIES = 1 << 22
 def _cliques(graph, factors):
     """The cliques the min-fill order induces, maximal ones only.
 
-    Eliminating a variable builds a factor over it and its then-current
-    neighbours, and that set is a clique. A clique contained in a later one adds
-    nothing, so it is dropped: keeping it would put a redundant node in the tree
-    and a redundant message on every pass.
-    """
-    from .eliminate import _moral_neighbours
+    The walk is `ordering.min_fill_walk`, the same one elimination uses, so the
+    junction tree is triangulated identically to the way a single query would be.
+    It was a third copy of that loop until it was not, and a third copy that had
+    already drifted: it dropped neighbours held back by `keep`, which agreed with
+    elimination only because nothing is ever kept here.
 
+    A clique contained in a later one adds nothing, so it is dropped: keeping it
+    would put a redundant node in the tree and a redundant message on every pass.
+    """
     scopes = [f.variables for f in factors]
-    neighbours = _moral_neighbours(scopes)
     by_id = {id(v): v for scope in scopes for v in scope}
     position = graph._position
-    remaining = set(by_id)
-    found = []
-
-    while remaining:
-        from .eliminate import _fill_cost
-        chosen = min(
-            remaining,
-            key=lambda vid: (_fill_cost(neighbours, vid),
-                             len(neighbours[vid]),
-                             position[vid]),
-        )
-        clique = frozenset({chosen} | (neighbours[chosen] & remaining))
-        found.append(clique)
-        ns = neighbours[chosen] & remaining
-        for a in sorted(ns):
-            for b in sorted(ns):
-                if a != b:
-                    neighbours[a].add(b)
-        for n in neighbours[chosen]:
-            neighbours[n].discard(chosen)
-        remaining.discard(chosen)
+    found = [clique for _, clique in min_fill_walk(graph, scopes)]
 
     maximal = []
     for c in found:
-        if not any(c < other for other in found):
-            if c not in maximal:
-                maximal.append(c)
+        if not any(c < other for other in found) and c not in maximal:
+            maximal.append(c)
     return [tuple(sorted(c, key=lambda vid: position[vid])) for c in maximal], by_id
 
 
@@ -175,12 +156,7 @@ def marginals(graph, observations=None) -> "dict":
     factors = _factors_for(graph, fixed, skip)
 
     cliques, by_id = _cliques(graph, factors)
-    biggest = 1
-    for c in cliques:
-        size = 1
-        for vid in c:
-            size *= len(by_id[vid].states)
-        biggest = max(biggest, size)
+    biggest = max((entries([by_id[vid] for vid in c]) for c in cliques), default=1)
     if biggest > MAX_CLIQUE_ENTRIES:
         raise ValueError(
             f"the largest clique in this graph holds {biggest:,} entries, over "
