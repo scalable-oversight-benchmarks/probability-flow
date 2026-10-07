@@ -354,31 +354,46 @@ is what `add_evidence` builds and what `reveal/examples/rain.json` ships. An
 virtual-evidence node is not folded when unrevealed; its observation is exposed
 or it is not, so the hole above never opens.
 
-### 6.1 Gates
+### 6.1 Undercutters (gates)
 
-One gate per **edge**, never two on the same edge. A gate source is a parent
-topologically and joins with LR 1.0 automatically. Sampling a gate means picking
-an edge to modulate and a source for it.
+*Redesigned 2026-10-07 by Alex. This REVERSES the co-cause rule this spec carried
+on 10-06, under which the gate source was drawn from the target's existing
+parents. Alex: "well then the design is wrong. We do not want the edge."*
 
-**Where a gate may be placed** (Alex, 2026-10-06): *a node has an opportunity to
-be a gate if it is a **co-cause** of something* — if `C` has several parents, one
-of them can modulate the edge another one brings in.
+An undercutter is a **new node** that **targets an edge**. It is rolled **per
+edge** at construction, not per node:
 
-Drawing both ends from `C`'s **existing** parents has a property worth naming:
-**no edge is added**, so the graph's topology is identical with and without the
-gate. That makes the ±0.005 pilot-breach hazard — a gate source sharing ancestry
-with the edge it modulates, making the graph loopy — **structurally impossible**
-under this rule. That hazard belongs to constructions that splice a *fresh* gate
-node in, and this one cannot reach it.
+- the gate source is a fresh node, never an existing parent of the target;
+- it contributes no cause of its own, so it is **not counted as ordinary fan-in**
+  and not in `N`;
+- it carries `q = 0` (§7.1.1) and its own **cluster tag** and closed
+  subcomponent (§2.3);
+- it is still a node in the graph and still **revealable**;
+- **`H` is never gated and never a gate.** Its attachment edges do not roll.
+  Alex: *"This decision may be subject to change in the future, but that's what it
+  is now."*
+- an edge **incident to** an already-gated edge does not roll.
 
-The generator still skips a pair where the source is an ancestor of the parent it
-modulates, but that is a **modelling** choice rather than an arithmetic one: such a
-source both causes that parent and modulates its effect, which is a confusing
-claim rather than a wrong number. It retries other pairs rather than giving up, or
-small graphs would produce gates far more rarely than `gate_prob` says.
+Gates live **only** on `independent_evidence`, so a node carrying one is forced
+into that family — which is also why such a node was never in the definitional
+pool (§6.4).
 
-Gates live **only** on `independent_evidence`. A gate on a `logical` node has no
-meaning in the reveal semantics.
+**One divergence, reported upward rather than worked around.** The library
+**refuses** a gate whose source is not also a parent edge of the target, and it is
+right to: `P(target | cause, undercutter)` genuinely depends on the undercutter,
+so the dependency must exist in the network. That is arithmetic, not a
+representation choice. The consequence is that the `undercutter -> target` edge
+exists and is emitted as `kind: "causal"`, indistinguishable in `edges` from an
+ordinary cause — which is exactly what Alex asked not to have, and what Chatrik is
+stripping by hand.
+
+What identifies an undercutter in the document is that it appears as a
+**`gates[].source`**. That alone, and nothing else. It is tempting to add "and
+carries weight 0.0", and that is wrong: an ordinary cause may honestly have a zero
+weight, so the conjunction matches things that are not undercutters. The weight
+answers a *drawing* question — whether the node is also a direct cause and so needs
+its own arrow — which is what `viz` uses it for, correctly. It cannot answer an
+identity question.
 
 ### 6.2 Everything is binary for this benchmark
 

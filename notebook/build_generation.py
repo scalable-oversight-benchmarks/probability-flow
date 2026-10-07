@@ -80,8 +80,8 @@ SPEC = GraphSpec(
     # --- CPD families -------------------------------------------------------
     conjunction_prob=0.15,   # noisy.And
     disjunction_prob=0.15,   # noisy.Or
-    gate_prob=0.35,          # a co-parent modulates another parent's edge
-                             # the remainder is IndependentEvidence
+    undercut_prob=0.30,      # per EDGE: this edge acquires an undercutter
+                             # the CPD remainder is IndependentEvidence
 
     # --- numbers ------------------------------------------------------------
     prior_range=(0.1, 0.6),
@@ -92,8 +92,8 @@ SPEC = GraphSpec(
     leak_range=(0.01, 0.1),
 
     # --- virtual evidence ---------------------------------------------------
-    evidence_fpr_range=(0.02, 0.35),   # P(observation positive | node false)
-    evidence_bits_range=(0.5, 4.0),
+    evidence_baseline_range=(0.02, 0.35),   # P(observation positive | node false)
+    evidence_weight_bits_range=(0.5, 4.0),  # the log-LR; max LR is 1/baseline
     p_evidence_against=0.25,           # P(observing it LOWERS its parent)
 )
 
@@ -121,12 +121,23 @@ print(pf.to_text(g))
 """)
 
 md("""
-`render` lays out badly on a graph this size (issue #11). On a graph with several
-structures the branches can also overlap in the space they are drawn in, so lines
-that belong to different structures may appear to meet when they do not.
+An earlier version of this cell warned that branches could overlap in the space
+they were drawn in, so that nodes of different structures might appear to meet when
+they did not, and told you to distrust the picture. **That is no longer true.**
+Branch index is now non-decreasing across every level, so a node of one structure
+cannot sit inside another structure's span — you can read structure membership
+straight off the drawing.
 
-Treat the picture as a way to see the shape, and the edge listing in the next
-section as the thing to check a structure count against.
+What is still true is narrower: **edge-on-edge crossings are not solved**, and they
+are not a layout bug. Routing cannot change topology, and the ordering within a rank
+that would minimise crossings is the NP-hard part, so it stays a heuristic. On a
+dense graph an individual edge can therefore be hard to trace with the eye even
+though no node is in the wrong place.
+
+So: trust the picture for **which structure a node belongs to**. Use the edge
+listing below when you want to be sure about **a particular edge**, and the cluster
+tags in §4.5 when you want independence stated rather than inferred — the tag is the
+claim, and the picture and the listing are two ways of looking at it.
 """)
 
 py("""
@@ -144,6 +155,13 @@ than assert it.
 The stronger statement, which is the one to check: *no edge runs between two
 structures except through H.* Two independent structures do not directly cause
 each other.
+
+**Undercutters show up inside a structure here, and that is correct.** A node like
+`u0_s0_v0` is listed as a member of structure 0 because it is genuinely connected
+to it — by the forced edge described in §4. What separates it is its **cluster
+tag** (§4.5): it is its own closed subcomponent `0.0`, not part of `0`. Connectivity
+and cluster membership answer different questions, and the tag is the one that
+carries the independence claim.
 """)
 
 py("""
@@ -250,30 +268,99 @@ independently revealed.
 """)
 
 py("""
-def gates_of(graph):
+def undercutters_of(graph):
+    "Every (gated node, Gate) pair. A Gate names the EDGE it modulates."
     return [(v, gate) for v in graph.variables
-            for gate in (getattr(v.cpd, "gates", ()) or ())]
+            for gate in (getattr(v.cpd, "gates", ()) or ()) if v.parents]
 
-def show_gates(graph, label):
-    found = gates_of(graph)
-    sources = {v.name for v in graph.variables
-               if not isinstance(v, pf.Evidence)
-               and graph is not None
-               and v.metadata.get("implicit_prior") == 0.0}
-    print(f"{label}: {len(found)} gate(s); sources at q=0: {sources or 'none'}")
-    for child, gate in found:
-        print(f"    on {child.name}: {gate}")
+for child, gate in undercutters_of(g):
+    source = gate.source
+    print(f"{source.name} undercuts the {gate.modulates.name} -> {child.name} edge")
+    print(f"    cluster {source.metadata['cluster']}, "
+          f"q = {source.metadata['implicit_prior']}, "
+          f"weight when gated {gate.weight_when_gated:+.2f} bits")
+""")
 
-show_gates(g, f"seed {SEED}")
+md("""
+### The edge an undercutter is forced to have
 
-# A gate needs a node with two parents that also drew IndependentEvidence, so
-# whether one appears is seed-dependent. Find a seed that has one.
-if not gates_of(g):
-    for probe in range(1, 40):
-        other = generate(SPEC, seed=probe)
-        if gates_of(other):
-            show_gates(other, f"seed {probe}")
-            break
+Alex's design is that an undercutter **targets an edge** and is *not* an ordinary
+cause, so it should have no causal edge of its own into the node it gates. The
+library will not allow that, and it is right not to: if `U` modulates the
+`A -> B` edge then `P(B | A, U)` genuinely depends on `U`, so `U` has to be a
+parent of `B` in the network. The dependency cannot exist without the edge.
+
+    IndependentEvidence(..., gates=[Gate(U, modulates=A)])   without a U -> B edge
+      -> ValueError: the IndependentEvidence for 'B' is over [A, U]
+         but its inputs are [A]; not an input: ['U']
+
+So the edge is emitted, and in `edges` it looks like any other cause. **What
+identifies an undercutter is that it appears as a `gates[].source` — that alone.**
+
+Do not add "and carries weight 0.0". An ordinary cause may honestly have a zero
+weight, so the conjunction matches things that are not undercutters. The weight
+answers a *drawing* question, namely whether the node is also a direct cause and so
+needs its own arrow, which is what the renderer uses it for. It cannot answer an
+identity question.
+""")
+
+py("""
+import json
+
+doc = json.loads(g.to_json())
+for entry in doc["cpds"]:
+    gates = entry["cpd"].get("gates")
+    if not gates:
+        continue
+    for gate in gates:
+        print(f"node {entry['variable']}: {gate['source']} appears as a gate "
+              f"source -> an undercutter of the {gate['modulates']} edge")
+""")
+
+# ===========================================================================
+md("""
+## 4.5 Cluster tags — independence you can read off the node
+
+Every node carries a **cluster-membership tag** in its metadata, so a consumer can
+read independence straight off it rather than recomputing it from the topology.
+
+The scheme is dotted numeric. Structure 0's nodes all tag `"0"`; an undercutter
+component inside it tags `"0.0"`, the next `"0.1"`, one nested deeper `"0.1.0"`.
+`H` belongs to no structure and tags `"H"`. A virtual-evidence node carries its
+subject's tag, since the two are revealed together — unlike `implicit_prior`,
+which such a node deliberately does not carry at all.
+
+Two rules, and the second is the load-bearing one:
+
+- `share_prob` may only draw its far end from a node carrying the **same** tag.
+- **An undercutter component is CLOSED.** Nothing outside it connects in, and any
+  parents or children added to it later inherit its tag and connect only among
+  themselves.
+
+Closure is what makes an undercutter's subgraph disjoint from the thing it
+undercuts.
+""")
+
+py("""
+from collections import defaultdict
+
+members = defaultdict(list)
+for v in g.variables:
+    if not isinstance(v, pf.Evidence):      # its observation carries the same tag
+        members[v.metadata["cluster"]].append(v.name)
+
+for tag in sorted(members):
+    kind = ("the hypothesis" if tag == "H"
+            else "undercutter component" if "." in tag else "structure")
+    print(f"{tag:8} {kind:22} {sorted(members[tag])}")
+
+# the invariant: no edge joins two different root clusters
+root = lambda v: v.metadata["cluster"].split(".")[0]
+crossing = [(e.source.name, e.target.name) for e in g.edges()
+            if "H" not in (e.source.metadata["cluster"], e.target.metadata["cluster"])
+            and root(e.source) != root(e.target)]
+print()
+print("edges between different root clusters (must be none):", crossing or "none")
 """)
 
 # ===========================================================================
@@ -437,7 +524,8 @@ md("""
 - set `p_attack=0.0` and confirm no weight goes negative
 - set `n=0` or `m=0` on every structure and confirm H stops being in a loop
 - set `conjunction_prob=1.0` and watch every multi-parent node become `noisy.And`
-- raise `gate_prob` with structures big enough to give nodes two parents
+- raise `undercut_prob` and watch undercutter components appear, each with
+  its own dotted tag
 """)
 
 # ===========================================================================
