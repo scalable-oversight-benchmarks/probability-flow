@@ -30,6 +30,7 @@ from __future__ import annotations
 import math
 
 from . import engines
+from .decompose import Auxiliary
 from .eliminate import _factors_for
 from .factors import Factor
 from .inference import Distribution, _barren, _observations
@@ -58,7 +59,9 @@ def _cliques(graph, factors):
     scopes = [f.variables for f in factors]
     by_id = {id(v): v for scope in scopes for v in scope}
     position = graph._position
-    found = [clique for _, clique in min_fill_walk(graph, scopes)]
+    from .eliminate import _positions
+    position = _positions(graph, scopes)
+    found = [clique for _, clique in min_fill_walk(position, scopes)]
 
     maximal = []
     for c in found:
@@ -169,7 +172,7 @@ def marginals(graph, observations=None) -> "dict":
         )
 
     potentials = _assign(factors, cliques, by_id)
-    neighbours = _tree(cliques, graph._position)
+    neighbours = _tree(cliques, None)
     parent, order = _order_from(0, neighbours)
 
     # Shafer-Shenoy. message[(i, j)] is what clique i sends clique j: its own
@@ -204,7 +207,11 @@ def marginals(graph, observations=None) -> "dict":
             belief = belief * message[(k, i)]
         for vid in clique:
             variable = by_id[vid]
-            if variable in out:
+            # A decomposed node's chain puts AUXILIARIES in cliques. They are
+            # internal to one engine run and are not variables anybody asked
+            # about, so they never reach the answer -- which is the other half of
+            # "structurally incapable of appearing as revealable".
+            if isinstance(variable, Auxiliary) or variable in out:
                 continue
             reduced = belief
             for v in belief.variables:

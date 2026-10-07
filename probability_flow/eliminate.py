@@ -40,10 +40,28 @@ from .ordering import entries, min_fill_walk
 MAX_FACTOR_ENTRIES = 1 << 22
 
 
+def _positions(graph, scopes):
+    """A stable total order over every variable in `scopes`, graph or auxiliary.
+
+    Real variables keep their graph position. Auxiliaries, which are in no graph,
+    are appended in the order the chains created them -- deterministic, because
+    the chains are built in parent order from a deterministic factor list.
+    """
+    out = dict(graph._position)
+    nxt = len(out)
+    for scope in scopes:
+        for v in scope:
+            if id(v) not in out:
+                out[id(v)] = nxt
+                nxt += 1
+    return out
+
+
 def elimination_order(graph, scopes, keep):
     """Every variable in `scopes` except those in `keep`, in min-fill order."""
     by_id = {id(v): v for scope in scopes for v in scope}
-    return tuple(by_id[vid] for vid, _ in min_fill_walk(graph, scopes, keep))
+    return tuple(by_id[vid] for vid, _ in
+                 min_fill_walk(_positions(graph, scopes), scopes, keep))
 
 
 def largest_factor(graph, scopes, keep):
@@ -60,7 +78,7 @@ def largest_factor(graph, scopes, keep):
     """
     by_id = {id(v): v for scope in scopes for v in scope}
     biggest = max((entries(scope) for scope in scopes), default=1)
-    for _, clique in min_fill_walk(graph, scopes, keep):
+    for _, clique in min_fill_walk(_positions(graph, scopes), scopes, keep):
         biggest = max(biggest, entries([by_id[vid] for vid in clique]))
     return biggest
 
@@ -74,11 +92,16 @@ def _scopes_for(graph, fixed, skip):
     before the work rather than after it: measured, materialising the factors for
     a twenty-parent node took 2.24 seconds and walking the order took 0.0014.
     """
+    from .decompose import scopes_for
+
     out = []
     for v in graph.variables:
         if id(v) in skip:
             continue
-        out.append(tuple(graph._parents(v)) + (v,))
+        # The SCOPES of the decomposition, not of the table it replaces, and
+        # asked for WITHOUT building it: scopes_for is linear where factors_for
+        # is exponential in a node's parent count.
+        out.extend(scopes_for(v, graph._cpd(v)))
     for vid in fixed:
         variable = next(v for v in graph.variables if id(v) == vid)
         if id(variable) not in skip:
@@ -87,11 +110,13 @@ def _scopes_for(graph, fixed, skip):
 
 
 def _factors_for(graph, fixed, skip):
+    from .decompose import factors_for
+
     out = []
     for v in graph.variables:
         if id(v) in skip:
             continue
-        out.append(Factor.from_cpd(v, graph._cpd(v)))
+        out.extend(factors_for(v, graph._cpd(v)))
     for vid, index in fixed.items():
         variable = next(v for v in graph.variables if id(v) == vid)
         if id(variable) not in skip:

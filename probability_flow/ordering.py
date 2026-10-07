@@ -77,7 +77,7 @@ def fill_cost(neighbours, vid) -> int:
     return cost
 
 
-def min_fill_walk(graph, scopes, keep=()):
+def min_fill_walk(position, scopes, keep=()):
     """Yield `(variable id, clique of ids)` in min-fill elimination order.
 
     The clique is the factor that summing that variable out would build: the
@@ -91,8 +91,12 @@ def min_fill_walk(graph, scopes, keep=()):
     `keep` names variables that are never eliminated: the query, for a single
     posterior. Pass nothing to walk the whole graph, which is what a junction tree
     wants.
+
+    Takes a POSITION MAP rather than a graph, because a decomposed node's chain
+    carries auxiliary variables that are in no graph at all. Any stable total
+    order over ids will do; what matters is only that it does not come from set
+    iteration.
     """
-    position = graph._position
     by_id = {id(v): v for scope in scopes for v in scope}
     neighbours = moral_neighbours(scopes)
     held = {id(k) for k in keep}

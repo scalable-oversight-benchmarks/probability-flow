@@ -15,7 +15,7 @@ import pytest
 from random_graphs import random_graph
 
 from probability_flow import CausalGraph, eliminate, junction
-from probability_flow.eliminate import _factors_for, _scopes_for
+from probability_flow.eliminate import _factors_for, _positions, _scopes_for
 from probability_flow.ordering import entries, min_fill_walk
 
 SEEDS = list(range(60))
@@ -63,7 +63,7 @@ def test_the_junction_tree_triangulates_the_SAME_WAY_as_elimination(seed):
     elimination would build must be the same object for the same variable."""
     g = random_graph(seed)
     scopes = _scopes_for(g, {}, set())
-    from_walk = {vid: clique for vid, clique in min_fill_walk(g, scopes)}
+    from_walk = {vid: clique for vid, clique in min_fill_walk(_positions(g, scopes), scopes)}
 
     factors = _factors_for(g, {}, set())
     cliques, by_id = junction._cliques(g, factors)
@@ -91,8 +91,8 @@ def test_the_walk_is_deterministic_across_repeated_calls(seed):
     bits between runs of the same program."""
     g = random_graph(seed)
     scopes = _scopes_for(g, {}, set())
-    first = [(vid, sorted(c)) for vid, c in min_fill_walk(g, scopes)]
-    second = [(vid, sorted(c)) for vid, c in min_fill_walk(g, scopes)]
+    first = [(vid, sorted(c)) for vid, c in min_fill_walk(_positions(g, scopes), scopes)]
+    second = [(vid, sorted(c)) for vid, c in min_fill_walk(_positions(g, scopes), scopes)]
     assert first == second
 
 
@@ -103,11 +103,11 @@ def test_the_walk_eliminates_everything_except_what_is_kept(seed):
     everything = {id(v) for scope in scopes for v in scope}
     query = g.variables[0]
 
-    walked = [vid for vid, _ in min_fill_walk(g, scopes, keep=(query,))]
+    walked = [vid for vid, _ in min_fill_walk(_positions(g, scopes), scopes, keep=(query,))]
     assert set(walked) == everything - {id(query)}
     assert len(walked) == len(set(walked)), "a variable was eliminated twice"
 
-    walked_all = [vid for vid, _ in min_fill_walk(g, scopes)]
+    walked_all = [vid for vid, _ in min_fill_walk(_positions(g, scopes), scopes)]
     assert set(walked_all) == everything
 
 
@@ -126,7 +126,8 @@ def test_a_KEPT_neighbour_is_still_in_the_clique():
                (True, False): 0.6, (True, True): 0.9})
 
     scopes = _scopes_for(g, {}, set())
-    cliques = {vid: clique for vid, clique in min_fill_walk(g, scopes, keep=(h,))}
+    walk = min_fill_walk(_positions(g, scopes), scopes, keep=(h,))
+    cliques = {vid: clique for vid, clique in walk}
     # eliminating A builds a factor over A, B and H -- H is kept, and is in it
     assert id(h) in cliques[id(a)], "the kept query fell out of the clique"
     assert entries([a, b, h]) == 8
