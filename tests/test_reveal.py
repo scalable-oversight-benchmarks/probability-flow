@@ -357,8 +357,9 @@ def test_the_gate_sources_own_weight_is_DERIVED_not_required():
     """Writing it as 0.0 and omitting it entirely produce the same document, so
     the 0.0 in a shipped file is the library's doing rather than an author's
     convention that a consumer has to honour."""
-    from probability_flow import to_json
     import json
+
+    from probability_flow import to_json
 
     g, a, u, b = gated()
     omitted = json.loads(to_json(g))
