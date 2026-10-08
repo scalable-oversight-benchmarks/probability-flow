@@ -23,8 +23,8 @@ import math
 import random
 from dataclasses import dataclass
 
-from . import noisy
-from .edges import Causal
+from . import logical, noisy
+from .edges import Causal, Constitutive
 from .evidence import Evidence
 from .graph import CausalGraph
 from .independent import Gate, IndependentEvidence
@@ -95,6 +95,17 @@ class GraphSpec:
     #: How many nodes a gate's component has, the gate node included. (1, 1)
     #: reproduces the old behaviour of a bare gate node with no structure.
     gate_size_range: tuple[int, int] = (1, 3)
+
+    #: Probability that an UNDETERMINED node with at least two parents is
+    #: definitional. Only the undetermined are rolled: see `_assign_types`.
+    #: (Alex has not settled this name.)
+    definitional_prob: float = 0.0
+    #: Definitional nodes get their own CPD parameters, not the ordinary ones.
+    definitional_leak_range: tuple[float, float] = (0.0, 0.02)
+    #: Weights over `logical.And | Or | AtLeast | Exactly | AtMost`.
+    definitional_operators: tuple[tuple[str, float], ...] = (
+        ("and", 0.40), ("or", 0.30), ("at_least", 0.15),
+        ("exactly", 0.10), ("at_most", 0.05))
 
     #: numbers
     prior_range: tuple[float, float] = (0.1, 0.6)
@@ -276,71 +287,143 @@ def _evidence_pair(rng, spec):
     return min(p_if, 0.99), p_if_not
 
 
-def _place_gates(graph, hypothesis, edges_of, rng, spec, tags):
-    """Give some edges a gate, per Alex's 2026-10-06/07 specification.
+def _plan_gates(nodes, eligible, rng, spec, counter):
+    """Plan gates over a topology that is still only names and pairs.
 
-    This REPLACES an earlier co-cause design, in which the gate source was drawn
-    from the target's existing parents. Alex: *"well then the design is wrong. We
-    do not want the edge. Connecting the gate directly to the parent, the gate
-    only targets the edge. Topologically, it's still a child, so it's still
-    revealable."*
+    Everything here used to run against live `Variable` objects. It cannot any
+    more: a `Definition` REFUSES a causal in-edge and an ordinary node refuses a
+    constitutive one, so a node's type has to be fixed before a single edge is
+    added, which means the whole topology has to exist as names first.
 
-    So a gate is a **new node** that **targets an edge**. It contributes no cause
-    of its own, is not counted as ordinary fan-in, gets `q = 0`, and gets its own
-    cluster tag and a CLOSED component of its own -- Alex, on the gate source:
-    *"its children or parents that we add later will share that cluster
-    membership tag and only connect among themselves and not be connected to by
-    anyone outside of themselves."* That component is grown here, to
-    `gate_size_range`; closure is by construction, since nothing outside it is
-    ever offered as an endpoint.
+    A gate is a **new node** that **targets an edge**: it contributes no cause of
+    its own, is not ordinary fan-in, carries `q = 0`, and gets its own cluster tag
+    and CLOSED component -- Alex: *"its children or parents that we add later will
+    share that cluster membership tag and only connect among themselves and not be
+    connected to by anyone outside of themselves."* Closure is by construction,
+    since nothing outside the component is ever offered as an endpoint.
 
-    Rolled per EDGE. `H` is never gated and never a gate, so its attachment edges
-    do not roll -- Alex: *"This decision may be subject to change in the future,
-    but that's what it is now."* An edge incident to one that is already gated
-    does not roll either.
-
-    KNOWN DIVERGENCE, reported upward and not silently worked around: the library
-    REFUSES a gate whose source is not also a parent edge of the target, because
-    `P(target | cause, gate)` genuinely depends on the gate -- that is arithmetic,
-    not a representation choice. So the `gate -> target` edge exists and is
-    emitted as `kind: "causal"`. What identifies a gate in a document is that it
-    appears as a `gates[].source`, and that alone.
+    `H` is never gated and never a gate, so its attachment edges are not in
+    `eligible`. An edge incident to an already-gated one does not roll either.
     """
-    placed = []
-    touched: set = set()
-    counter: dict = {}        # per PARENT cluster, so each restarts at .0
-    for source, target in list(edges_of):
-        if source is hypothesis or target is hypothesis:
-            continue                      # H is never gated and never a gate
+    placed, extra_edges, touched = [], [], set()
+    for source, target in list(eligible):
         if source in touched or target in touched:
-            continue                      # no edge incident to a gated one
+            continue
         if rng.random() >= spec.gate_prob:
             continue
 
-        parent_tag = tags[target]
+        parent_tag = nodes[target]
         index = counter.get(parent_tag, 0)
         counter[parent_tag] = index + 1
         tag = f"{parent_tag}.{index}"
 
         size = rng.randint(*spec.gate_size_range)
-        local = [graph.add_variable(f"g{len(placed)}_{target.name}")]
-        for i in range(1, size):
-            local.append(graph.add_variable(f"g{len(placed)}_{target.name}_{i}"))
-        for node in local:
-            tags[node] = tag              # one closed cluster, gate node included
-        # the component's own shape, grown exactly like a structure but never
-        # offered an endpoint outside itself -- that is what CLOSED means here
+        stem = f"g{len(placed)}_{target}"
+        local = [stem] + [f"{stem}_{i}" for i in range(1, size)]
+        for name in local:
+            nodes[name] = tag
         for a, b in _grow(size, rng, spec):
-            graph.add_edge(local[a], local[b], Causal)
+            extra_edges.append((local[a], local[b]))
 
-        gate = local[0]                   # the node that targets the edge
-        graph.add_edge(gate, target, Causal)
-        placed.append((target, gate, source))
+        extra_edges.append((local[0], target))     # the gate targets the edge
+        placed.append((target, local[0], source))
         touched.update((source, target))
-    return placed
+    return placed, extra_edges
 
 
-def _assign_cpd(var, rng, spec, graph, gated):
+def _plan_topology(spec, rng):
+    """PASS 1. The whole topology, as names, before any `Variable` exists.
+
+    Returns `(nodes, edges, gates)`: `nodes` maps name -> cluster tag, `edges` is
+    a list of `(source, target)` names, and `gates` is a list of
+    `(target, gate, modulated)`.
+    """
+    H = spec.hypothesis_name
+    nodes = {H: "H"}
+    edges, eligible = [], []
+
+    for s_index, s in enumerate(spec.structures):
+        local_edges = _grow(s.size, rng, spec)
+        causes, effects = _choose_attachments(s.size, local_edges, s.n, s.m, rng)
+        name = lambda i: f"s{s_index}_v{i}"
+        for i in range(s.size):
+            nodes[name(i)] = str(s_index)
+        for a, b in local_edges:
+            edges.append((name(a), name(b)))
+            eligible.append((name(a), name(b)))    # H's attachments are not
+        for c in causes:
+            edges.append((name(c), H))
+        for e in effects:
+            edges.append((H, name(e)))
+
+    gates, extra = _plan_gates(nodes, eligible, rng, spec, {})
+    edges.extend(extra)
+    return nodes, edges, gates
+
+
+def _assign_types(nodes, edges, gates, spec, rng):
+    """PASS 2. Which nodes are DEFINITIONAL. Type is largely DERIVED, not drawn.
+
+    A gate targets an edge, and a gate-targeted edge is causal by definition. So a
+    node with a gate-targeted incoming edge is ALREADY ordinary -- and since a
+    node's type fixes ALL of its incoming edges, every other edge into it is
+    causal too. Ordinary-ness propagates outward from gated edges; it is not
+    rolled for. Only what is left undetermined is rolled, at `definitional_prob`.
+
+    Three exclusions, each for its own reason:
+      - `H` is excluded (Alex: "for now, H is excluded from being definitional").
+      - a node with fewer than TWO parents, because a one-parent definition is an
+        identity (Alex: "the role does require at least two constituents").
+      - roots, which fall outside this entirely: no real CPD, just a prior.
+    """
+    parents: dict = {}
+    for source, target in edges:
+        parents.setdefault(target, []).append(source)
+
+    ordinary = {target for target, _gate, _mod in gates}
+
+    definitional = set()
+    for name in nodes:
+        if name == spec.hypothesis_name or name in ordinary:
+            continue
+        if len(parents.get(name, ())) < 2:
+            continue
+        if rng.random() < spec.definitional_prob:
+            definitional.add(name)
+    return definitional
+
+
+def _definitional_cpd(var, rng, spec):
+    """PASS 3, the definitional half: a LOGICAL CPD over the constituents.
+
+    Definitional nodes take logical operators only, for now. Alex's reasoning,
+    worth keeping with the code: the rule is "actually only that it doesn't make
+    sense for definitions to have independent evidence CPDs". Noisy definitions
+    are reasonable in general and may come later. It is not really a restriction
+    on ordinary nodes either, because a noisy OR reduces to a logical OR in the
+    limit.
+
+    LOGICAL is a property of a CPD and DEFINITIONAL is a property of a node. They
+    travel together here by choice, not by necessity.
+    """
+    over = list(var.parents)
+    leak = rng.uniform(*spec.definitional_leak_range)
+    names, weights = zip(*spec.definitional_operators)
+    operator = rng.choices(names, weights=weights)[0]
+    k = rng.randint(1, len(over))
+
+    if operator == "and":
+        return logical.And(over=over, leak=leak)
+    if operator == "or":
+        return logical.Or(over=over, leak=leak)
+    if operator == "at_least":
+        return logical.AtLeast(k, over=over, leak=leak)
+    if operator == "exactly":
+        return logical.Exactly(k, over=over, leak=leak)
+    return logical.AtMost(k, over=over, leak=leak)
+
+
+def _assign_cpd(var, rng, spec, graph, gated, definitional=False):
     """Give one caused node a structured CPD. Raw tables are never emitted.
 
     `gated` is the list of (gate_source, modulated_parent) placed on this
@@ -348,6 +431,10 @@ def _assign_cpd(var, rng, spec, graph, gated):
     there, and a gate-targeted edge is causal by definition, so the node is
     ordinary and was never in the definitional pool.
     """
+    if definitional:
+        var.set_cpd(_definitional_cpd(var, rng, spec))
+        return
+
     parents = list(var.parents)
     gates = [Gate(src, modulates=mod,
                   weight_when_gated=rng.uniform(*spec.gate_weight_bits_range))
@@ -418,72 +505,69 @@ def _observe_evidence(graph, world, rng):
 
 def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
     """One benchmark item: a causal graph with a hypothesis, observations and a
-    recorded ground-truth world. Pure and seeded."""
+    recorded ground-truth world. Pure and seeded.
+
+    Three passes, in this order because the library forces it. A `Definition`
+    refuses a causal in-edge and an ordinary node refuses a constitutive one, so a
+    node's TYPE has to be settled before a single edge is added -- which means the
+    whole topology has to be planned as names first, typed, and only then built.
+    """
     spec = spec or GraphSpec()
     rng = random.Random(seed)
+
+    # PASS 1 -- topology, including gates and their components
+    plan, edges, gates = _plan_topology(spec, rng)
+    # PASS 2 -- which of the undetermined nodes are definitional
+    definitional = _assign_types(plan, edges, gates, spec, rng)
+
+    # assembly: now, and only now, can a Variable be created with its type
     graph = CausalGraph(f"generated/{seed}")
-    hypothesis = graph.add_variable(spec.hypothesis_name)
+    var: dict = {}
+    for name, tag in plan.items():
+        var[name] = (graph.add_definition(name) if name in definitional
+                     else graph.add_variable(name))
+    hypothesis = var[spec.hypothesis_name]
+    for source, target in edges:
+        kind = Constitutive if target in definitional else Causal
+        graph.add_edge(var[source], var[target], kind)
 
-    #: cluster-membership tag per node. Dotted numeric: structure 0's nodes are
-    #: "0", a gate component inside it is "0.0", the next "0.1", nested
-    #: deeper "0.1.0". Chatrik reads independence straight off this instead of
-    #: recomputing it, so it has to reach the JSON.
-    tags: dict = {hypothesis: "H"}
-    built: list = []
-
-    for s_index, s in enumerate(spec.structures):
-        edges = _grow(s.size, rng, spec)
-        causes, effects = _choose_attachments(s.size, edges, s.n, s.m, rng)
-
-        local = [graph.add_variable(f"s{s_index}_v{i}") for i in range(s.size)]
-        for node in local:
-            tags[node] = str(s_index)
-        for a, b in edges:
-            graph.add_edge(local[a], local[b], Causal)
-            built.append((local[a], local[b]))
-        for c in causes:
-            graph.add_edge(local[c], hypothesis, Causal)
-        for e in effects:
-            graph.add_edge(hypothesis, local[e], Causal)
-
-    # Undercutters are placed on EDGES, after the topology exists and before any
-    # CPD, because a node carrying one is forced to independent evidence.
-    gates_placed = _place_gates(graph, hypothesis, built, rng, spec, tags)
     by_target: dict = {}
-    for target, gate, modulated in gates_placed:
-        by_target.setdefault(id(target), []).append((gate, modulated))
+    for target, gate, modulated in gates:
+        by_target.setdefault(id(var[target]), []).append((var[gate], var[modulated]))
 
-    # CPDs come after every edge exists, because a CPD is over a FIXED parent set
-    for var in graph.topological_order():
-        if var.parents:
-            _assign_cpd(var, rng, spec, graph, by_target.get(id(var), []))
+    # PASS 3 -- CPDs, from a distribution CONDITIONAL on node type. A CPD is over
+    # a FIXED parent set, so this cannot start until every edge exists.
+    for node in graph.topological_order():
+        if node.parents:
+            _assign_cpd(node, rng, spec, graph, by_target.get(id(node), []),
+                        definitional=node.name in definitional)
         else:
-            var.set_prior(rng.uniform(*spec.prior_range))
+            node.set_prior(rng.uniform(*spec.prior_range))
 
-    gate_sources = {gate for _t, gate, _m in gates_placed}
-    for var in graph.variables:
-        if isinstance(var, Evidence):
+    gate_sources = {var[gate] for _t, gate, _m in gates}
+    for node in graph.variables:
+        if isinstance(node, Evidence):
             continue
         # 0.5 everywhere, 0 on gate sources, never on virtual evidence
-        var.metadata["implicit_prior"] = 0.0 if var in gate_sources else 0.5
-        var.metadata["cluster"] = tags.get(var, "?")
+        node.metadata["implicit_prior"] = 0.0 if node in gate_sources else 0.5
+        node.metadata["cluster"] = plan.get(node.name, "?")
 
     graph.hypothesis = hypothesis
 
     world = _sample_world(graph, rng)
-    for var, truth in world.items():
-        var.metadata["ground_truth"] = bool(truth)
+    for node, truth in world.items():
+        node.metadata["ground_truth"] = bool(truth)
 
     # virtual evidence on every node EXCEPT the hypothesis -- it is what we infer
-    for var in list(graph.variables):
-        if var is hypothesis or isinstance(var, Evidence):
+    for node in list(graph.variables):
+        if node is hypothesis or isinstance(node, Evidence):
             continue
         p_if, p_if_not = _evidence_pair(rng, spec)
-        observation = var.add_evidence("observation", p_if=p_if, p_if_not=p_if_not)
+        observation = node.add_evidence("observation", p_if=p_if, p_if_not=p_if_not)
         # Virtual evidence DOES get a cluster tag, unlike implicit_prior: it is
         # revealed with the variable it is about, so it belongs to the same
         # cluster, and a consumer walking every variable should not meet a hole.
-        observation.metadata["cluster"] = var.metadata["cluster"]
+        observation.metadata["cluster"] = node.metadata["cluster"]
     _observe_evidence(graph, world, rng)
 
     graph.metadata.update(seed=seed, generator="probability_flow.generate")

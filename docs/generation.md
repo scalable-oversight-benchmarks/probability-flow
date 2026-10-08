@@ -416,6 +416,53 @@ answers a *drawing* question — whether the node is also a direct cause and so 
 its own arrow — which is what `viz` uses it for, correctly. It cannot answer an
 identity question.
 
+### 6.1.5 Definitional nodes: three passes, and type is mostly DERIVED
+
+*Built 2026-10-07 to Alex's specification. This closes the gap §6 declared, where
+`conjunction_prob` and `disjunction_prob` produced `noisy.And` / `noisy.Or`, which
+are CAUSAL rather than CONSTITUTIVE.*
+
+**The order is forced by the library, not chosen.** A `Definition` refuses a causal
+in-edge and an ordinary node refuses a constitutive one, so a node's type must be
+settled **before a single edge is added**. The whole topology is therefore planned
+as names, typed, and only then built.
+
+**Pass 1 — topology**, including gates and their components.
+
+**Pass 2 — typing, and most of it is derived rather than rolled.** A gate targets
+an edge, and a gate-targeted edge is causal by definition, so a node with one is
+**already ordinary** — and since a node's type fixes *all* its in-edges, every
+other edge into it is causal too. Ordinary-ness propagates outward from gated
+edges. Only what is left undetermined is rolled, at `definitional_prob`. Three
+exclusions: `H` (Alex: *"for now, H is excluded from being definitional"*), any
+node with fewer than **two** parents (*"the role does require at least two
+constituents"* — a one-parent definition is an identity), and roots, which fall
+outside entirely since their CPD is just a prior.
+
+**Pass 3 — CPDs, conditional on type.** Ordinary nodes take `noisy.*` or
+`independent_evidence`; definitional nodes take **`logical.*` only**, with their
+own leak range and operator weights rather than the ordinary parameters. Alex's
+reasoning: the rule is *"actually only that it doesn't make sense for definitions
+to have independent evidence CPDs"*. Noisy definitions are reasonable in general
+and may come later, and it is barely a restriction on ordinary nodes, since a
+noisy OR reduces to a logical OR in the limit.
+
+**Do not collapse passes 2 and 3.** LOGICAL is a property of a *CPD* and
+DEFINITIONAL is a property of a *node*; they travel together here by choice, not
+necessity.
+
+Verified over 120 seeds: 132 definitional nodes, none of them `H`, none with fewer
+than two constituents, none carrying a gate, and none with a non-constitutive
+in-edge. End to end through the reveal game, **B converges to A at full reveal**
+on a graph carrying both gates and definitional nodes.
+
+**One instruction I could not act on, flagged rather than guessed.** The relayed
+spec says *"evidence-eligible nodes are forced into independent evidence, other
+CPD-family probabilities zeroed"*. Every node in this benchmark carries virtual
+evidence (§7.3.1), so read literally that zeroes every other family everywhere and
+contradicts the two lines above it. "Evidence-eligible" must mean something
+narrower, and I do not know what. Not implemented.
+
 ### 6.2 Everything is binary for this benchmark
 
 *Settled by Alex 2026-10-06, resolving the hold.* Multi-state, non-binary,
