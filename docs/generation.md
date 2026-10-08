@@ -439,9 +439,23 @@ node with fewer than **two** parents (*"the role does require at least two
 constituents"* — a one-parent definition is an identity), and roots, which fall
 outside entirely since their CPD is just a prior.
 
-**Pass 3 — CPDs, conditional on type.** Ordinary nodes take `noisy.*` or
-`independent_evidence`; definitional nodes take **`logical.*` only**, with their
-own leak range and operator weights rather than the ordinary parameters. Alex's
+**Pass 3 — CPDs, conditional on type.** Two different things are true here and
+they must not be collapsed:
+
+- **What is ALLOWED.** Ordinary nodes may take `noisy.*` or
+  `independent_evidence`; definitional nodes take **`logical.*` only**, with their
+  own leak range and operator weights rather than the ordinary parameters.
+- **What is DRAWN, today.** `conjunction_prob` and `disjunction_prob` both default
+  to **0.0**, so ordinary nodes are **independent evidence only**. Alex,
+  2026-10-07: *"If you add definitional nodes and constitutive edges separately, I
+  would keep both of these at zero… constitutive/definitional nodes might have the
+  exotic CPDs, and the rest of them are just independent."*
+
+The two knobs **stay** rather than being removed — Chatrik asked for them to be
+left in and merely defaulted to zero. Noisy ands and ors on ordinary nodes are
+something Alex wants later: *"having ands and ors other than the definitions makes
+sense as a real-world thing, but probably not right now, because there's a lot to
+deal with already."* Alex's
 reasoning: the rule is *"actually only that it doesn't make sense for definitions
 to have independent evidence CPDs"*. Noisy definitions are reasonable in general
 and may come later, and it is barely a restriction on ordinary nodes, since a
