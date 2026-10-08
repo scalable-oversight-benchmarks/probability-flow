@@ -67,7 +67,9 @@ a loopy structure** — the earthquake that sets off two alarms.
 py("""
 SPEC = GraphSpec(
     structures=(
-        StructureSpec(n=1, m=1, size=5),   # loopy: causes H and is caused by it
+        StructureSpec(n=1, m=1, size=16),  # loopy: causes H and is caused by it
+                                           # big enough for a gate's component to
+                                           # grow and to nest -- see §4.6
         StructureSpec(n=2, m=0, size=4),   # a cause cone with two routes into H
         StructureSpec(n=0, m=1, size=3),   # an effect cone
     ),
@@ -315,6 +317,95 @@ for entry in doc["cpds"]:
     for gate in gates:
         print(f"node {entry['variable']}: {gate['source']} appears as a gate "
               f"source -> a gate of the {gate['modulates']} edge")
+""")
+
+# ===========================================================================
+md("""
+## 4.6 Seeing a gate's component, and gates nesting
+
+A gate's component lives **inside** its structure's size budget, and a gate may be
+rolled on an edge *inside* another gate's component, which is how `"0.0.0"` and
+deeper arise. Both are easy to miss in a picture, for two separate reasons:
+
+1. **`render` does not know about clusters at all.** It groups nodes by
+   *structure*, derived from the topology, and deliberately never reads a cluster
+   tag out of metadata (`viz.py:509`). So a gate's component is drawn, but nothing
+   marks it as one.
+2. **A structure needs room.** With `n + m` reserved for the root cluster, a
+   structure of size 5 has almost nothing left to grow a component with. Measured
+   over 400 graphs at sizes 5/4/3, a sub-component of two or more nodes appeared
+   7% of the time and **nesting never did**. At size 16–20 both are common.
+
+The cell below rings each node in its cluster's colour, which is the honest way to
+show it: the layout scatters a cluster's members, so a bounding box would sweep in
+nodes that are not members and claim a grouping the drawing does not have.
+""")
+
+py("""
+from matplotlib.patches import FancyBboxPatch
+from probability_flow import viz
+
+def show_clusters(graph, style=None, title=None):
+    "Render `graph`, then ring each node in the colour of its cluster."
+    style = style or viz.Style(fontsize=9)
+    axis = graph.render(style=style, hypothesis="thick", title=title)
+    _scene, box, pos, *_ = viz.layout(graph, None, {}, style)
+
+    tag = {v: v.metadata["cluster"] for v in graph.variables
+           if not isinstance(v, pf.Evidence)}
+    subs = sorted({t for t in tag.values() if "." in t}, key=lambda s: s.count("."))
+    tint = ["#2f6f4e", "#8c5a2b", "#7a3b6e", "#2b5c8c"]
+
+    for i, name in enumerate(subs):
+        colour = tint[i % len(tint)]
+        for v in (v for v, t in tag.items() if t == name):
+            w, h = box[id(v)][0], box[id(v)][1]
+            x, y = pos[id(v)]
+            axis.add_patch(FancyBboxPatch(
+                (x - w / 2 - 0.07, y - h / 2 - 0.07), w + 0.14, h + 0.14,
+                boxstyle="round,pad=0.02,rounding_size=0.14", facecolor="none",
+                edgecolor=colour, linewidth=2.2, linestyle=(0, (4, 2)), zorder=5))
+
+    x0, _x1 = axis.get_xlim()
+    _y0, y1 = axis.get_ylim()
+    rows = ["cluster 0 — the structure's root (no ring)"]
+    rows += [f"cluster {n} — {sum(1 for t in tag.values() if t == n)} nodes, "
+             f"nested {n.count('.')} deep" for n in subs]
+    for j, text in enumerate(rows):
+        axis.text(x0 + 0.12, y1 - 0.55 - 0.34 * j, text, fontsize=10,
+                  color="#55606a" if j == 0 else tint[(j - 1) % len(tint)],
+                  va="top", ha="left", fontweight="bold" if j else "normal", zorder=6)
+    return axis
+
+show_clusters(g, title=f"seed {SEED} — rings mark a gate's component")
+""")
+
+md("""
+Whether a given seed nests is luck, so this hunts for one that does. The chain to
+look for is a gate whose own edge is gated by a gate in a deeper cluster.
+""")
+
+py("""
+deep = None
+for probe in range(300):
+    candidate = generate(SPEC, seed=probe)
+    tags = [v.metadata["cluster"] for v in candidate.variables
+            if not isinstance(v, pf.Evidence)]
+    if max(t.count(".") for t in tags) >= 2:
+        deep = (probe, candidate)
+        break
+
+if deep is None:
+    print("no nesting in 300 seeds — raise gate_prob or a structure's size")
+else:
+    probe, candidate = deep
+    tag = {v: v.metadata["cluster"] for v in candidate.variables
+           if not isinstance(v, pf.Evidence)}
+    for v in candidate.variables:
+        for gate in (getattr(v.cpd, "gates", ()) or ()) if v.parents else ():
+            print(f"{gate.source.name:8} [{tag[gate.source]:9}] gates the "
+                  f"{gate.modulates.name} -> {v.name} edge, which lies in [{tag[v]}]")
+    show_clusters(candidate, title=f"seed {probe} — gates nesting")
 """)
 
 # ===========================================================================
