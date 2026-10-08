@@ -499,30 +499,6 @@ to have independent evidence CPDs"*. Noisy definitions are reasonable in general
 and may come later, and it is barely a restriction on ordinary nodes, since a
 noisy OR reduces to a logical OR in the limit.
 
-**A conjunction needs two conjuncts.** A conjunctive or disjunctive CPD is only
-eligible where **fan-in >= 2** — a one-input `And` or `Or` is just its input, and
-the family was previously rolled at random without regard to topology (Alex,
-2026-10-08). The filter sits on the **eligible set at the moment of choice**, not
-as a repair afterwards, so a fan-in-1 node falls through to independent evidence.
-
-Measured before implementing, since at the shipped defaults it might have been
-vacuous. It is not: at `conjunction_prob = disjunction_prob = 0` nothing reaches
-it (73 `And`/`Or` drawn, all definitional, **0** with fan-in 1, because
-definitional nodes already require two constituents). But with the knobs on, as
-the zoo runs them, **395 of 687** `And`/`Or` nodes had a single parent — 57%, all
-on the *ordinary* path. After the guard, 0.
-
-Alex said "conjunctive"; the same argument carries to **disjunctive** with no
-remainder, so both are filtered.
-
-**Still open (deferred, not decided):** `AtLeast(k)`, `Exactly(k)` and `AtMost(k)`
-need their own feasibility floors against fan-in, which `>= 2` does not give them.
-Measured over 120 seeds, **26 of 124** definitional CPDs (21%) are degenerate or a
-duplicate of a simpler operator — `AtMost(k >= n)` is constant true, `AtLeast(1)`
-is `Or`, `AtLeast(n)` and `Exactly(n)` are `And`. Left alone pending Alex's ruling
-on whether those three operators stay in the draw at all; if they are zeroed the
-question disappears.
-
 **Do not collapse passes 2 and 3.** LOGICAL is a property of a *CPD* and
 DEFINITIONAL is a property of a *node*; they travel together here by choice, not
 necessity.
@@ -617,6 +593,12 @@ need their own feasibility conditions against fan-in rather than a shared floor 
 two — `Exactly(1)` over one parent is that parent, `AtMost(0)` is its negation.
 Whether those three operators stay in the draw at all is with Alex, so building
 conditions for them now may be building for operators that are about to be zeroed.
+
+How much it currently costs, so the decision has a number: over 120 seeds **26 of
+124** definitional CPDs (21%) are degenerate or a duplicate of a simpler operator.
+`AtMost(k >= n)` is **constant true**, so the node carries no information at all;
+`AtLeast(1)` is `Or`; `AtLeast(n)` and `Exactly(n)` are `And`. Only 13 of the 39
+counted-operator draws were genuinely distinct from `And`/`Or`.
 
 Two further family rules, unaffected by the above:
 
