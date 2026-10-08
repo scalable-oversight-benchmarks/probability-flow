@@ -125,7 +125,7 @@ back, since there is no `clear_cpd`, so the only recovery was rebuilding the
 graph. Now it depends on the CPD, and the test is whether the extension changes
 what the CPD says:
 
-- an **additive** form takes a new term with `LR 1.0`, which contributes nothing,
+- an **additive** form takes a new term at **weight `0.0` bits**, which contributes nothing,
   so it is **extended** and every answer it gave is unchanged;
 - a **table** would gain rows nobody wrote and a **definition** would gain a
   constituent that changes the proposition, so both are **cleared**, with a
@@ -381,8 +381,17 @@ rather than only weakening it.
 is undercut by U1; B supports H but is undercut by U2" is written directly — it
 used to need an interposed node and no longer does. Several gates may share a
 source; an edge takes at most one, because combining two is a modelling decision
-rather than an arithmetic one. Compound conditions go through an upstream
-OR-node.
+rather than an arithmetic one.
+
+**Two obstructions that must compound go through an upstream ADDITIVE node, not an
+OR-node.** An edge takes at most one gate, so compounding has to happen before the
+gate — and the node that does it matters. Say a witness could not see because she
+was not wearing her glasses *and* a train was passing: an OR-node saturates on
+either one alone, so the glasses by themselves undercut as hard as both together,
+which is not what either obstruction claims. An additive node accumulates them, so
+each contributes and two contribute more than one. Gate on that node's posterior.
+
+Reach for an OR-node only where either condition genuinely suffices on its own.
 
 ## Noisy conjunction and disjunction
 
@@ -402,9 +411,14 @@ default, so every input carries a number. A key may also be a
 `(variable, when)` pair, where `when` must be hashable — a tuple, not a set.
 
 `IndependentEvidence` keeps its parent list implicit too: the inputs are the
-keys of `weights` plus any gate source, and a gate source joins
-automatically with `LR 1.0`, which is what "contributes no evidence of its own,
-gating only" means.
+keys of `weights` plus any gate source, and a gate source joins the CPD's input
+list automatically at **weight `0.0` bits**, which is what "contributes no evidence
+of its own, gating only" means.
+
+**You still have to draw the edge yourself.** `gate_source.causes(child)` is
+required, and omitting it is a `ValueError` naming the two sets. The automatic part
+is the CPD's input list, not the graph's edges, and the sentence above used to
+read as though it were both.
 
 **These are not `logical` with a leak.** A `logical` is deterministic over a
 predicate on a count; these are probabilistic over per-input activations.

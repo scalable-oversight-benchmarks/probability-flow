@@ -640,7 +640,7 @@ only adds the annotation saying which other edge it modulates. **A weight of
 contributes nothing on its own and exists solely to select the other edge's
 weight.
 
-> **Why a gate source appears in `parents` at all, with an LR of `1.0`.** It
+> **Why a gate source appears in `parents` at all, at a weight of `0.0`.** It
 > reads oddly and it is deliberate: **a gate IS a parent, topologically.** That is
 > the whole claim that gating is not a new kind of edge — there is no `"kind":
 > "gating"` and there does not need to be, because the topology is ordinary and

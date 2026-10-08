@@ -326,7 +326,7 @@ def test_a_declared_leak_still_emits_as_a_leak():
 # -- (d): a partially revealed definitional node -----------------------------
 
 
-def _revealed_copy(source_graph, keep, cpd):
+def _revealed_copy(source_graph, keep, cpd, unrevealed_q=None):
     """What a reveal-game harness builds: same ids, fewer nodes."""
     sub = CausalGraph("revealed")
     copies = []
@@ -337,7 +337,8 @@ def _revealed_copy(source_graph, keep, cpd):
     node = sub.add_definition("H")
     for v in copies:
         v.constitutes(node)
-    node.set_cpd(cpd.restricted_to(copies))
+    node.set_cpd(cpd.restricted_to(
+        copies, unrevealed_q=unrevealed_q or {}, child=node))
     return sub, copies, node
 
 
@@ -353,102 +354,204 @@ def _abc(make):
     return g, (a, b, c), h
 
 
-def test_a_partially_revealed_conjunction_is_the_operator_over_what_is_shown():
-    """Alex: "A and B and C, with only A and B revealed, becomes A and B.\""""
+#: What every test below assumes an unrevealed constituent is worth. Supplied by
+#: the CALLER, never looked up: `q` lives in `variable.metadata` and the core
+#: promises not to read metadata, so `reveal` is what passes it in.
+HALF = 0.5
+
+
+def test_a_partially_revealed_conjunction_MARGINALISES_the_hidden_constituent():
+    """VALUE CHANGED, and this is the test that used to assert the opposite.
+
+    It was `test_a_partially_revealed_conjunction_is_the_operator_over_what_is
+    _shown`, and it asserted 0.6 * 0.5 -- the hidden constituent's term dropped
+    entirely. Ruled otherwise: main.tex 7.2 marginalises it at `q`, so the answer
+    gains a factor of `q_C`. Alex's worked example is the same formula at a
+    different width: two revealed true and two unrevealed at 0.5 gives 0.25.
+
+      old: 0.6 * 0.5        = 0.30   the hidden term dropped
+      new: 0.6 * 0.5 * 0.5  = 0.15   the hidden term at q = 0.5
+    """
     g, (a, b, c), h = _abc(logical.And)
     assert float(h.posterior()) == pytest.approx(0.6 * 0.5 * 0.4)
 
-    sub, _, node = _revealed_copy(g, [a, b], h.cpd)
-    assert float(node.posterior()) == pytest.approx(0.6 * 0.5)
-    assert h.cpd.restricted_to([a, b]).operator == "and"
+    q = {c.id: HALF}
+    sub, _, node = _revealed_copy(g, [a, b], h.cpd, unrevealed_q=q)
+    assert float(node.posterior()) == pytest.approx(0.6 * 0.5 * HALF)
 
 
 def test_a_partially_revealed_disjunction_likewise():
+    """VALUE CHANGED. A disjunction's hidden constituent used to contribute
+    nothing; now it fires with probability `q`, so the node can be true on a row
+    where both revealed constituents are false.
+
+      old: 1 - 0.4 * 0.5             = 0.80
+      new: 1 - 0.4 * 0.5 * (1 - 0.5) = 0.90
+    """
     g, (a, b, c), h = _abc(logical.Or)
-    sub, _, node = _revealed_copy(g, [a, b], h.cpd)
-    assert float(node.posterior()) == pytest.approx(1 - 0.4 * 0.5)
+    q = {c.id: HALF}
+    sub, _, node = _revealed_copy(g, [a, b], h.cpd, unrevealed_q=q)
+    assert float(node.posterior()) == pytest.approx(1 - 0.4 * 0.5 * (1 - HALF))
 
 
 def test_restriction_matches_by_STABLE_ID_across_graphs():
-    """The revealed subgraph is a different graph with different objects, so
-    object identity cannot be the match. An id surviving that is what ids are for."""
+    """SHAPE ONLY -- the id-matching claim is untouched, the call gained a kwarg.
+
+    The revealed subgraph is a different graph with different objects, so object
+    identity cannot be the match. An id surviving that is what ids are for."""
     g, (a, b, c), h = _abc(logical.And)
-    sub, copies, _ = _revealed_copy(g, [a, b], h.cpd)
+    sub, copies, _ = _revealed_copy(g, [a, b], h.cpd, unrevealed_q={c.id: HALF})
     assert [v.id for v in copies] == [a.id, b.id]
     assert all(v is not orig for v, orig in zip(copies, (a, b)))
 
 
-def test_a_count_predicate_is_REFUSED_rather_than_computed():
-    """Restricting one is not ill-scoped, it is ill-defined: `k` is counted
-    against a particular n, so the smaller claim asserts something nobody said."""
-    for cls in (logical.Exactly, logical.AtLeast, logical.AtMost):
+def test_a_COUNT_PREDICATE_NOW_RESTRICTS_rather_than_refusing():
+    """VALUE CHANGED, from an exception to a number, and NOT because the ruling
+    said so -- because totality did.
+
+    The old refusal argued that `k` counts against a particular `n`, so
+    `Exactly(2)` over three and over two are different claims. That is true of
+    the DROP rule, where restricting really did reinterpret the predicate. Under
+    marginalisation nothing is reinterpreted: the hidden constituents are still
+    counted, at `q` instead of at a revealed state, and `Exactly(2)` over three
+    with one hidden has a precise value.
+
+    Keeping the refusal would have made `induce` partial, and the ruling required
+    that no legal reveal state raise. A counted definition is revealable, so a
+    frontier containing one would have thrown.
+
+    Measured by hand: C at q = 0.5, so A=T B=T needs C=F (0.5), and A=T B=F needs
+    C=T (0.5).
+    """
+    g, (a, b, c), h = _abc(counted(logical.Exactly, 2))
+    sub = h.cpd.restricted_to([a, b], unrevealed_q={c.id: HALF})
+    assert sub.distribution((1, 1))[1] == pytest.approx(HALF)
+    assert sub.distribution((1, 0))[1] == pytest.approx(HALF)
+    assert sub.distribution((0, 0))[1] == pytest.approx(0.0)
+
+    for cls in (logical.AtLeast, logical.AtMost):
         g, (a, b, c), h = _abc(counted(cls, 2))
-        with pytest.raises(ValueError, match="cannot be restricted to a revealed subset"):
-            h.cpd.restricted_to([a, b])
+        assert h.cpd.restricted_to([a, b], unrevealed_q={c.id: HALF}) is not None
 
 
-def test_all_and_any_are_exactly_the_two_that_restrict():
-    """`any` is count >= 1 and never mentions n; `all` restricts to 'all of the
-    ones shown'. Every k-predicate ties its meaning to one n."""
-    for make in (logical.And, logical.Or):
+def test_EVERY_operator_restricts_now_not_only_and_or():
+    """VALUE CHANGED. This was `test_all_and_any_are_exactly_the_two_that_restrict`
+    and its claim is now false: marginalisation is defined for every predicate on
+    a count, so `restrictable` no longer gates anything."""
+    for make in (logical.And, logical.Or,
+                 counted(logical.Exactly, 2), counted(logical.AtLeast, 2),
+                 counted(logical.AtMost, 2)):
         g, (a, b, c), h = _abc(make)
-        assert h.cpd.restricted_to([a, b]) is not None
+        sub = h.cpd.restricted_to([a, b], unrevealed_q={c.id: HALF})
+        assert sub is not None
+        for row in ((0, 0), (0, 1), (1, 0), (1, 1)):
+            assert 0.0 <= sub.distribution(row)[1] <= 1.0
 
 
-def test_restriction_keeps_satisfying_states_and_leak():
-    g = CausalGraph("mixed")
-    a = g.add_variable("A")
-    t = g.add_variable("T", states=("cold", "warm", "hot"))
+def test_the_leak_and_the_satisfying_states_survive_IN_THE_VALUES():
+    """SHAPE CHANGED, and the claim had to move with it.
+
+    The old test read `.leak` and `.satisfying_states` off the result, which only
+    worked while a restriction returned another `Logical`. It returns a `Table`
+    now -- a scaled conjunction is not a conjunction, so there is no in-family
+    object to return -- and a Table has neither attribute.
+
+    The underlying claims are unchanged and are now asserted where they are
+    observable: in the numbers. A leak of 0.25 with one constituent hidden at
+    q = 0.5 gives 0.5 * 1 + 0.5 * 0.25 = 0.625 when the revealed one is satisfied,
+    and the bare leak when it is not.
+    """
+    g = CausalGraph("leaky")
+    a, b = g.add_variable("A"), g.add_variable("B")
     a.set_prior(0.5)
-    t.set_prior((0.5, 0.3, 0.2))
+    b.set_prior(0.5)
     h = g.add_definition("H")
     a.constitutes(h)
-    t.constitutes(h)
-    h.set_cpd(logical.And(over=[(a, False), (t, {"warm", "hot"})],
-                         leak=1e-4))
-    only_t = h.cpd.restricted_to([t])
-    assert only_t.leak == 1e-4
-    assert only_t.satisfying_states(t) == ("warm", "hot")
+    b.constitutes(h)
+    h.set_cpd(logical.And(over=[a, b], leak=0.25))
+
+    sub = h.cpd.restricted_to([a], unrevealed_q={b.id: HALF})
+    assert sub.distribution((1,))[1] == pytest.approx(0.5 * 1.0 + 0.5 * 0.25)
+    assert sub.distribution((0,))[1] == pytest.approx(0.25)
+
+    # and a NEGATED multi-state constituent keeps its satisfying states, which is
+    # visible in which rows come out high rather than in an attribute
+    m = CausalGraph("mixed")
+    x = m.add_variable("X")
+    t = m.add_variable("T", states=("cold", "warm", "hot"))
+    x.set_prior(0.5)
+    t.set_prior((0.5, 0.3, 0.2))
+    d = m.add_definition("D")
+    x.constitutes(d)
+    t.constitutes(d)
+    d.set_cpd(logical.And(over=[(x, False), (t, ("warm", "hot"))], leak=0.0))
+
+    only_t = d.cpd.restricted_to([t], unrevealed_q={x.id: HALF})
+    assert only_t.distribution((0,))[1] == pytest.approx(0.0)      # cold: fails
+    assert only_t.distribution((1,))[1] == pytest.approx(HALF)     # warm: X at q
+    assert only_t.distribution((2,))[1] == pytest.approx(HALF)     # hot:  X at q
 
 
-def test_restricting_to_nothing_is_refused():
+def test_restricting_to_NOTHING_returns_the_constant_rather_than_refusing():
+    """VALUE CHANGED, from an exception to a number, and this is the one `induce`
+    needed most.
+
+    A definition is revealable before any of its constituents, which is a routine
+    frontier state, so refusing it made the whole-graph operation partial. The
+    value is the same formula with every constituent unrevealed -- the product of
+    the q's -- and the result is a zero-parent CPD, which is not a special kind of
+    object here: a prior IS the zero-parent CPD.
+    """
     g, (a, b, c), h = _abc(logical.And)
-    with pytest.raises(ValueError, match="a constant, not a"):
-        h.cpd.restricted_to([])
+    q = {v.id: HALF for v in (a, b, c)}
+    bare = h.cpd.restricted_to([], unrevealed_q=q)
+    assert bare.parents == ()
+    assert bare.distribution(())[1] == pytest.approx(HALF ** 3)
 
 
 def test_restricting_to_a_stranger_is_refused():
+    """SHAPE ONLY. A revealed subset can only be a subset."""
     g, (a, b, c), h = _abc(logical.And)
     outsider = g.add_variable("Z")
     with pytest.raises(ValueError, match="not constituents of this definition"):
-        h.cpd.restricted_to([a, outsider])
+        h.cpd.restricted_to([a, outsider], unrevealed_q={})
 
 
-def test_the_asymmetry_with_an_unrevealed_CAUSE():
-    """Two different rules, both deliberate, and a reader will assume one
-    generalises: an unrevealed CAUSE keeps its term, interpolated into the
-    baseline; an unrevealed CONSTITUENT loses its term entirely."""
-    import math
+def test_a_MISSING_implicit_prior_is_refused_rather_than_defaulted():
+    """NEW. The old signature could not have this failure, because it never took
+    the q's.
 
-    from probability_flow import IndependentEvidence
-
-    lo = lambda p: math.log(p / (1 - p))                      # noqa: E731
-    sig = lambda x: 1 / (1 + math.exp(-x))                    # noqa: E731
-
-    # the cause side: the term survives, folded into the baseline
-    shifted = sig(lo(0.3) + 0.4 * math.log(9.0))
-    assert shifted > 0.3                                       # it moved the node
-    cg = CausalGraph("cause")
-    x = cg.add_variable("X")
-    x.set_prior(0.5)
-    y = cg.add_variable("Y")
-    x.causes(y)
-    y.set_cpd(IndependentEvidence(baseline=shifted,
-                                  weights={x: math.log2(4.0)}))
-    assert float(y.posterior({x: False})) == pytest.approx(shifted)
-
-    # the constituent side: the term is simply gone
+    Defaulting a missing one to 0.5 would be the library inventing a stipulated
+    coordinate on the author's behalf, silently, in the one place the whole design
+    says the coordinate is stipulated rather than estimated.
+    """
     g, (a, b, c), h = _abc(logical.And)
-    restricted = h.cpd.restricted_to([a, b])
+    with pytest.raises(ValueError, match="no implicit prior given"):
+        h.cpd.restricted_to([a], unrevealed_q={b.id: HALF})       # c omitted
+
+
+def test_BOTH_families_keep_the_hidden_term_and_differ_in_HOW():
+    """VALUE CHANGED, and the old test's whole thesis is retired.
+
+    It was `test_the_asymmetry_with_an_unrevealed_CAUSE`, and it asserted that an
+    unrevealed CAUSE keeps its term while an unrevealed CONSTITUENT loses it
+    entirely -- "two different rules", stated as deliberate.
+
+    There is still an asymmetry and it is a different one. Both families keep the
+    hidden term; what differs is the OPERATION, which main.tex settles per family
+    and which it titles "Interpolating becomes marginalising". An additive node
+    interpolates in log-odds, where `E[f] = f(q)` holds exactly by linearity. A
+    predicate on a count has no exponent to interpolate into, so it marginalises
+    in probability space. The two do not agree, and which applies is fixed by the
+    shape of the CPD rather than chosen.
+    """
+    g, (a, b, c), h = _abc(logical.And)
+    restricted = h.cpd.restricted_to([a, b], unrevealed_q={c.id: HALF})
+
+    # the term SURVIVES -- the whole point of the change
     assert len(restricted.parents) == 2
     assert c not in restricted.parents
+    assert restricted.distribution((1, 1))[1] == pytest.approx(HALF)
+
+    # and dropping it would have given 1.0, which is what the old rule returned
+    assert restricted.distribution((1, 1))[1] != pytest.approx(1.0)

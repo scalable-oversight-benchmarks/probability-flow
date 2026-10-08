@@ -44,6 +44,8 @@ can attack.
 
 from __future__ import annotations
 
+import itertools
+
 from .cpd import CPD
 from .variable import short
 
@@ -149,7 +151,7 @@ class Logical(CPD):
         against a new denominator, exactly as restricting one does.
 
         Note this is a weaker test than the one IndependentEvidence passes.
-        There, extending is the IDENTITY: LR 1.0 changes no answer. Here it
+        There, extending is the IDENTITY: a weight of 0.0 changes no answer. Here it
         changes answers, and should: you added a constituent to a conjunction.
         What matters is that there is nothing to invent, so the result is the
         only thing the author could have meant.
@@ -206,33 +208,43 @@ class Logical(CPD):
         """
         pass
 
-    def restricted_to(self, constituents):
+    def restricted_to(self, constituents, *, unrevealed_q, child=None):
         """This definition as a judge sees it when only `constituents` are shown.
 
-        The operator over what is revealed, and nothing else: A and B and C with
-        only A and B revealed becomes A and B. Not interpolated, not bounded.
+        Unrevealed constituents are MARGINALISED at their implicit prior, which is
+        main.tex 7.2's rule and covers every reveal state with one formula: the
+        product over revealed `s_i` times the product over unrevealed `q_i`. A
+        conjunction with two revealed true and two unrevealed at 0.5 comes out at
+        0.25, and a bare definition is that same formula with every constituent
+        unrevealed.
 
-        Note the asymmetry with an unrevealed CAUSE, which keeps its term folded
-        into an additive node's baseline. An unrevealed constituent loses its
-        term entirely. Two different rules.
+        THIS REPLACED THE OPPOSITE RULE, and the replaced one was deliberate rather
+        than accidental, so it is worth saying what changed. This method used to
+        return the operator over the revealed constituents and nothing else, so an
+        unrevealed constituent lost its term entirely -- `And(A, B, C)` with A and B
+        shown answered 1.0 where marginalising answers 0.5. It defended that as an
+        asymmetry against an unrevealed CAUSE, which folds into an additive node's
+        baseline. There is no asymmetry left to defend: main.tex derives both
+        families' rules from one place, and dropping the term quietly asserts the
+        hidden constituent is TRUE, which is a stronger claim than a judge was told.
 
-        And and Or only. Restricting a count predicate is not ill-scoped
-        but ill-defined: Or is count >= 1 and never mentions n, and And
-        restricts to "all of the ones shown". Every k ties its meaning to a
-        particular n, so Exactly(2) over three and over two are different
-        claims, and the smaller one asserts the hidden constituent is
-        unsatisfied.
+        `unrevealed_q` maps each unrevealed constituent's stable key to its implicit
+        prior. IT IS AN ARGUMENT RATHER THAN SOMETHING THIS METHOD LOOKS UP, and
+        that is the metadata boundary doing its job: `q` lives in
+        `variable.metadata`, the core promises never to read metadata, and
+        `probability_flow.reveal` is what supplies the map. A core module that went
+        looking for the value itself would break the 1.1.0 guarantee by the back
+        door.
 
-        Constituents are matched by stable id, because the revealed subgraph is
-        a different graph holding different Variable objects.
+        TOTAL over every legal reveal state. With nothing revealed it returns the
+        zero-parent CPD holding the product of the q's, which is not a special case
+        in this library: a prior IS the zero-parent CPD, and that is the oldest
+        decision in `cpd.py`. `induce` must not be able to hit a frontier state and
+        get an exception, and a definition is revealable before any of its
+        constituents.
         """
-        if not self.restrictable:
-            raise ValueError(
-                f"{self!s} cannot be restricted to a revealed subset: k counts "
-                f"against a particular number of constituents, so {self!s} over "
-                f"{len(self.parents)} and over {len(list(constituents))} are "
-                "different claims. Only And and Or restrict."
-            )
+        from .cpd import Table, _assignments
+
         wanted = list(constituents)
         mine = {self._key(p): i for i, p in enumerate(self.parents)}
         keys = [self._key(p) for p in wanted]
@@ -244,14 +256,65 @@ class Logical(CPD):
                 "variable from another graph works only if it carries the same "
                 "one."
             )
-        if not wanted:
+
+        revealed_at = [mine[k] for k in keys]
+        hidden = [i for i in range(len(self.parents)) if i not in set(revealed_at)]
+        missing = [self.parents[i].name for i in hidden
+                   if self._key(self.parents[i]) not in unrevealed_q]
+        if missing:
             raise ValueError(
-                "a definition over no revealed constituents is a constant, not "
-                "a definition; a node with nothing revealed is not shown at all"
+                f"no implicit prior given for the unrevealed constituent(s) "
+                f"{missing}. Every unrevealed constituent needs one, because it is "
+                "marginalised rather than dropped; `reveal` reads them from "
+                "metadata and passes them here."
             )
-        out = self._respun(wanted, [mine[k] for k in keys])
-        out.child = None                  # it belongs to the revealed graph's node
-        return out
+        qs = [unrevealed_q[self._key(self.parents[i])] for i in hidden]
+
+        # The Table is over the CALLER'S objects, not mine. A revealed subgraph is
+        # a different graph holding different Variable objects -- that is why the
+        # match is by stable id -- so a CPD built over my own parents would
+        # condition on variables that are not the revealed node's parents.
+        #
+        # AND THIS IS WHERE #22 BECOMES VISIBLE. The satisfying states are carried
+        # across as INDICES, so a revealed copy that lists its states in another
+        # order, or has fewer of them, silently means something else. Checked here
+        # rather than left to produce a wrong number: a mismatch is refused.
+        for want, i in zip(wanted, revealed_at):
+            if len(want.states) != len(self.parents[i].states):
+                raise ValueError(
+                    f"{want.name!r} has states {want.states} in the revealed "
+                    f"graph but {self.parents[i].states} here. Satisfying states "
+                    "are carried across by position, so a different state count "
+                    "would silently restrict to the wrong states. See issue #22."
+                )
+
+        rows = {}
+        for shown in _assignments(list(wanted)):
+            total = 0.0
+            for combo in itertools.product(*((0, 1) for _ in hidden)):
+                weight = 1.0
+                for q, bit in zip(qs, combo):
+                    weight *= q if bit else (1.0 - q)
+                if weight == 0.0:
+                    continue
+                full = [0] * len(self.parents)
+                for slot, value in zip(revealed_at, shown):
+                    full[slot] = value
+                for slot, value in zip(hidden, combo):
+                    full[slot] = value
+                total += weight * self.distribution(tuple(full))[1]
+            rows[shown] = total
+
+        target = self.child if child is None else child
+        if target is None:
+            raise ValueError(
+                "restricted_to needs a child to build a CPD for: this CPD is not "
+                "bound to a node yet, so pass child= explicitly"
+            )
+        if not wanted:
+            # The zero-parent case: a constant, which is a CPD like any other.
+            return Table(target, (), {(): rows[()]})
+        return Table(target, list(wanted), rows, _keys_are_indices=True)
 
     @staticmethod
     def _key(variable):

@@ -184,7 +184,7 @@ class CausalGraph:
         """The effect just gained a parent. Extend its CPD, or clear it.
 
         Extend where the extension is the identity, clear where it is not.
-        An additive form takes a new term with LR 1.0 and every answer it gave
+        An additive form takes a new term at weight 0.0 and every answer it gave
         before is unchanged; a table would gain rows nobody wrote, and a
         logical CPD would gain an input that changes the proposition. So the
         rule is per-CPD, and it follows from the arithmetic rather than being a
