@@ -141,37 +141,10 @@ class GraphSpec:
 
 
 # --------------------------------------------------------------------------
-# growth: one connected DAG, as plain integers, before any probability-flow
-# object exists. Keeping this layer dumb makes it testable on its own.
+# growth: the topology as plain names, before any probability-flow object
+# exists. Keeping this layer dumb makes it testable on its own -- and the
+# library forces it, since a node's TYPE must be settled before any edge.
 # --------------------------------------------------------------------------
-
-def _descendants(n_nodes, edges):
-    """`out[v]` is every node reachable from `v` by directed edges."""
-    succ = {v: [] for v in range(n_nodes)}
-    for a, b in edges:
-        succ[a].append(b)
-    out = {}
-
-    def walk(v):
-        if v in out:
-            return out[v]
-        out[v] = set()           # placed first: the graph is acyclic by invariant
-        seen = set()
-        for w in succ[v]:
-            seen.add(w)
-            seen |= walk(w)
-        out[v] = seen
-        return seen
-
-    for v in range(n_nodes):
-        walk(v)
-    return out
-
-
-def _would_cycle(edges, a, b, n_nodes):
-    """Does adding a -> b close a directed cycle? True when b already reaches a."""
-    return a in _descendants(n_nodes, edges)[b] or a == b
-
 
 def _pick_anchor(nodes, rng, rule, degree):
     if rule == "recent":
@@ -182,70 +155,162 @@ def _pick_anchor(nodes, rng, rule, degree):
     return rng.choice(nodes)
 
 
-def _grow(size, rng, spec):
-    """One connected DAG on `size` nodes. Returns a list of directed edges.
+def _reachable(edges):
+    """`out[v]` is every node reachable from `v`, over a name-keyed edge list."""
+    succ: dict = {}
+    for a, b in edges:
+        succ.setdefault(a, []).append(b)
+        succ.setdefault(b, [])
+    out: dict = {}
 
-    Each step creates one edge. With probability `share_prob` its far end is an
-    EXISTING node, which adds a cycle and no node; otherwise the far end is new.
-    Only the second kind grows the structure, so the loop runs until `size` is
-    reached, with a budget so a high share_prob cannot spin forever.
+    def walk(v):
+        if v in out:
+            return out[v]
+        out[v] = set()                    # acyclic by invariant, so safe to seed
+        seen = set()
+        for w in succ.get(v, ()):
+            seen.add(w)
+            seen |= walk(w)
+        out[v] = seen
+        return seen
+
+    for v in succ:
+        walk(v)
+    return out
+
+
+def _grow_structure(s_index, size, needed, rng, spec):
+    """Grow ONE structure to `size` nodes, its gate sub-components included.
+
+    Alex, 2026-10-08, and this is the whole shape of it: a gate's component
+    *sits within* its structure rather than beside it, so its nodes count toward
+    that structure's size; growth picks an anchor from **all** nodes in the
+    structure and its sub-components, which lets a sub-component grow; and a gate
+    may be rolled on an edge inside a sub-component, which is how nesting arises.
+
+    Cluster tags follow from that without a separate rule. An edge inside cluster
+    `C` that draws a gate puts the gate in `C.<next index within C>`, so an edge
+    in `"1"` gives `"1.0"`, and an edge inside `"1.0"` gives `"1.0.0"`.
+
+    CLOSURE still holds and is what keeps a sub-component meaningful: a new node
+    inherits its anchor's cluster, a shared far end must already carry it, and the
+    only edge that ever crosses a cluster boundary is a gate's own edge to the
+    node whose edge it modulates.
+
+    `needed` is `n + m`: the root cluster must end with at least that many nodes,
+    because only it offers attachment points (a sub-component is closed, so an
+    edge from `H` into one would be a second crossing of its boundary). Until the
+    root has them, growth is confined to the root and no gate is rolled. Without
+    that reservation a structure can spend its whole budget on sub-components and
+    leave itself unable to attach -- which is not a rare corner: the zoo's
+    `StructureSpec(3, 0, 8)` hit it on the first build.
+
+    Returns `(clusters, edges, gates)` as names: `clusters` maps name -> tag,
+    `gates` is a list of `(target, gate, modulated)`.
     """
-    nodes = [0]
-    edges: list[tuple[int, int]] = []
-    degree = {0: 0}
-    budget = 8 * size + 32
+    root = str(s_index)
+    seed = f"s{s_index}_v0"
+    clusters = {seed: root}
+    order = [seed]                        # anchor pool: every node, every cluster
+    degree = {seed: 0}
+    edges: list = []
+    gates: list = []
+    sub_index: dict = {}                  # cluster -> next sub-cluster number
+    touched: set = set()                  # endpoints already involved in a gate
+    counter = 1
+    budget = 10 * size + 40
 
-    while len(nodes) < size and budget > 0:
+    def add(a, b):
+        edges.append((a, b))
+        degree[a] += 1
+        degree[b] += 1
+
+    while len(clusters) < size and budget > 0:
         budget -= 1
-        anchor = _pick_anchor(nodes, rng, spec.anchor_rule, degree)
-        sharing = rng.random() < spec.share_prob and len(nodes) > 1
+        # the root cluster is owed `needed` nodes before anything else may grow
+        root_short = sum(1 for tag in clusters.values() if tag == root) < needed
+        pool = [v for v in order if clusters[v] == root] if root_short else order
+        anchor = _pick_anchor(pool, rng, spec.anchor_rule, degree)
+        cluster = clusters[anchor]
+
+        sharing = rng.random() < spec.share_prob
         if sharing:
-            far = rng.choice([v for v in nodes if v != anchor])
+            # a share may only land on a node of the SAME cluster, or closure goes
+            kin = [v for v in order if v is not anchor and clusters[v] == cluster]
+            if not kin:
+                continue
+            far = rng.choice(kin)
         else:
-            far = len(nodes)
+            far = f"s{s_index}_v{counter}"
+            counter += 1
 
         # a new node is a CAUSE of its anchor with probability p_cause
         a, b = (far, anchor) if rng.random() < spec.p_cause else (anchor, far)
 
         if sharing:
-            n_so_far = len(nodes)
             if (a, b) in edges or (b, a) in edges:
                 continue
-            if _would_cycle(edges, a, b, n_so_far):
-                a, b = b, a                                   # try the other way
-                if (a, b) in edges or _would_cycle(edges, a, b, n_so_far):
+            if a in _reachable(edges).get(b, ()):
+                a, b = b, a                                  # try the other way
+                if (a, b) in edges or a in _reachable(edges).get(b, ()):
                     continue
         else:
-            nodes.append(far)
+            clusters[far] = cluster       # inherit, so the edge stays in-cluster
+            order.append(far)
             degree[far] = 0
 
-        edges.append((a, b))
-        degree[a] += 1
-        degree[b] += 1
+        add(a, b)
 
-    if len(nodes) < size:
+        # roll a gate on the edge just made. Only an in-cluster edge is eligible:
+        # a gate's own edge is the one that crosses a boundary, and gating that
+        # would put a gate on the connector rather than on an argument.
+        if (len(clusters) < size
+                and not root_short
+                and clusters[a] == clusters[b]
+                and a not in touched and b not in touched
+                and rng.random() < spec.gate_prob):
+            index = sub_index.get(cluster, 0)
+            sub_index[cluster] = index + 1
+            gate = f"s{s_index}_g{len(gates)}"
+            clusters[gate] = f"{cluster}.{index}"
+            order.append(gate)
+            degree[gate] = 0
+            add(gate, b)                  # the gate targets the a -> b edge
+            gates.append((b, gate, a))
+            touched.update((a, b))
+
+    if len(clusters) < size:
         raise GenerationError(
-            f"grew only {len(nodes)} of {size} nodes before the budget ran out; "
+            f"grew only {len(clusters)} of {size} nodes before the budget ran out; "
             f"share_prob={spec.share_prob} may be too high"
         )
-    return edges
+    return clusters, edges, gates
 
 
-def _choose_attachments(size, edges, n, m, rng):
-    """Pick `n` cause-attachments and `m` effect-attachments.
+def _choose_attachments(clusters, edges, root, n, m, rng):
+    """Pick `n` cause-attachments and `m` effect-attachments, from the ROOT cluster.
 
-    The constraint (§4.2): no cause-attachment may be a DESCENDANT of any
-    effect-attachment, or H -> effect -> ... -> cause -> H closes a directed
+    Only the root cluster is eligible. A sub-component is closed, so attaching `H`
+    to a node inside one would be a second edge across its boundary and would stop
+    it being a component at all.
+
+    The other constraint (§4.2): no cause-attachment may be a DESCENDANT of any
+    effect-attachment, or `H -> effect -> ... -> cause -> H` closes a directed
     cycle. Effects are drawn first, then causes from what remains legal.
     """
-    desc = _descendants(size, edges)
-    nodes = list(range(size))
+    reach = _reachable(edges)
+    body = [v for v, tag in clusters.items() if tag == root]
+    if len(body) < max(n, m):
+        raise GenerationError(
+            f"structure {root} has {len(body)} nodes in its root cluster, too few "
+            f"for n={n} and m={m}; raise its size or lower gate_prob"
+        )
     for _ in range(64):
-        effects = rng.sample(nodes, m) if m else []
+        effects = rng.sample(body, m) if m else []
         forbidden = set(effects)
         for e in effects:
-            forbidden |= desc[e]
-        legal = [v for v in nodes if v not in forbidden]
+            forbidden |= reach.get(e, set())
+        legal = [v for v in body if v not in forbidden]
         if len(legal) >= n:
             return rng.sample(legal, n), effects
     raise GenerationError(
@@ -287,77 +352,36 @@ def _evidence_pair(rng, spec):
     return min(p_if, 0.99), p_if_not
 
 
-def _plan_gates(nodes, eligible, rng, spec, counter):
-    """Plan gates over a topology that is still only names and pairs.
-
-    Everything here used to run against live `Variable` objects. It cannot any
-    more: a `Definition` REFUSES a causal in-edge and an ordinary node refuses a
-    constitutive one, so a node's type has to be fixed before a single edge is
-    added, which means the whole topology has to exist as names first.
-
-    A gate is a **new node** that **targets an edge**: it contributes no cause of
-    its own, is not ordinary fan-in, carries `q = 0`, and gets its own cluster tag
-    and CLOSED component -- Alex: *"its children or parents that we add later will
-    share that cluster membership tag and only connect among themselves and not be
-    connected to by anyone outside of themselves."* Closure is by construction,
-    since nothing outside the component is ever offered as an endpoint.
-
-    `H` is never gated and never a gate, so its attachment edges are not in
-    `eligible`. An edge incident to an already-gated one does not roll either.
-    """
-    placed, extra_edges, touched = [], [], set()
-    for source, target in list(eligible):
-        if source in touched or target in touched:
-            continue
-        if rng.random() >= spec.gate_prob:
-            continue
-
-        parent_tag = nodes[target]
-        index = counter.get(parent_tag, 0)
-        counter[parent_tag] = index + 1
-        tag = f"{parent_tag}.{index}"
-
-        size = rng.randint(*spec.gate_size_range)
-        stem = f"g{len(placed)}_{target}"
-        local = [stem] + [f"{stem}_{i}" for i in range(1, size)]
-        for name in local:
-            nodes[name] = tag
-        for a, b in _grow(size, rng, spec):
-            extra_edges.append((local[a], local[b]))
-
-        extra_edges.append((local[0], target))     # the gate targets the edge
-        placed.append((target, local[0], source))
-        touched.update((source, target))
-    return placed, extra_edges
-
-
 def _plan_topology(spec, rng):
     """PASS 1. The whole topology, as names, before any `Variable` exists.
 
+    Gates are no longer a second phase over a finished structure: they are placed
+    DURING growth, by `_grow_structure`, because a gate's component lives inside
+    its structure's size budget and may itself be grown and gated. See that
+    function for the rules.
+
     Returns `(nodes, edges, gates)`: `nodes` maps name -> cluster tag, `edges` is
-    a list of `(source, target)` names, and `gates` is a list of
+    a list of `(source, target)` names, and `gates` a list of
     `(target, gate, modulated)`.
     """
     H = spec.hypothesis_name
     nodes = {H: "H"}
-    edges, eligible = [], []
+    edges, gates = [], []
 
     for s_index, s in enumerate(spec.structures):
-        local_edges = _grow(s.size, rng, spec)
-        causes, effects = _choose_attachments(s.size, local_edges, s.n, s.m, rng)
-        name = lambda i: f"s{s_index}_v{i}"
-        for i in range(s.size):
-            nodes[name(i)] = str(s_index)
-        for a, b in local_edges:
-            edges.append((name(a), name(b)))
-            eligible.append((name(a), name(b)))    # H's attachments are not
-        for c in causes:
-            edges.append((name(c), H))
-        for e in effects:
-            edges.append((H, name(e)))
+        clusters, local_edges, local_gates = _grow_structure(
+            s_index, s.size, s.n + s.m, rng, spec)
+        causes, effects = _choose_attachments(
+            clusters, local_edges, str(s_index), s.n, s.m, rng)
 
-    gates, extra = _plan_gates(nodes, eligible, rng, spec, {})
-    edges.extend(extra)
+        nodes.update(clusters)
+        edges.extend(local_edges)
+        gates.extend(local_gates)
+        for c in causes:
+            edges.append((c, H))
+        for e in effects:
+            edges.append((H, e))
+
     return nodes, edges, gates
 
 

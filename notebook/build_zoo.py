@@ -45,16 +45,18 @@ TIERS = [
 
 #: Growth differs by tier only in how much cycling there is: a big structure can
 #: afford more shares before it stops being readable.
-#: Gating is rolled PER EDGE, so these are lower than the old per-node gate
-#: probabilities and still produce more gates.
+#: Gating is rolled PER EDGE. These are higher than they once were because a
+#: gate's component now lives INSIDE its structure's size budget rather than
+#: beside it, so gating no longer inflates the node counts -- the large tier is
+#: exactly 32 nodes whatever gate_prob does.
 #:
 #: `definitional_prob` is set here but is 0.0 in the shipped defaults, because
 #: Alex wants ordinary nodes to be independent evidence only for now. The zoo is
 #: a display of what the generator CAN produce, not of the benchmark's settings,
 #: so constitutive structure is turned on to make it visible.
-GROWTH = {"small":        dict(share_prob=0.15, gate_prob=0.12, definitional_prob=0.25),
-          "intermediate": dict(share_prob=0.20, gate_prob=0.10, definitional_prob=0.22),
-          "large":        dict(share_prob=0.22, gate_prob=0.08, definitional_prob=0.18)}
+GROWTH = {"small":        dict(share_prob=0.15, gate_prob=0.30, definitional_prob=0.25),
+          "intermediate": dict(share_prob=0.20, gate_prob=0.32, definitional_prob=0.22),
+          "large":        dict(share_prob=0.22, gate_prob=0.35, definitional_prob=0.18)}
 
 def style_for(tier):
     """Typography only, as public keyword arguments -- the renderer exposes these

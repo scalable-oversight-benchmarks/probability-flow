@@ -416,6 +416,44 @@ answers a *drawing* question — whether the node is also a direct cause and so 
 its own arrow — which is what `viz` uses it for, correctly. It cannot answer an
 identity question.
 
+### 6.1.2 A gate's component lives INSIDE its structure
+
+*Alex, 2026-10-08, correcting what this spec had. Gates used to be placed in a
+second phase over a finished structure, each getting a component of its own that
+was **additional** to the structure's size. That was wrong in three ways at once.*
+
+- **A sub-component's nodes count toward its structure's size.** They sit *within*
+  it. A structure asked for 22 nodes yields 22, however they are distributed
+  between its root cluster and its gates' components.
+- **Growth picks an anchor from every node in the structure, sub-components
+  included.** That is what lets a sub-component grow at all, and it needs no new
+  machinery — it is the existing `anchor_rule` over a larger pool.
+- **Gates nest.** A gate may be rolled on an edge *inside* a sub-component, so an
+  edge in `"0"` yields a gate in `"0.0"`, an edge inside `"0.0"` yields `"0.0.0"`,
+  and so on. Measured at `gate_prob = 0.6`, tags reach depth 6.
+
+Closure is unchanged and is what keeps a sub-component meaningful: a new node
+inherits its anchor's cluster, a shared far end must already carry that cluster,
+and **the only edge that ever crosses a cluster boundary is a gate's own edge** to
+the node whose edge it modulates. Measured over 450 structures: zero crossings.
+
+Two consequences worth stating:
+
+- **Only the root cluster offers attachment points.** Attaching `H` to a node
+  inside a closed sub-component would be a second edge across its boundary.
+- **The root cluster is owed `n + m` nodes before anything else may grow.** Until
+  it has them, growth is confined to the root and no gate is rolled. Without that
+  reservation a structure can spend its budget on sub-components and leave itself
+  unable to attach — not a rare corner: the zoo's `StructureSpec(3, 0, 8)` hit it
+  on the first build. The reservation removed the failure mode entirely, and took
+  the pre-existing acyclicity rejections with it, since those were downstream of a
+  thin root: **300/300 across every configuration tried**, where `size=6,
+  gate_prob=0.5` previously failed ~9%.
+
+An edge whose target is itself a gate node is eligible for gating like any other,
+provided both ends share a cluster — which reads as an argument against the gate
+rather than against what it gates, and is a real shape.
+
 ### 6.1.5 Definitional nodes: three passes, and type is mostly DERIVED
 
 *Built 2026-10-07 to Alex's specification. This closes the gap §6 declared, where
