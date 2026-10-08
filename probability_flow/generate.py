@@ -484,6 +484,18 @@ def _assign_cpd(var, rng, spec, graph, gated, definitional=False):
     roll = rng.random()
     conj, disj = spec.conjunction_prob, spec.disjunction_prob
 
+    # A conjunction needs at least two conjuncts and a disjunction at least two
+    # disjuncts, or the operator says nothing: a one-input AND or OR is just its
+    # input. Alex, 2026-10-08 -- the family was being rolled at random without
+    # regard to topology. This is a filter on the ELIGIBLE SET at the moment of
+    # choice rather than a repair afterwards, so a fan-in-1 node simply falls
+    # through to independent evidence, which is what it should have had.
+    #
+    # Alex said "conjunctive"; the argument carries to disjunctive with no
+    # remainder, so both are filtered.
+    if len(parents) < 2:
+        conj = disj = 0.0
+
     if roll < conj:
         var.set_cpd(noisy.And({p: rng.uniform(*spec.activation_range)
                                for p in parents}))

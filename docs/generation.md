@@ -568,6 +568,32 @@ an edge that directly lowers its own child, that node must be
 `independent_evidence`.* Treat it as a rare special case, not as how attacks
 normally arise, and **build no budget around it**.
 
+**A conjunctive or disjunctive CPD needs at least two parents** (Alex,
+2026-10-08). An `And` over one conjunct is just that conjunct and an `Or` over one
+disjunct likewise, so neither says anything the edge did not already say. The
+filter sits on the **eligible family set** at assignment time rather than being a
+repair afterwards: fan-in is fixed by pass 1, so the question is already
+answerable when the family is chosen, and the mass falls through to
+`independent_evidence`, which is what a one-parent ordinary node should carry.
+
+Alex said "conjunctive"; the same argument covers **disjunctive** with no
+remainder, so both are filtered.
+
+Measured before implementing, because the guard is worth nothing if the case
+cannot arise. On the **shipped defaults** it could not: with
+`conjunction_prob = disjunction_prob = 0.0` no ordinary node draws a noisy family
+at all, and definitional nodes already require two constituents — 0 occurrences
+and 0 definitional nodes with one parent, over 200 graphs. But at the settings the
+**notebook and the zoo** use (0.15 each), **486 of 875 noisy nodes had fan-in 1**
+— 257 `And` and 229 `Or`. So it was unreachable in the benchmark configuration and
+common in exactly the two places the graphs get looked at.
+
+Still open, and deliberately not built: `AtLeast(k)`, `Exactly(k)` and `AtMost(k)`
+need their own feasibility conditions against fan-in rather than a shared floor of
+two — `Exactly(1)` over one parent is that parent, `AtMost(0)` is its negation.
+Whether those three operators stay in the draw at all is with Alex, so building
+conditions for them now may be building for operators that are about to be zeroed.
+
 Two further family rules, unaffected by the above:
 
 - If `P(X) = 0` when all parents are false, the node is **noisy**, not
