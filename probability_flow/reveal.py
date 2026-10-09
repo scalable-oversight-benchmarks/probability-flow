@@ -69,6 +69,147 @@ def implicit_prior(variable, *, is_gate_source: bool = False) -> float:
     return value
 
 
+def induce(graph, shown):
+    """The REVEALED SUBGRAPH: what a judge has been shown, as a graph of its own.
+
+    The reveal game's one public entry point. What comes back is an ordinary
+    `CausalGraph`, so everything a judge is entitled to compute is an ordinary
+    query on it rather than a second API:
+
+        revealed = reveal.induce(g, shown={claim, witness})
+        revealed.by_id(claim.id).posterior()
+        revealed.by_id(claim.id).posterior({revealed.by_id(ev.id): True})
+        revealed.marginals()
+
+    `revealed` is the name to give the result -- short for REVEALED SUBGRAPH, and
+    the term the model uses. `shown` is the reveal set, holding variables of the
+    AMBIENT graph, or their ids.
+
+    WHY THERE IS NO `credence(node, shown)` BESIDE THIS, since one is three lines
+    and looks like the same question. It would be NODE-LOCAL: it reads one node's
+    own parents and folds the rest at `q`, so it cannot see an observation
+    anywhere except on a direct parent. A reveal game is mostly such
+    observations, because virtual evidence hangs OFF a node rather than sitting
+    on it. Measured on a chain A -> B -> H with all three revealed and A
+    observed, a node-local credence answers 0.585786 where the posterior on this
+    graph is 0.706667 (A true) or 0.488889 (A false) -- not a worse answer to the
+    same question but a confident answer to a different one, which is the kind of
+    thing that gets reached for by mistake. Routing through a graph instead
+    INHERITS observations, `{v: None}` un-observing, virtual evidence, all three
+    engines and their dispatch, `marginals` and the renderer, where a parallel
+    per-node path would have had to grow each of them or quietly not support it.
+
+    WHAT IS IN IT. The shown variables, plus the virtual-evidence node of each,
+    which rides along because its observation is the payload a reveal delivers.
+    Nothing else: an unrevealed parent does not appear as a node anywhere.
+
+    NODE-LOCAL, which is #254's ruling and not an approximation anybody settled
+    for. An unrevealed parent is folded into the child it belongs to and is never
+    a shared variable, so a hidden common cause transmits NO correlation between
+    two revealed children. Metric B is what a judge shown THIS subgraph is
+    warranted in believing; a hidden common cause is by construction unknowable
+    to that judge, so crediting it with the correlation would measure the
+    modeller's belief instead, and the A-B gap would stop being the information
+    gap it names.
+
+    METADATA IS NOT COPIED, and that is a guard rather than an omission.
+    `metadata` is where `q` lives and also where a generator records what it
+    knows, so copying it would leak ground truth into the very artifact the judge
+    reasons over.
+
+    DEPTH ONE. An unrevealed parent contributes its `q` and nothing else -- no
+    CPD, no parents of its own, no virtual evidence. Walking further up is the
+    traversal a reveal game exists to prevent.
+    """
+    from .evidence import Evidence
+    from .graph import CausalGraph
+    from .variable import Definition, Variable, short
+
+    graph.check()
+
+    wanted = []
+    for item in shown:
+        v = graph.by_id(item) if isinstance(item, str) else item
+        graph._require(v)
+        if isinstance(v, Evidence):
+            raise ValueError(
+                f"{short(v.name)!r} is a virtual-evidence node, so it is not "
+                f"revealed on its own: it rides along with "
+                f"{short(v.about.name)!r}. Put that in `shown` instead."
+            )
+        if not any(x is v for x in wanted):
+            wanted.append(v)
+
+    revealed_ids = {id(v) for v in wanted}
+    # AMBIENT ORDER rather than the caller's, so the two graphs list their shared
+    # variables in the same sequence and a reader can set them side by side.
+    kept = [v for v in graph.variables if id(v) in revealed_ids]
+
+    out = CausalGraph(graph.name)
+    mirror, pairs = {}, []
+    for v in kept:
+        # A DEFINITION NOBODY HAS UNPACKED IS AN ORDINARY PROPOSITION. If none of
+        # its constituents are shown, mirroring it as a `Definition` would build a
+        # definitional node with nothing constituting it, which `check` refuses --
+        # rightly, since a thing defined by nothing is not defined. But revealing
+        # a definition before any of its constituents is a legal frontier move, so
+        # raising here would make `induce` partial on exactly the states a game
+        # passes through. What the judge has been shown is a proposition carrying
+        # the product of its constituents' implicit priors, and a prior IS the
+        # zero-parent CPD, which is what `partially_revealed` returns below.
+        definitional = (isinstance(v, Definition)
+                        and any(id(p) in revealed_ids for p in graph._parents(v)))
+        maker = Definition if definitional else Variable
+        copy = maker(v.name, v.states, id=v.id, description=v.description)
+        out.add(copy)
+        mirror[id(v)] = copy
+        pairs.append((v, copy))
+
+    # Edges among the shown. An edge from an UNREVEALED parent is deliberately
+    # absent: that parent was folded into the CPD below, so drawing it would
+    # claim a node that is not there.
+    for e in graph.edges():
+        if id(e.source) in revealed_ids and id(e.target) in revealed_ids:
+            out.add_edge(mirror[id(e.source)], mirror[id(e.target)], type(e))
+
+    # The CPDs, after the edges, because a CPD is validated against its node's
+    # parents and they have to exist first.
+    for v in kept:
+        cpd = graph._cpd(v)
+        sources = _gate_sources(cpd)
+        here = [p for p in graph._parents(v) if id(p) in revealed_ids]
+        q = {p.id: implicit_prior(p, is_gate_source=id(p) in sources)
+             for p in graph._parents(v) if id(p) not in revealed_ids}
+        mirror[id(v)].set_cpd(cpd.partially_revealed(
+            [mirror[id(p)] for p in here], unrevealed_q=q, child=mirror[id(v)]))
+
+    # The evidence riders. Built directly rather than through `add_evidence`,
+    # which takes p_if/p_if_not or outcomes/table and would mean unpacking a CPD
+    # only to have it rebuilt; `partially_revealed` with the parent shown and
+    # nothing hidden is already an exact copy, binary or categorical.
+    for v in kept:
+        if not v.has_evidence:
+            continue
+        ev = v.evidence
+        copy = Evidence(mirror[id(v)], ev.label, ev.name, states=ev.states,
+                        id=ev.id, description=ev.description)
+        out._insert(copy)
+        out.add_edge(mirror[id(v)], copy, type(graph.edge(v, ev)))
+        out._cpds[id(copy)] = graph._cpd(ev).partially_revealed(
+            [mirror[id(v)]], unrevealed_q={}, child=copy)
+        mirror[id(ev)] = copy
+        pairs.append((ev, copy))
+
+    for ambient, copy in pairs:
+        if ambient.is_observed:
+            copy.observe(ambient.observed)
+    if graph.hypothesis is not None and id(graph.hypothesis) in mirror:
+        out.hypothesis = mirror[id(graph.hypothesis)]
+
+    out.check()
+    return out
+
+
 def composite_baseline(variable) -> float:
     """The node's baseline with every parent folded in at its implicit prior.
 

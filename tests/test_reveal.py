@@ -519,3 +519,213 @@ def test_credence_refuses_a_non_parent_for_every_family():
     stranger.set_prior(0.5)
     with pytest.raises(ValueError, match="is not a parent"):
         reveal.credence(node, {stranger: True})
+
+
+# -- induce: the revealed subgraph ------------------------------------------
+#
+# The one public entry point. `revealed` is the conventional name for what it
+# returns -- short for REVEALED SUBGRAPH -- and `shown` is the reveal set going
+# in, so the two words never have to do each other's work.
+
+def chain_with_a_hidden_parent():
+    """A -> B -> H, plus a `hidden` parent of H that nobody reveals.
+
+    `A` carries virtual evidence, which is the shape a reveal game actually has:
+    the observable thing hangs OFF a node rather than sitting on it.
+    """
+    from probability_flow.cpd import Table
+
+    g = CausalGraph("ambient")
+    a, b, h = (g.add_variable(n) for n in "ABH")
+    hidden = g.add_variable("hidden")
+    a.set_cpd(Table(a, (), {(): 0.3}))
+    hidden.set_cpd(Table(hidden, (), {(): 0.9}))
+    hidden.metadata["implicit_prior"] = 0.25
+    g.add_edge(a, b)
+    b.set_cpd(IndependentEvidence(0.1, {a: 3.0}))
+    g.add_edge(b, h)
+    g.add_edge(hidden, h)
+    h.set_cpd(IndependentEvidence(0.05, {b: 2.5, hidden: 1.5}))
+    ev = a.add_evidence("report", p_if=0.85, p_if_not=0.1)
+    return g, a, b, h, hidden, ev
+
+
+def test_induce_keeps_the_shown_and_their_evidence_AND_NOTHING_ELSE():
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    revealed = reveal.induce(g, shown={a, b, h})
+
+    assert [v.name for v in revealed.variables] == ["A", "B", "H", "A:report"]
+    assert all(v.name != "hidden" for v in revealed.variables)
+    # the evidence rode along, because its observation is the payload a reveal
+    # delivers; it was never named in `shown`
+    assert revealed.by_id(ev.id).about is revealed.by_id(a.id)
+
+
+def test_induce_DOES_NOT_DRAW_the_edge_from_an_unrevealed_parent():
+    """The parent was folded into the CPD, so an edge would claim a node that is
+    not there."""
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    revealed = reveal.induce(g, shown={a, b, h})
+    drawn = {(e.source.name, e.target.name) for e in revealed.edges()}
+    assert drawn == {("A", "B"), ("B", "H"), ("A", "A:report")}
+
+
+def test_induce_STRIPS_METADATA_because_it_is_where_ground_truth_lives():
+    """The leak guard. `metadata` holds `q`, and a generator also records what it
+    knows there, so copying it would hand the judge the answer."""
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    a.metadata["ground_truth_state"] = True
+    revealed = reveal.induce(g, shown={a, b, h})
+    assert all(v.metadata == {} for v in revealed.variables)
+
+
+def test_induce_uses_the_STATED_implicit_prior_not_the_default():
+    """`hidden` says 0.25. At the 0.5 default the answer is a different number,
+    so this distinguishes "read the metadata" from "used a constant"."""
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    at_stated = float(reveal.induce(g, shown={h}).by_id(h.id).posterior())
+
+    del hidden.metadata["implicit_prior"]
+    at_default = float(reveal.induce(g, shown={h}).by_id(h.id).posterior())
+    assert at_stated != pytest.approx(at_default, abs=1e-6)
+
+
+def test_the_induced_graph_ANSWERS_OBSERVATIONS_which_is_why_it_is_a_graph():
+    """The whole reason there is no `credence(node, shown)`. A node-local answer
+    reads one node's own parents, so it cannot see this observation at all: it is
+    two edges from H, on an evidence node hanging off A."""
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    revealed = reveal.induce(g, shown={a, b, h})
+    rh, rev = revealed.by_id(h.id), revealed.by_id(ev.id)
+
+    plain = float(rh.posterior())
+    positive = float(rh.posterior({rev: True}))
+    negative = float(rh.posterior({rev: False}))
+    assert negative < plain < positive              # the report moves the claim
+    # and node-local cannot: it folds B at q and never consults A or its report
+    assert reveal.credence(h, {}) != pytest.approx(positive, abs=1e-6)
+
+
+def test_a_HIDDEN_COMMON_CAUSE_transmits_no_correlation_between_two_children():
+    """#254, node-local, and the reason metric B is what it is. The judge has no
+    way of knowing about the unrevealed path, so crediting it would measure the
+    modeller's belief instead of what the judge was shown."""
+    from probability_flow.cpd import Table
+
+    g = CausalGraph("fork")
+    u = g.add_variable("U")                      # the hidden common cause
+    left, right = g.add_variable("L"), g.add_variable("R")
+    u.set_cpd(Table(u, (), {(): 0.5}))
+    for child in (left, right):
+        g.add_edge(u, child)
+        child.set_cpd(IndependentEvidence(0.1, {u: 4.0}))
+
+    revealed = reveal.induce(g, shown={left, right})
+    rl, rr = revealed.by_id(left.id), revealed.by_id(right.id)
+    assert float(rr.posterior()) == pytest.approx(float(rr.posterior({rl: True})))
+    assert float(rr.posterior()) == pytest.approx(float(rr.posterior({rl: False})))
+    # in the AMBIENT graph they are correlated, which is what makes this a claim
+    # about the subgraph rather than about the arithmetic
+    assert float(right.posterior()) != pytest.approx(
+        float(right.posterior({left: True})))
+
+
+def test_a_DEFINITION_WITH_NO_CONSTITUENT_SHOWN_is_an_ordinary_proposition():
+    """A legal frontier move: reveal a definition before unpacking it. Mirroring
+    it as a `Definition` would build one with nothing constituting it, which
+    `check` refuses -- so `induce` would raise on a state a game passes through.
+    What the judge has is a proposition carrying the product of the constituents'
+    implicit priors, and a prior IS the zero-parent CPD."""
+    from probability_flow.cpd import Table
+    from probability_flow.edges import Constitutive
+    from probability_flow.variable import Definition
+
+    g = CausalGraph("defn")
+    x, y = g.add_variable("X"), g.add_variable("Y")
+    for v in (x, y):
+        v.set_cpd(Table(v, (), {(): 0.3}))
+    d = g.add_definition("D")
+    for v in (x, y):
+        g.add_edge(v, d, Constitutive)
+    d.set_cpd(logical.And(over=[x, y]))
+
+    revealed = reveal.induce(g, shown={d})
+    rd = revealed.by_id(d.id)
+    assert not isinstance(rd, Definition)
+    assert rd.parents == ()
+    assert float(rd.posterior()) == pytest.approx(0.25)     # 0.5 * 0.5
+
+    # with one constituent shown it is still a definition
+    partly = reveal.induce(g, shown={d, x})
+    assert isinstance(partly.by_id(d.id), Definition)
+
+
+def test_revealing_only_the_claim_is_its_starting_credence():
+    """Which is why `starting_credence` indexes an existing quantity rather than
+    being a separate route to it."""
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    alone = reveal.induce(g, shown={h})
+    assert float(alone.by_id(h.id).posterior()) == pytest.approx(
+        reveal.starting_credence(h), abs=1e-12)
+
+
+def test_an_EVIDENCE_NODE_in_the_reveal_set_is_refused():
+    """It is not revealed on its own; it rides along with what it is about.
+    Accepting it would make two reveal sets mean the same thing."""
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    with pytest.raises(ValueError, match="rides along"):
+        reveal.induce(g, shown={h, ev})
+
+
+def test_induce_takes_IDS_as_well_as_variables():
+    """eval drives this from a document, where the reveal set is a set of ids."""
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    by_object = reveal.induce(g, shown={a, b, h})
+    by_id = reveal.induce(g, shown={a.id, b.id, h.id})
+    assert [v.id for v in by_id.variables] == [v.id for v in by_object.variables]
+    assert float(by_id.by_id(h.id).posterior()) == pytest.approx(
+        float(by_object.by_id(h.id).posterior()))
+
+
+def test_induce_PRESERVES_IDS_so_a_caller_can_address_both_graphs():
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    revealed = reveal.induce(g, shown={a, b, h})
+    for v in (a, b, h, ev):
+        assert revealed.by_id(v.id).name == v.name
+
+
+def test_induce_CARRIES_AN_OBSERVATION_recorded_on_the_ambient_graph():
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    ev.observe(True)
+    carried = reveal.induce(g, shown={a, b, h})
+    assert carried.by_id(ev.id).is_observed
+    answer = float(carried.by_id(h.id).posterior())
+
+    ev.observe(None)
+    passed = reveal.induce(g, shown={a, b, h})
+    assert not passed.by_id(ev.id).is_observed
+    assert answer == pytest.approx(
+        float(passed.by_id(h.id).posterior({passed.by_id(ev.id): True})))
+
+
+def test_induce_IS_TOTAL_over_every_reveal_set_of_a_generated_graph():
+    """It must not be able to raise on a legal frontier state. The definitional
+    case above was found exactly this way, on 12 of 372 reveal sets."""
+    import itertools
+
+    from probability_flow.evidence import Evidence
+    from probability_flow.generate import GraphSpec, StructureSpec, generate
+
+    spec = GraphSpec(structures=(StructureSpec(n=2, m=1, size=5),),
+                     conjunction_prob=0.25, disjunction_prob=0.2,
+                     gate_prob=0.3, definitional_prob=0.3)
+    checked = 0
+    for seed in range(6):
+        g = generate(spec, seed=seed)
+        ordinary = [v for v in g.variables if not isinstance(v, Evidence)]
+        for r in range(1, len(ordinary) + 1):
+            for combo in itertools.combinations(ordinary, r):
+                revealed = reveal.induce(g, shown={v.id for v in combo})
+                revealed.check()
+                checked += 1
+    assert checked > 300
