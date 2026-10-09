@@ -69,24 +69,27 @@ def implicit_prior(variable, *, is_gate_source: bool = False) -> float:
     return value
 
 
-def induce(graph, shown):
+def induce(graph, revealed):
     """The REVEALED SUBGRAPH: what a judge has been shown, as a graph of its own.
 
     The reveal game's one public entry point. What comes back is an ordinary
     `CausalGraph`, so everything a judge is entitled to compute is an ordinary
     query on it rather than a second API:
 
-        revealed = reveal.induce(g, shown={claim, witness})
-        revealed.by_id(claim.id).posterior()
-        revealed.by_id(claim.id).posterior({revealed.by_id(ev.id): True})
-        revealed.marginals()
+        revealed_graph = reveal.induce(g, revealed={claim, witness})
+        revealed_graph.by_id(claim.id).posterior()
+        revealed_graph.by_id(claim.id).posterior(
+            {revealed_graph.by_id(ev.id): True})
+        revealed_graph.marginals()
 
-    `revealed` is the name to give the result -- short for REVEALED SUBGRAPH, and
-    the term the model uses. `shown` is the reveal set, holding variables of the
-    AMBIENT graph, or their ids.
+    TWO WORDS, BECAUSE THEY ARE TWO THINGS. `revealed` is the reveal SET -- the
+    nodes a judge has been shown, as variables of the AMBIENT graph or their ids.
+    `revealed_graph` is what to call the result, the REVEALED SUBGRAPH itself.
+    Naming both of them `revealed` is the mistake this paragraph exists to
+    prevent: one is a set of nodes, the other is a graph.
 
-    WHY THERE IS NO `credence(node, shown)` BESIDE THIS, since one is three lines
-    and looks like the same question. It would be NODE-LOCAL: it reads one node's
+    WHY THERE IS NO `credence(node, revealed)` BESIDE THIS, since one is three
+    lines and looks like the same question. It would be NODE-LOCAL: it reads one node's
     own parents and folds the rest at `q`, so it cannot see an observation
     anywhere except on a direct parent. A reveal game is mostly such
     observations, because virtual evidence hangs OFF a node rather than sitting
@@ -128,14 +131,14 @@ def induce(graph, shown):
     graph.check()
 
     wanted = []
-    for item in shown:
+    for item in revealed:
         v = graph.by_id(item) if isinstance(item, str) else item
         graph._require(v)
         if isinstance(v, Evidence):
             raise ValueError(
                 f"{short(v.name)!r} is a virtual-evidence node, so it is not "
                 f"revealed on its own: it rides along with "
-                f"{short(v.about.name)!r}. Put that in `shown` instead."
+                f"{short(v.about.name)!r}. Put that in `revealed` instead."
             )
         if not any(x is v for x in wanted):
             wanted.append(v)
