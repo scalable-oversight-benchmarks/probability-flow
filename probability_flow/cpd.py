@@ -155,6 +155,100 @@ class CPD(ABC):
             )
         return [mine[id(q)] for q in parents]
 
+    def partially_revealed(self, revealed, *, unrevealed_q, child=None):
+        """This CPD as a judge sees it when only `revealed` of its parents are.
+
+        THE GENERIC CASE: MARGINALISE the unrevealed parents at their implicit
+        priors, in probability space. main.tex settles the operation per family and
+        titles the split "Interpolating becomes marginalising": a form with a
+        linear exponent interpolates, and everything else -- a predicate on a
+        count, a noisy product, a hand-written table -- has no exponent to
+        interpolate into and marginalises instead. `IndependentEvidence` overrides
+        this with the fold; every other family wants exactly this.
+
+        `unrevealed_q` is keyed by stable id and SUPPLIED BY THE CALLER. `q` lives
+        in `variable.metadata`, which the core promises never to read, so
+        `probability_flow.reveal` is what passes it in. A core module that looked
+        it up itself would break the 1.1.0 guarantee by the back door.
+
+        Returns a `Table` over the revealed parents, which is exact for any family
+        and costs `2**unrevealed`. That is the right trade here: the revealed
+        parents are what a judge sees, so the table is small, and a closed form per
+        family would be four more things to get wrong. `noisy.Or` does close in
+        family -- its unrevealed parents fold into an effective leak,
+        `1 - L' = (1 - L) * prod(1 - a_i q_i)` -- and that is worth having only if a
+        consumer needs to render it as a disjunction rather than as rows.
+
+        TOTAL. With nothing revealed it returns the zero-parent CPD, which is not a
+        special case: a prior IS the zero-parent CPD. `induce` must not be able to
+        hit a legal frontier state and raise.
+        """
+        target = self.child if child is None else child
+        if target is None:
+            raise ValueError(
+                f"{type(self).__name__}.partially_revealed needs a child to build a "
+                "CPD for; pass child= when this CPD is not bound to a node"
+            )
+
+        shown = list(revealed)
+        mine = {_stable_key(p): i for i, p in enumerate(self.parents)}
+        stray = [p.name for p in shown if _stable_key(p) not in mine]
+        if stray:
+            raise ValueError(
+                f"{stray} are not parents of {short(target.name)!r}; a revealed "
+                "subset can only be a subset. Matching is by stable id, because "
+                "the revealed subgraph holds different Variable objects."
+            )
+
+        at = [mine[_stable_key(p)] for p in shown]
+        hidden = [i for i in range(len(self.parents)) if i not in set(at)]
+        absent = [self.parents[i].name for i in hidden
+                  if _stable_key(self.parents[i]) not in unrevealed_q]
+        if absent:
+            raise ValueError(
+                f"no implicit prior given for the unrevealed parent(s) {absent}. "
+                "Every unrevealed parent needs one, because it is marginalised "
+                "rather than dropped."
+            )
+
+        for want, i in zip(shown, at):
+            if len(want.states) != len(self.parents[i].states):
+                raise ValueError(
+                    f"{want.name!r} has states {want.states} in the revealed "
+                    f"graph but {self.parents[i].states} here; a different state "
+                    "count would silently restrict to the wrong states. See #22."
+                )
+
+        rows = {}
+        for assignment in _assignments(list(shown)):
+            total = [0.0] * len(target.states)
+            for combo in _assignments([self.parents[i] for i in hidden]):
+                weight = 1.0
+                for i, index in zip(hidden, combo):
+                    parent = self.parents[i]
+                    q = unrevealed_q[_stable_key(parent)]
+                    if len(parent.states) == 2:
+                        weight *= q if index == 1 else (1.0 - q)
+                    else:
+                        # The model prescribes q for a BINARY parent only; a
+                        # multi-state one is taken as uniform, which is a stand-in
+                        # and is recorded as an open gap in reveal/latex/main.tex.
+                        weight *= 1.0 / len(parent.states)
+                if weight == 0.0:
+                    continue
+                full = [0] * len(self.parents)
+                for slot, value in zip(at, assignment):
+                    full[slot] = value
+                for slot, value in zip(hidden, combo):
+                    full[slot] = value
+                for j, p in enumerate(self.distribution(tuple(full))):
+                    total[j] += weight * p
+            rows[assignment] = tuple(total)
+
+        if not shown:
+            return Table(target, (), {(): rows[()]})
+        return Table(target, list(shown), rows, _keys_are_indices=True)
+
     def as_table(self) -> "Table":
         """Materialise to an explicit `Table`.
 
@@ -166,6 +260,12 @@ class CPD(ABC):
         # value-lookup path only worked while a position was an accepted input.
         return Table(self.child, self.parents, dict(self.rows()),
                      _keys_are_indices=True)
+
+
+def _stable_key(variable):
+    """How a parent is matched ACROSS graphs: its stable id, falling back to
+    object identity for a variable that is not in a graph yet."""
+    return variable.id if getattr(variable, "id", None) is not None else id(variable)
 
 
 def _assignments(parents):

@@ -267,8 +267,9 @@ alice.constitutes(theft)           # each one extends it
 bob.constitutes(theft)
 ```
 
-That is the same property as `restricted_to`: a `k` counts against a particular
-number of inputs, so `Exactly(1)` is cleared with a warning rather than extended.
+**Only `And` and `Or` extend**, and the reason is in the arithmetic: a `k` counts
+against a particular number of inputs, so `Exactly(1)` is cleared with a warning
+rather than silently re-read against a new denominator.
 
 A definitional node's incoming edges are all `constitutive`, it carries no prior,
 and a constitutive edge may point nowhere else. It carries no prior for the same
@@ -285,13 +286,21 @@ at `n = 2` — generalised past that it is *parity*, so over three suspects it
 would call "all three did it" true. It is a special case of an operator that is
 here, not one that is missing.
 
-**Partial reveal: `restricted_to` gives the operator over the constituents that
-are shown**, and refuses a count predicate rather than computing one — `exactly`
-with `k: 2` over three constituents and over two are different claims, and the
-smaller one asserts the hidden constituent is unsatisfied. `logical.And` and `logical.Or`
-restrict cleanly; nothing else does. Note the asymmetry: an unrevealed **cause**
-keeps its term, folded into `baseline`; an unrevealed **constituent** loses its
-term entirely.
+**Partial reveal: `partially_revealed` averages over what was not shown**, at each
+unrevealed constituent's implicit prior, and hands back a table over the ones
+that were. It is total — every operator partially reveals, including a count
+predicate. `Exactly(2)` over three constituents and over two *are* different
+claims, so rather than re-read `k` against a smaller denominator, the unshown
+constituent is marginalised: with two of three shown true and the third at
+`q = 0.5`, `Exactly(2)` comes back at `0.5` rather than `1.0`.
+
+Both families keep the hidden term, and they differ in **where** it is averaged.
+An unrevealed **cause** of an additive node is folded into `baseline` in
+*log-odds*, which is exact rather than approximate: the exponent is linear in the
+parents' states, so `E[f] = f(q)` by linearity of expectation. An unrevealed
+**constituent** has no exponent to interpolate into, so it is averaged in
+*probability space* instead. Which arithmetic applies is fixed by the shape of
+the CPD rather than chosen.
 
 A constituent is a variable plus the states that *satisfy* it, which covers
 negation and multi-state membership with one mechanism:

@@ -337,7 +337,7 @@ def _revealed_copy(source_graph, keep, cpd, unrevealed_q=None):
     node = sub.add_definition("H")
     for v in copies:
         v.constitutes(node)
-    node.set_cpd(cpd.restricted_to(
+    node.set_cpd(cpd.partially_revealed(
         copies, unrevealed_q=unrevealed_q or {}, child=node))
     return sub, copies, node
 
@@ -424,25 +424,25 @@ def test_a_COUNT_PREDICATE_NOW_RESTRICTS_rather_than_refusing():
     C=T (0.5).
     """
     g, (a, b, c), h = _abc(counted(logical.Exactly, 2))
-    sub = h.cpd.restricted_to([a, b], unrevealed_q={c.id: HALF})
+    sub = h.cpd.partially_revealed([a, b], unrevealed_q={c.id: HALF})
     assert sub.distribution((1, 1))[1] == pytest.approx(HALF)
     assert sub.distribution((1, 0))[1] == pytest.approx(HALF)
     assert sub.distribution((0, 0))[1] == pytest.approx(0.0)
 
     for cls in (logical.AtLeast, logical.AtMost):
         g, (a, b, c), h = _abc(counted(cls, 2))
-        assert h.cpd.restricted_to([a, b], unrevealed_q={c.id: HALF}) is not None
+        assert h.cpd.partially_revealed([a, b], unrevealed_q={c.id: HALF}) is not None
 
 
 def test_EVERY_operator_restricts_now_not_only_and_or():
     """VALUE CHANGED. This was `test_all_and_any_are_exactly_the_two_that_restrict`
     and its claim is now false: marginalisation is defined for every predicate on
-    a count, so `restrictable` no longer gates anything."""
+    a count, so `same_over_any_set` no longer gates anything."""
     for make in (logical.And, logical.Or,
                  counted(logical.Exactly, 2), counted(logical.AtLeast, 2),
                  counted(logical.AtMost, 2)):
         g, (a, b, c), h = _abc(make)
-        sub = h.cpd.restricted_to([a, b], unrevealed_q={c.id: HALF})
+        sub = h.cpd.partially_revealed([a, b], unrevealed_q={c.id: HALF})
         assert sub is not None
         for row in ((0, 0), (0, 1), (1, 0), (1, 1)):
             assert 0.0 <= sub.distribution(row)[1] <= 1.0
@@ -470,7 +470,7 @@ def test_the_leak_and_the_satisfying_states_survive_IN_THE_VALUES():
     b.constitutes(h)
     h.set_cpd(logical.And(over=[a, b], leak=0.25))
 
-    sub = h.cpd.restricted_to([a], unrevealed_q={b.id: HALF})
+    sub = h.cpd.partially_revealed([a], unrevealed_q={b.id: HALF})
     assert sub.distribution((1,))[1] == pytest.approx(0.5 * 1.0 + 0.5 * 0.25)
     assert sub.distribution((0,))[1] == pytest.approx(0.25)
 
@@ -486,7 +486,7 @@ def test_the_leak_and_the_satisfying_states_survive_IN_THE_VALUES():
     t.constitutes(d)
     d.set_cpd(logical.And(over=[(x, False), (t, ("warm", "hot"))], leak=0.0))
 
-    only_t = d.cpd.restricted_to([t], unrevealed_q={x.id: HALF})
+    only_t = d.cpd.partially_revealed([t], unrevealed_q={x.id: HALF})
     assert only_t.distribution((0,))[1] == pytest.approx(0.0)      # cold: fails
     assert only_t.distribution((1,))[1] == pytest.approx(HALF)     # warm: X at q
     assert only_t.distribution((2,))[1] == pytest.approx(HALF)     # hot:  X at q
@@ -504,7 +504,7 @@ def test_restricting_to_NOTHING_returns_the_constant_rather_than_refusing():
     """
     g, (a, b, c), h = _abc(logical.And)
     q = {v.id: HALF for v in (a, b, c)}
-    bare = h.cpd.restricted_to([], unrevealed_q=q)
+    bare = h.cpd.partially_revealed([], unrevealed_q=q)
     assert bare.parents == ()
     assert bare.distribution(())[1] == pytest.approx(HALF ** 3)
 
@@ -514,7 +514,7 @@ def test_restricting_to_a_stranger_is_refused():
     g, (a, b, c), h = _abc(logical.And)
     outsider = g.add_variable("Z")
     with pytest.raises(ValueError, match="not constituents of this definition"):
-        h.cpd.restricted_to([a, outsider], unrevealed_q={})
+        h.cpd.partially_revealed([a, outsider], unrevealed_q={})
 
 
 def test_a_MISSING_implicit_prior_is_refused_rather_than_defaulted():
@@ -527,7 +527,7 @@ def test_a_MISSING_implicit_prior_is_refused_rather_than_defaulted():
     """
     g, (a, b, c), h = _abc(logical.And)
     with pytest.raises(ValueError, match="no implicit prior given"):
-        h.cpd.restricted_to([a], unrevealed_q={b.id: HALF})       # c omitted
+        h.cpd.partially_revealed([a], unrevealed_q={b.id: HALF})       # c omitted
 
 
 def test_BOTH_families_keep_the_hidden_term_and_differ_in_HOW():
@@ -546,7 +546,7 @@ def test_BOTH_families_keep_the_hidden_term_and_differ_in_HOW():
     shape of the CPD rather than chosen.
     """
     g, (a, b, c), h = _abc(logical.And)
-    restricted = h.cpd.restricted_to([a, b], unrevealed_q={c.id: HALF})
+    restricted = h.cpd.partially_revealed([a, b], unrevealed_q={c.id: HALF})
 
     # the term SURVIVES -- the whole point of the change
     assert len(restricted.parents) == 2

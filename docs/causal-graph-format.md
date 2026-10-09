@@ -785,24 +785,27 @@ C, with only A and B revealed, becomes A and B.* The revealed subgraph is an
 ordinary document with an ordinary `logical` CPD over fewer `constituents` —
 nothing in the format marks it as partial, because nothing needs to.
 
-> **The asymmetry with an unrevealed CAUSE, stated once because a reader will
-> assume one rule generalises to the other.** An unrevealed **cause** of an
-> `independent_evidence` node **keeps its term**, folded into `baseline` by
-> log-odds interpolation. An unrevealed **constituent** of a `logical` CPD
-> **loses its term** entirely. Two different rules, both deliberate.
+> **Both families keep the hidden term; they differ in WHERE it is averaged,
+> stated once because a reader will assume one rule generalises to the other.**
+> An unrevealed **cause** of an `independent_evidence` node is folded into
+> `baseline` in **log-odds**, which is exact rather than approximate: the
+> exponent is linear in the parents' states, so `E[f] = f(q)` by linearity of
+> expectation. An unrevealed **constituent** of a `logical` CPD has no exponent
+> to interpolate into, so it is averaged in **probability space**. Two
+> arithmetics, and which applies is fixed by the shape of the CPD.
 
-**Only `and` and `or` may be partially revealed**, and that is not a scope
-decision — restricting a count predicate is not well defined. `or` is
-`count >= 1`, which never mentions `n`. `and` is `count == n`, which restricts to
-*all of the ones shown*, the honest weakening. But every `k`-predicate ties its
-meaning to a particular `n`: `exactly` with `k: 2` over three constituents and
-over two are **different claims**, and the smaller one asserts the hidden
-constituent is unsatisfied, which nobody said. The library refuses it rather than
-returning a plausible number that means something else.
+**Every operator may be partially revealed**, and the result is a `table` over
+the constituents that were shown. An unrevealed constituent is marginalised at
+its implicit prior rather than dropped: dropping it would quietly assert that the
+hidden constituent is *satisfied*, which is a stronger claim than a judge was
+told.
 
-Note this is consistent with, but narrower than, the generator scope: Benchmark 1
-emits only `and` and `or` anyway. These two are the only ones that *could* be
-partially revealed even if the generator emitted the rest.
+A `k`-predicate is where that matters most. Every `k` ties its meaning to a
+particular `n`: `exactly` with `k: 2` over three constituents and over two are
+**different claims**. So rather than re-read `k` against a smaller denominator —
+or refuse, which would make partial reveal a partial function — the unshown
+constituent is averaged over. With two of three shown true and the third at
+`q = 0.5`, `exactly` with `k: 2` comes back at `0.5`.
 - A definitional node's arithmetic is exact and takes **no logarithm**, which is
   load-bearing rather than incidental: putting it into an additive log-odds form
   would make a ratio of zero `log 0`, and a `-inf` meeting a `+inf` is `nan`.

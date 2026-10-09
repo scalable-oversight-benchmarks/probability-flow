@@ -396,8 +396,8 @@ extends it. Declaring it afterwards works too, and adopts whatever is already
 there — `And` and `Or` mean the same thing over any set, so there is nothing to
 invent either way.
 
-That is the same property as `restricted_to` in §6c, and it is why only these
-two have it. A `k` counts against a particular number of inputs, so extending
+**Only these two have it**, and the reason is in the arithmetic rather than in a
+scope decision. A `k` counts against a particular number of inputs, so extending
 `Exactly(1)` would silently re-read `k` against a new denominator; those clear
 instead, with a warning saying why.
 """)
@@ -551,36 +551,54 @@ and C, with only A and B revealed, becomes A and B.*
 """)
 
 py("""
-full = logical.And(over=[phish, vpn, insider])
-intrusion.set_cpd(full)
+intrusion.set_cpd(logical.And(over=[phish, vpn, insider]))
 print(f"full graph, three vectors  P(intrusion) = {float(intrusion.posterior()):.6f}")
 
-shown = full.restricted_to([phish, vpn])
-print("restricted to two:", [p.name for p in shown.parents])
+# `insider` was not shown, so it is averaged over at its implicit prior
+shown = intrusion.cpd.partially_revealed([phish, vpn],
+                                         unrevealed_q={insider.id: 0.5})
+print("shown two:", [p.name for p in shown.parents])
+for assignment, dist in shown.rows():
+    print(" ", assignment, "->", f"{dist[1]:.6f}")
 """)
 
 md("""
-**Only `And` and `Or` restrict, and that is not a scope decision.** `Or` is
-`count >= 1`, which never mentions how many inputs there are. `And` is
-`count == n`, which restricts to "all of the ones shown" — the honest weakening.
-Every `k` ties its meaning to a particular `n`, so `Exactly(2)` over three and
-over two are *different claims*, and the smaller one asserts the hidden
-constituent is unsatisfied. Nobody said that, so it is refused rather than
-computed:
+**Every family partially reveals, and every one comes back as a table.** The
+unshown constituent is **averaged over at its implicit prior** rather than
+dropped: dropping it would answer `1.0` here, quietly asserting that the insider
+*did* copy the files, which is a stronger claim than a judge was told.
+
+A counted predicate makes the same point sharper. `k` ties its meaning to a
+particular `n`, so `Exactly(2)` over three and over two are *different claims* —
+and rather than silently re-read `k` against a smaller denominator, or refuse and
+make partial reveal a partial function, it averages too:
 """)
 
 py("""
-try:
-    logical.Exactly(2, over=[phish, vpn, insider]).restricted_to([phish, vpn])
-except ValueError as e:
-    print(e)
+counted = logical.Exactly(2, over=[phish, vpn, insider]).for_child(intrusion)
+averaged = counted.partially_revealed([phish, vpn],
+                                      unrevealed_q={insider.id: 0.5})
+print(type(averaged).__name__, "over", [p.name for p in averaged.parents])
+for assignment, dist in averaged.rows():
+    print(" ", assignment, "->", f"{dist[1]:.6f}")
 """)
 
 md("""
-**Note the asymmetry with an unrevealed CAUSE**, because a reader will assume one
-rule generalises to the other. An unrevealed *cause* of an additive node **keeps
-its term**, folded into `baseline` by log-odds interpolation. An unrevealed
-*constituent* **loses its term** entirely. Two different rules, both deliberate.
+Read the bottom row: with both shown constituents true, `Exactly(2)` holds only
+if the hidden one is **false**, which at `q = 0.5` is half the time. The
+predicate has become a probability because that is what averaging over an
+unknown does, and a table is the honest shape for the result.
+""")
+
+md("""
+**Both families keep the hidden term; they differ in WHERE it is averaged.** An
+unrevealed *cause* of an additive node is folded into `baseline` in **log-odds**,
+which is exact rather than an approximation: the exponent is linear in the
+parents' states, so `E[f] = f(q)` by linearity of expectation. An unrevealed
+*constituent* has no exponent to interpolate into — a conjunction is a step
+function on a count — so it is averaged in **probability space** instead. Same
+intent, two arithmetics, and which one applies is fixed by the shape of the CPD
+rather than chosen.
 """)
 
 md("""

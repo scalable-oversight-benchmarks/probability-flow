@@ -50,6 +50,28 @@ from .variable import short
 #: instead is how a factor of 1.4427 goes missing.
 _LN2 = math.log(2.0)
 
+#: A gate source's implicit prior. Duplicated from `reveal` deliberately: this
+#: module is core and may not import from `reveal`, and the value is part of what
+#: a restriction MEANS rather than a reveal-game convention -- at 0.5 an unrevealed
+#: gate would modulate its edge halfway, which is not a state anyone claimed.
+GATE_SOURCE_IMPLICIT_PRIOR = 0.0
+
+
+def _stable_key(variable):
+    return variable.id if getattr(variable, "id", None) is not None else id(variable)
+
+
+def _logit_bits(p: float) -> float:
+    return math.log(p / (1.0 - p)) / _LN2
+
+
+def _sigmoid_bits(bits: float) -> float:
+    nats = bits * _LN2
+    if nats >= 0.0:
+        small = math.exp(-nats) / (1.0 + math.exp(-nats))
+        return 1.0 - small
+    return math.exp(nats) / (1.0 + math.exp(nats))
+
 
 class Gate:
     """`source` selects which weight the `modulates` edge uses.
@@ -240,6 +262,118 @@ class IndependentEvidence(CPD):
         describe a wide node without a table was building one on the way in.
         """
         pass
+
+    def partially_revealed(self, revealed, *, unrevealed_q, child=None):
+        """This CPD with the unrevealed parents FOLDED into the baseline.
+
+        The additive family interpolates where every other family marginalises,
+        and the reason is in main.tex: the exponent is linear in the parents'
+        states, so `E[f] = f(q)` holds exactly by linearity of expectation and
+        restricting to the hyperplane IS averaging over the corners it stands in
+        for. That identity holds in log-odds and fails in probability, which is
+        why this is not the generic `CPD.partially_revealed` with different arithmetic
+        -- it is a different operation, and which one applies is fixed by the
+        shape of the CPD rather than chosen.
+
+        STAYS IN FAMILY, which matters because a consumer rendering this to a
+        judge wants a baseline and weights rather than a table of rows. Every gate
+        case folds without leaving the family, and the third one is the only one
+        that is not obvious:
+
+          both source and modulated edge revealed   the gate survives intact
+          source unrevealed                         `q` is 0 for a gate source,
+                                                    so there is no gating and the
+                                                    modulated edge keeps its own
+                                                    weight
+          source revealed, modulated edge NOT       the hidden edge's folded
+                                                    contribution depends on the
+                                                    source's state, so it is a
+                                                    term LINEAR in that state and
+                                                    absorbs into the source's own
+                                                    weight
+
+        That last case would break the additive form if the dependence were
+        anything but linear. It is linear, so the fold is total.
+
+        `unrevealed_q` is keyed by stable id and supplied by the caller; see
+        `CPD.partially_revealed` for why the core does not look it up.
+        """
+        target = self.child if child is None else child
+        if target is None:
+            raise ValueError(
+                "IndependentEvidence.partially_revealed needs a child to build a CPD "
+                "for; pass child= when this CPD is not bound to a node"
+            )
+
+        shown = list(revealed)
+        mine = {_stable_key(p): i for i, p in enumerate(self.parents)}
+        stray = [p.name for p in shown if _stable_key(p) not in mine]
+        if stray:
+            raise ValueError(
+                f"{stray} are not parents of {short(target.name)!r}; a revealed "
+                "subset can only be a subset."
+            )
+        here = {_stable_key(p) for p in shown}
+        sources = {_stable_key(g.source) for g in self.gates}
+
+        def q_of(parent):
+            key = _stable_key(parent)
+            if key in sources:
+                return GATE_SOURCE_IMPLICIT_PRIOR
+            if key not in unrevealed_q:
+                raise ValueError(
+                    f"no implicit prior given for the unrevealed parent "
+                    f"{parent.name!r}; every unrevealed parent needs one."
+                )
+            return float(unrevealed_q[key])
+
+        # Which gate applies to which edge, by stable key.
+        gate_for = {_stable_key(g.modulates): g for g in self.gates}
+
+        # PARENT ORDER FOLLOWS `shown`, which is the caller's order, because the
+        # generic CPD.partially_revealed does the same and the two are one method.
+        # Deriving it from the weights dict instead put the parents in whatever
+        # order they were folded in, so a caller indexing rows by its own revealed
+        # list read the states transposed. Measured as 0.332 off on exactly one
+        # subset -- a revealed gate source with its modulated edge hidden -- which
+        # is the only case where the fold writes a weight out of order.
+        weights = {mirror: 0.0 for mirror in shown}
+        mirror_of = {_stable_key(p): p for p in shown}
+
+        shift = 0.0                       # what the hidden parents add, in bits
+        for parent in self.parents:
+            key = _stable_key(parent)
+            own = self.weight(parent)
+            gate = gate_for.get(key)
+            if key in here:
+                weights[mirror_of[key]] += own
+                continue
+            # hidden: fold it in at q, with its OWN weight -- an unrevealed gate
+            # source sits at q = 0, so nothing is gated in the baseline
+            q = q_of(parent)
+            shift += q * own
+            if gate is not None and _stable_key(gate.source) in here:
+                # the hidden edge's weight depends on the revealed gate's state,
+                # linearly, so it rides on the gate source's weight
+                weights[mirror_of[_stable_key(gate.source)]] += q * (
+                    gate.weight_when_gated - own)
+
+        kept = []
+        for gate in self.gates:
+            if (_stable_key(gate.source) in here
+                    and _stable_key(gate.modulates) in here):
+                kept.append(Gate(
+                    next(p for p in shown
+                         if _stable_key(p) == _stable_key(gate.source)),
+                    next(p for p in shown
+                         if _stable_key(p) == _stable_key(gate.modulates)),
+                    gate.weight_when_gated))
+
+        folded = _sigmoid_bits(_logit_bits(self.baseline) + shift)
+        if not shown:
+            from .cpd import Table
+            return Table(target, (), {(): folded})
+        return IndependentEvidence(folded, weights, gates=kept).for_child(target)
 
     def for_child(self, child):
         """Bind to `child`. Written before the node exists, like the others."""

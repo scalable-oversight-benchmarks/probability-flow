@@ -74,9 +74,14 @@ class Logical(CPD):
     #: The `operator` value in the JSON. Set by each subclass.
     operator = None
 
-    #: Whether `restricted_to` works. See its docstring for why only And and
-    #: Or qualify.
-    restrictable = False
+    #: Whether this operator means the same thing over ANY set of inputs, which
+    #: is what makes it extensible. True for And and Or only.
+    #:
+    #: It used to gate `partially_revealed` as well, and no longer does: every
+    #: operator partially reveals now, because marginalising an unrevealed
+    #: constituent at its implicit prior is well defined for all of them. The
+    #: extension property is the one thing left that really is And/Or-only.
+    same_over_any_set = False
 
     def __init__(self, over=(), leak: float = 0.0):
         over = list(over)
@@ -144,11 +149,10 @@ class Logical(CPD):
     def extensible(self):
         """Whether a new input can be added without inventing anything.
 
-        The same property as `restrictable`, and for the same reason. And is
-        `count == n` and Or is `count >= 1`, so both mean the same thing over
-        any set: adding an input needs no new number, only the input. Every k
-        counts against a particular n, so extending one silently re-reads k
-        against a new denominator, exactly as restricting one does.
+        And is `count == n` and Or is `count >= 1`, so both mean the same thing
+        over any set: adding an input needs no new number, only the input. Every
+        k counts against a particular n, so extending one would silently re-read
+        k against a new denominator.
 
         Note this is a weaker test than the one IndependentEvidence passes.
         There, extending is the IDENTITY: a weight of 0.0 changes no answer. Here it
@@ -156,7 +160,7 @@ class Logical(CPD):
         What matters is that there is nothing to invent, so the result is the
         only thing the author could have meant.
         """
-        return self.restrictable
+        return self.same_over_any_set
 
     def extended_to(self, parents):
         """This CPD over `parents`, which adds inputs to its current set."""
@@ -208,7 +212,7 @@ class Logical(CPD):
         """
         pass
 
-    def restricted_to(self, constituents, *, unrevealed_q, child=None):
+    def partially_revealed(self, constituents, *, unrevealed_q, child=None):
         """This definition as a judge sees it when only `constituents` are shown.
 
         Unrevealed constituents are MARGINALISED at their implicit prior, which is
@@ -308,7 +312,7 @@ class Logical(CPD):
         target = self.child if child is None else child
         if target is None:
             raise ValueError(
-                "restricted_to needs a child to build a CPD for: this CPD is not "
+                "partially_revealed needs a child to build a CPD for: this CPD is not "
                 "bound to a node yet, so pass child= explicitly"
             )
         if not wanted:
@@ -356,7 +360,7 @@ class And(Logical):
 
     __slots__ = ()
     operator = "and"
-    restrictable = True
+    same_over_any_set = True
 
     def holds(self, count, n):
         return count == n
@@ -376,7 +380,7 @@ class Or(Logical):
 
     __slots__ = ()
     operator = "or"
-    restrictable = True
+    same_over_any_set = True
 
     def holds(self, count, n):
         return count >= 1

@@ -35,7 +35,7 @@ def test_the_core_never_imports_reveal():
     would be false by transitivity, however the docstrings were worded.
 
     Checked by PARSING rather than by grepping. The core legitimately discusses
-    reveals in prose -- `logical.restricted_to` is entirely about a revealed
+    reveals in prose -- `logical.partially_revealed` is entirely about a revealed
     subgraph -- so a string search finds the documentation and not the dependency.
     """
     import ast

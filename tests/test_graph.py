@@ -109,7 +109,7 @@ def test_adding_a_parent_EXTENDS_an_additive_cpd_and_changes_no_answer():
 
 def test_And_and_Or_EXTEND_when_a_constituent_is_added():
     """There is nothing to invent: And is count == n and Or is count >= 1, so
-    both mean the same thing over any set. The same property as restrictable."""
+    both mean the same thing over any set, which is `same_over_any_set`."""
     g = CausalGraph()
     a, b, c = (g.add_variable(n) for n in "ABC")
     for v in (a, b, c):
@@ -125,8 +125,9 @@ def test_And_and_Or_EXTEND_when_a_constituent_is_added():
 
 
 def test_a_COUNTED_operator_is_cleared_instead():
-    """k counts against a particular n, so extending re-reads it against a new
-    denominator, exactly as restricting one does."""
+    """k counts against a particular n, so extending would re-read it against a
+    new denominator. Partial reveal no longer has this problem -- it marginalises
+    the unshown constituent instead -- but extension still does."""
     g = CausalGraph()
     a, b, c = (g.add_variable(n) for n in "ABC")
     for v in (a, b, c):

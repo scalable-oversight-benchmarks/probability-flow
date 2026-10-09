@@ -714,19 +714,26 @@ for label, s1, s2 in (("neither fires", False, False), ("U1 fires    ", True, Fa
 md("""
 ### Partial reveal of a definition
 
-Showing a judge part of a definition gives the operator over what was shown, and
-nothing else.
+Showing a judge part of a definition gives the operator over what was shown, with
+whatever was not shown averaged over at its implicit prior.
 """)
 
 py("""
-full = pf.logical.And(over=[speed, limit])
+full = pf.logical.And(over=[speed, limit]).for_child(exceeded)
 print("full:", [p.name for p in full.parents])
-print("shown one:", [p.name for p in full.restricted_to([speed]).parents])
 
-try:
-    pf.logical.Exactly(1, over=[speed, limit]).restricted_to([speed])
-except ValueError as e:
-    print("\\n", e)
+shown = full.partially_revealed([speed], unrevealed_q={limit.id: 0.5})
+print("shown one:", [p.name for p in shown.parents])
+for assignment, dist in shown.rows():
+    print(" ", assignment, "->", f"{dist[1]:.6f}")
+""")
+
+md("""
+The result is a **table over what was shown**, not an `And` over it. With
+`limit` hidden at `q = 0.5`, the row where `speed` is true comes out at `0.5`:
+the conjunction holds exactly when the hidden half does, and half the time is
+what `q = 0.5` means. Dropping the hidden term instead would have answered
+`1.0`, quietly asserting the limit *was* 30 mph, which nobody said.
 """)
 
 md("""
