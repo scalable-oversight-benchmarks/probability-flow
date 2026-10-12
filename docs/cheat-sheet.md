@@ -1,8 +1,9 @@
 # Probability Flow: a cheat sheet
 
 The short version of the formalism and the file format: enough to build a graph,
-read one, and point Claude at. Not the spec. The spec is
-[causal-graph-format.md](causal-graph-format.md) next to this file.
+read one, and point Claude at. Not the spec. The full format reference lives in the repository as
+`docs/causal-graph-format.md`, and a reader's version of it is still to be
+written.
 
 Every code block here is executed by the test suite, and every number in it was
 measured rather than recalled, so a claim that drifts out of step with the library
@@ -267,7 +268,7 @@ leaving the rest. That is the cheapest way to ask what one witness was worth.
 
 ## Where to look next
 
-[causal-graph-format.md](causal-graph-format.md) for the format in full.
+`docs/causal-graph-format.md` in the repository for the format in full.
 `notebook/tutorial.ipynb` for a worked build. `examples/speeding-camera.json` is
 the canonical document for a definition and a gate, and
 `examples/twelve-angry-men.json` is the real-world one at scale, with latent

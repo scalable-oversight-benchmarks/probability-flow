@@ -773,3 +773,30 @@ def test_induce_IS_DETERMINISTIC_whatever_order_the_reveal_set_arrives_in():
     ambient = [v.name for v in g.variables
                if any(v is n for n in nodes) or v is ev]
     assert [v.name for v in induced.variables] == ambient
+
+
+def test_induce_CARRIES_AN_EDGE_DESCRIPTION_but_not_its_metadata():
+    """The split that makes an edge's description first-class rather than a key
+    inside `metadata`.
+
+    `metadata` is stripped, because that is where an implicit prior and a
+    generator's sampled world live. An edge's `description` is text a reader is
+    MEANT to see, so it crosses. Those two facts are one decision: decoration
+    kept in `metadata` would be removed exactly when it was wanted.
+
+    This was 0 of 8 on the first version of the edge-description work. The schema
+    carried the text and `induce` dropped every one, which is the same defect one
+    layer along.
+    """
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    g.edge(a, b).description = "A is what brings B about"
+    g.edge(a, b).metadata = {"private": "not for a reader"}
+    g.edge(a, ev).description = "The report reads A, imperfectly"
+
+    revealed_graph = reveal.induce(g, revealed={a, b, h})
+    carried = {(e.source.name, e.target.name): e.description
+               for e in revealed_graph.edges()}
+    assert carried[("A", "B")] == "A is what brings B about"
+    assert carried[("A", "A:report")] == "The report reads A, imperfectly"
+    assert all(not e.metadata for e in revealed_graph.edges())
+    assert all(not v.metadata for v in revealed_graph.variables)

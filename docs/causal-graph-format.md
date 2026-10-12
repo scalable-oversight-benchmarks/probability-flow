@@ -446,6 +446,31 @@ Note both endpoints are **ids**, never names.
 `kind` is `"causal"` or `"constitutive"`. The set is open by design — **reject an
 unknown kind rather than assuming it is causal.**
 
+An edge takes two optional fields, mirroring a variable's:
+
+```json
+{"source": "v2", "target": "v5", "kind": "causal",
+ "description": "A faster car is what trips the camera, when the camera works",
+ "metadata": {}}
+```
+
+`description` is decorator-written content about the **relation** rather than
+about either end: why this parent bears on this child, how strongly, in words.
+**It is a field and not a key inside `metadata`, and that is load-bearing.** The
+reveal game strips `metadata` when it builds the graph a reader is shown, because
+that is where an implicit prior and a generator's sampled world live. Decoration
+kept there would be removed exactly when it was wanted, so an edge's
+`description` is first-class and crosses into the revealed subgraph while its
+`metadata` does not.
+
+**Unknown edge keys are rejected**, as at the document and variable levels. That
+was not always so, and the gap is worth stating because it was expensive: edges
+were checked for an unknown `kind` and never for unknown KEYS, and the writer
+rebuilt each edge from a three-key literal. So an extra key was accepted on read
+and dropped on write with nothing raised, and a generator shipping worded edge
+strengths lost every one of them and could not tell. An undecorated edge still
+emits exactly `source`, `target` and `kind`, so existing documents are unchanged.
+
 ### Ordering is canonical, and a reader may rely on it
 
 **Edges are emitted in variable-position order, target first then source** — the

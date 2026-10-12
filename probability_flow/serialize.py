@@ -39,9 +39,17 @@ VERSION = "1.4.1"
 #: producer's output surfaces on the first read instead of silently dropping
 #: whatever it was meant to say.
 #:
-#: `metadata` is the single exception, at both levels: an explicit container
-#: whose contents this library never inspects. Everything else strict, one place
-#: to extend.
+#: `metadata` is the single exception, at ALL THREE levels: the document, a
+#: variable and an edge. An explicit container whose contents this library never
+#: inspects. Everything else strict, one place to extend.
+#:
+#: THERE WERE ONLY TWO LEVELS HERE UNTIL AN EDGE ATE A COLLABORATOR'S WORK. Edges
+#: were checked for an unknown KIND and never for unknown KEYS, and the writer
+#: rebuilt each one from a three-key literal, so an extra key was accepted on read
+#: and dropped on write with nothing raised. A generator shipping worded edge
+#: strengths lost every one of them silently. The comment above this one used to
+#: say "at both levels" and meant the document and a variable, which named the
+#: missing third level without noticing it.
 TOP_LEVEL_KEYS = frozenset({
     "format", "version", "name", "hypothesis", "produced_by", "metadata",
     "engine_config", "variables", "edges", "cpds",
@@ -49,6 +57,9 @@ TOP_LEVEL_KEYS = frozenset({
 VARIABLE_KEYS = frozenset({
     "id", "name", "states", "description", "observed", "definitional",
     "evidence_for", "label", "metadata",
+})
+EDGE_KEYS = frozenset({
+    "source", "target", "kind", "description", "metadata",
 })
 
 
@@ -131,6 +142,17 @@ def _validate_engine_config(config) -> None:
                 "KNOWS is validated, because a wrong value would change answers "
                 "rather than only the method of getting them."
             )
+
+
+def _decorate(edge, spec) -> None:
+    """Carry an edge's decoration off its document spec.
+
+    One function for both routes, because there are two: an ordinary edge is
+    created here, and an edge into a virtual-evidence node was already created by
+    `add_evidence`. Those were decorated in two places until one of them was not.
+    """
+    edge.description = spec.get("description")
+    edge.metadata = _copy(spec.get("metadata", {}))
 
 
 def _reject_unknown(spec, known, where) -> None:
@@ -349,7 +371,11 @@ def to_json(graph, *, indent: int = 2) -> str:
         "variables": variables,
         "edges": [
             {"source": node_ref(e.source), "target": node_ref(e.target),
-             "kind": e.kind}
+             "kind": e.kind,
+             # Omitted when empty, so an undecorated edge still emits the same
+             # three keys it always did and existing documents are unchanged.
+             **({"description": e.description} if e.description else {}),
+             **({"metadata": _copy(e.metadata)} if e.metadata else {})}
             for e in _canonical_edges(graph)
         ],
         "cpds": [
@@ -448,6 +474,10 @@ def from_json(text: str):
     # variables. Definition-ness is derived from the edges, so the edge list
     # has to be consulted before any node is created.
     edge_specs = doc.get("edges", [])
+    for i, spec in enumerate(edge_specs):
+        _reject_unknown(spec, EDGE_KEYS,
+                        f"edge {spec.get('source')!r} -> {spec.get('target')!r}"
+                        if isinstance(spec, dict) else f"edge at index {i}")
     definitional = {
         e["target"] for e in edge_specs if e.get("kind") == "constitutive"
     }
@@ -546,8 +576,14 @@ def from_json(text: str):
                     f"two edges both say {e['source']!r} -> {e['target']!r}"
                 )
             seen_into_evidence.add(tgt.id)
+            # THE EDGE ALREADY EXISTS: `add_evidence` drew it in the pass above,
+            # so this one is not created here and used to `continue` before any
+            # decoration was read. On the file this was first tested against,
+            # that lost 19 of 43 edge descriptions, one per evidence channel,
+            # and lost them silently because the other 24 came through.
+            _decorate(g.edge(src, tgt), e)
             continue
-        g.add_edge(src, tgt, kinds[kind])
+        _decorate(g.add_edge(src, tgt, kinds[kind]), e)
 
     # Restore the document's own variable order. Evidence nodes go through
     # add_evidence in a second pass, so they arrive last no matter where the

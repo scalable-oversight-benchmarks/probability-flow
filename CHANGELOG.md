@@ -2,7 +2,28 @@
 
 ## Unreleased
 
+### Added
+
+- **`edges[].description`**, first-class, mirroring `variables[].description`. It
+  is content about the relation rather than about either end: why this parent
+  bears on this child, how strongly, in words. It crosses into the graph
+  `reveal.induce` builds, while an edge's `metadata` does not, and that split is
+  the reason it is a field rather than a key inside `metadata`: the reveal game
+  strips `metadata` as its ground-truth guard, so decoration kept there is
+  removed exactly when it is wanted.
+- `edges[].metadata`, the private container, completing the bargain the document
+  and variable levels already struck.
+
 ### Fixed
+
+- **An unknown key on an edge was accepted and silently dropped.** The document
+  and each variable were checked against a key set; edges were checked for an
+  unknown `kind` and never for unknown keys, and the writer rebuilt each edge
+  from a three-key literal. So an extra field survived a read, vanished on the
+  next write, and raised nothing. A generator shipping worded edge strengths lost
+  every one of them with no way to tell. Edges are now checked like the other two
+  levels, and an undecorated edge still emits exactly three keys, so existing
+  documents are unchanged.
 
 - **The PyPI page's three sidebar links were dead.** `Homepage`, `Repository` and
   `Issues` all pointed at the source repository, which is private, so every one

@@ -17,6 +17,22 @@ from probability_flow.evidence import Evidence
 from probability_flow.variable import Definition
 
 
+def _minimal_two_node_document() -> str:
+    """The smallest well-formed document, for the key-set tests."""
+    return json.dumps({
+        "format": "probability-flow/causal-graph",
+        "version": probability_flow.VERSION,
+        "name": "two",
+        "variables": [{"id": "v0", "name": "A"}, {"id": "v1", "name": "B"}],
+        "edges": [{"source": "v0", "target": "v1", "kind": "causal"}],
+        "cpds": [
+            {"variable": "v0", "cpd": {"type": "table", "parents": [], "rows": [0.7, 0.3]}},
+            {"variable": "v1", "cpd": {"type": "table", "parents": ["v0"],
+                                       "rows": [[0.9, 0.1], [0.2, 0.8]]}},
+        ],
+    })
+
+
 def the_example():
     """The round-trip fixture: one graph holding every awkward case at once.
 
@@ -997,3 +1013,94 @@ def test_engine_config_is_not_metadata():
     g.engine_config = {"max_log_odds": "this is not a clamp either"}
     with pytest.raises(ValueError, match="engine_config"):
         g.to_json()
+
+
+# -- edges were the third level nobody was checking --------------------------
+
+def test_an_unknown_key_on_an_EDGE_is_refused_like_the_other_two_levels():
+    """The hole that ate a collaborator's work.
+
+    The document and each variable were checked against a key set. Edges were
+    checked for an unknown KIND and never for unknown KEYS, and the writer
+    rebuilt each edge from a three-key literal, so an extra key was accepted on
+    read and dropped on write with nothing raised. A generator shipping worded
+    edge strengths lost every one of them and could not tell.
+    """
+    doc = json.loads(_minimal_two_node_document())
+    doc["edges"][0]["nonsense"] = 1
+    with pytest.raises(ValueError, match="unknown key"):
+        CausalGraph.from_json(json.dumps(doc))
+
+
+def test_an_edge_DESCRIPTION_is_first_class_and_round_trips():
+    """It is a field rather than a key in `metadata`, and that is the point.
+
+    `reveal.induce` strips `metadata` as its ground-truth guard, because that is
+    where an implicit prior and a generator's sampled world live. Decoration kept
+    there would be removed exactly when it was wanted, so the text a reader is
+    meant to see has to be first-class.
+    """
+    doc = json.loads(_minimal_two_node_document())
+    doc["edges"][0]["description"] = "The rain is what wets the sidewalk"
+    doc["edges"][0]["metadata"] = {"private": "not for a reader"}
+
+    g = CausalGraph.from_json(json.dumps(doc))
+    edge, = g.edges()
+    assert edge.description == "The rain is what wets the sidewalk"
+    assert edge.metadata == {"private": "not for a reader"}
+
+    again = json.loads(g.to_json())["edges"][0]
+    assert again["description"] == "The rain is what wets the sidewalk"
+    assert again["metadata"] == {"private": "not for a reader"}
+    assert CausalGraph.from_json(g.to_json()).to_json() == g.to_json()
+
+
+def test_an_undecorated_edge_still_emits_exactly_three_keys():
+    """Existing documents must not change shape, or every stored graph gains two
+    empty fields and stops matching itself."""
+    g = CausalGraph.from_json(_minimal_two_node_document())
+    assert sorted(json.loads(g.to_json())["edges"][0]) == ["kind", "source", "target"]
+
+
+def test_an_edge_INTO_AN_EVIDENCE_NODE_keeps_its_description_too():
+    """The route that was missed on the first attempt at this fix.
+
+    An edge into a virtual-evidence node is drawn by `add_evidence`, not by the
+    edge loop, so it used to skip decoration entirely. Measured on a 43-edge
+    document, that lost 19 descriptions, one per evidence channel, and lost them
+    silently because the other 24 came through.
+    """
+    g = CausalGraph("chan")
+    a = g.add_variable("A")
+    a.set_prior(0.3)
+    ev = a.add_evidence("report", p_if=0.8, p_if_not=0.2)
+    g.edge(a, ev).description = "The instrument reads A, imperfectly"
+
+    back = CausalGraph.from_json(g.to_json())
+    assert back.edge(back.by_id(a.id), back.by_id(ev.id)).description == (
+        "The instrument reads A, imperfectly")
+
+
+def test_decorating_one_edge_LEAVES_THE_OTHERS_ALONE():
+    """A gate record describes what the GATE NODE does, so it belongs on the gate
+    source's own edge and not on the edge it modulates. Writing it to the
+    modulated edge clobbers that edge's own text, and the clobber is invisible
+    from the writing side, which is why this is a test and not a comment."""
+    from probability_flow import Gate, IndependentEvidence
+
+    g = CausalGraph("gated")
+    a, u, h = (g.add_variable(n) for n in ("A", "U", "H"))
+    for v in (a, u):
+        v.set_prior(0.5)
+    a.causes(h)
+    u.causes(h)
+    h.set_cpd(IndependentEvidence(0.1, {a: 3.0},
+                                  gates=[Gate(u, modulates=a, weight_when_gated=0.0)]))
+
+    g.edge(a, h).description = "A supports H"
+    g.edge(u, h).description = "U removes A's support"
+
+    back = CausalGraph.from_json(g.to_json())
+    kept = {(e.source.name, e.target.name): e.description for e in back.edges()}
+    assert kept[("A", "H")] == "A supports H"
+    assert kept[("U", "H")] == "U removes A's support"

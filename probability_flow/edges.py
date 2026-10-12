@@ -48,16 +48,31 @@ from __future__ import annotations
 
 
 class Edge:
-    """A directed relation from `source` to `target`."""
+    """A directed relation from `source` to `target`.
 
-    __slots__ = ("source", "target")
+    `description` is decorator-written content about the RELATION rather than
+    about either end: why this parent bears on this child, how strongly, in
+    words. It mirrors `Variable.description` and is first-class for a reason that
+    is easy to get backwards. Decoration has to survive into the graph a reader
+    is shown, and the reveal game STRIPS `metadata` as its ground-truth guard,
+    because that is where an implicit prior and a generator's sampled world live.
+    So text put in `metadata` would be removed exactly when it is wanted, and
+    text put here is carried across.
+
+    `metadata` is the private container, ignored by this library and round-tripped
+    verbatim, the same bargain it strikes at the document and variable levels.
+    """
+
+    __slots__ = ("source", "target", "description", "metadata")
 
     #: Shown in errors and renderings; subclasses override.
     kind = "edge"
 
-    def __init__(self, source, target):
+    def __init__(self, source, target, description=None):
         self.source = source
         self.target = target
+        self.description = description
+        self.metadata = {}
 
     @property
     def endpoints(self):

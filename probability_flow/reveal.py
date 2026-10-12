@@ -138,7 +138,9 @@ def induce(graph, revealed):
     METADATA IS NOT COPIED, and that is a guard rather than an omission.
     `metadata` is where `q` lives and also where a generator records what it
     knows, so copying it would leak ground truth into the very artifact the judge
-    reasons over.
+    reasons over. An EDGE'S `description` IS copied, and the two facts are one
+    decision: decoration a reader is meant to see has to be first-class, because
+    anything kept in `metadata` is removed exactly when it is wanted.
 
     DEPTH ONE. An unrevealed parent contributes its `q` and nothing else -- no
     CPD, no parents of its own, no virtual evidence. Walking further up is the
@@ -193,7 +195,14 @@ def induce(graph, revealed):
     # claim a node that is not there.
     for e in graph.edges():
         if id(e.source) in revealed_ids and id(e.target) in revealed_ids:
-            out.add_edge(mirror[id(e.source)], mirror[id(e.target)], type(e))
+            drawn = out.add_edge(mirror[id(e.source)], mirror[id(e.target)], type(e))
+            # THE DESCRIPTION CROSSES AND THE METADATA DOES NOT, and that split is
+            # the whole reason an edge's description is first-class rather than a
+            # key inside `metadata`. The text is what a reader is MEANT to see;
+            # `metadata` is where an implicit prior and a generator's sampled
+            # world live, so it is stripped. Decoration kept in `metadata` would
+            # be removed exactly when it was wanted.
+            drawn.description = e.description
 
     # The CPDs, after the edges, because a CPD is validated against its node's
     # parents and they have to exist first.
@@ -217,7 +226,8 @@ def induce(graph, revealed):
         copy = Evidence(mirror[id(v)], ev.label, ev.name, states=ev.states,
                         id=ev.id, description=ev.description)
         out._insert(copy)
-        out.add_edge(mirror[id(v)], copy, type(graph.edge(v, ev)))
+        rider = out.add_edge(mirror[id(v)], copy, type(graph.edge(v, ev)))
+        rider.description = graph.edge(v, ev).description
         out._cpds[id(copy)] = graph._cpd(ev).partially_revealed(
             [mirror[id(v)]], unrevealed_q={}, child=copy)
         mirror[id(ev)] = copy

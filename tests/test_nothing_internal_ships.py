@@ -150,3 +150,23 @@ def test_the_internal_list_is_not_quietly_empty():
     assert INTERNAL, "INTERNAL is empty, so the shipping assertion is vacuous"
     for rel in INTERNAL:
         assert (ROOT / rel).exists(), f"{rel} is on the INTERNAL list and is gone"
+
+
+def test_no_public_page_LINKS_TO_an_excluded_one():
+    """`mkdocs build --strict` does not catch this, which is why it is here.
+
+    A link from a published page to an excluded one is reported at INFO level,
+    not WARNING, so `--strict` builds clean and ships a 404. Found by curling the
+    served site rather than by reading the build output: the cheat sheet linked
+    twice to the format reference after that reference became internal.
+    """
+    excluded = {rel.split("/", 1)[1] if "/" in rel else rel for rel in INTERNAL}
+    problems = []
+    for rel in PUBLIC:
+        if not rel.startswith("docs/"):
+            continue                      # README and CHANGELOG are not site pages
+        text = (ROOT / rel).read_text()
+        for name in excluded:
+            if f"]({name})" in text:
+                problems.append(f"{rel} links to {name}, which the site excludes")
+    assert not problems, "\n  ".join([""] + problems)
