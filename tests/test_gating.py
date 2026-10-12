@@ -184,3 +184,59 @@ def test_the_usable_range_is_float64_wide():
                                   weights={a: 700.0 / math.log(2.0)}))
     false_branch, _ = dict(h.cpd.as_table().rows())[(1,)]
     assert false_branch > 0.0
+
+
+def test_the_refusal_NAMES_THE_FIX_when_a_gate_source_has_no_edge():
+    """Error messages are the interface, and this is the first one a blind author
+    hits.
+
+    Declaring `gates=[...]` puts the source in the CPD's input list and does NOT
+    draw its edge, because a CPD is parameters and an edge is structure. The
+    refusal used to state the two sets and stop, leaving the reader to work out
+    which call closes the gap. It now says which edge is missing.
+
+    NOT SPELLED AS PASTEABLE CODE, deliberately. A node's name is a proposition
+    with spaces in it, so `A supports H.causes(H)` would look like something you
+    could paste and would not be. The message names the edge and the two calls
+    that draw one.
+    """
+    from probability_flow import CausalGraph, Gate, IndependentEvidence
+    from probability_flow.cpd import Table
+
+    g = CausalGraph("undercut")
+    a = g.add_variable("A supports H")
+    u = g.add_variable("U undercuts A")
+    h = g.add_variable("H")
+    for v in (a, u):
+        v.set_cpd(Table(v, (), {(): 0.5}))
+    a.causes(h)                               # the supporting edge only
+
+    with pytest.raises(ValueError) as caught:
+        h.set_cpd(IndependentEvidence(
+            0.1, {a: 3.0},
+            gates=[Gate(u, modulates=a, weight_when_gated=0.0)]))
+
+    message = str(caught.value)
+    assert "'U undercuts A' has to cause 'H'" in message
+    assert "causes()" in message and "add_edge()" in message
+    assert "a CPD is parameters and an edge is structure" in message
+    # and it must not look like code a reader can paste
+    assert "A.causes(" not in message
+
+
+def test_a_plain_missing_input_gets_a_different_sentence():
+    """The gate explanation would be wrong here, so it is not given."""
+    from probability_flow import CausalGraph, IndependentEvidence
+    from probability_flow.cpd import Table
+
+    g = CausalGraph("plain")
+    x, y, z = (g.add_variable(n) for n in "XYZ")
+    for v in (x, y):
+        v.set_cpd(Table(v, (), {(): 0.5}))
+    x.causes(z)
+
+    with pytest.raises(ValueError) as caught:
+        z.set_cpd(IndependentEvidence(0.1, {x: 3.0, y: 1.0}))
+    message = str(caught.value)
+    assert "has to be an actual cause of the node" in message
+    assert "gate" not in message.lower()

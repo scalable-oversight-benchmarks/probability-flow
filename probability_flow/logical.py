@@ -501,13 +501,37 @@ def _bind(cpd, child, parents):
     actual = {id(p) for p in parents}
     if declared != actual:
         missing = [short(p.name) for p in parents if id(p) not in declared]
-        extra = [short(p.name) for p in cpd.parents if id(p) not in actual]
+        extra = [p for p in cpd.parents if id(p) not in actual]
+        # THE ONE-LINE FIX, NAMED. A refusal that states the two sets leaves the
+        # reader to work out which call closes the gap, and a blind author
+        # reaching for a gate hits this first: declaring `gates=[...]` puts the
+        # source in the CPD's input list and does NOT draw its edge, because a
+        # CPD is parameters and an edge is structure. So the message says the
+        # call rather than only the discrepancy.
+        gate_sources = {id(g.source) for g in getattr(cpd, "gates", ())}
+        fix = ""
+        if extra:
+            # NAMED, NOT SPELLED AS CODE. A node's name is a proposition with
+            # spaces in it, so `A supports H.causes(H)` looks pasteable and is
+            # not. Say which edge is missing and let the reader write the call
+            # with whatever variables they are holding.
+            lines = [f"    {short(p.name)!r} has to cause {short(child.name)!r}"
+                     for p in extra]
+            why = ("A gate source is an input to the CPD and still needs its own "
+                   "edge: declaring a gate sets the weight that edge takes when "
+                   "the gate fires, and drawing the edge stays explicit, because "
+                   "a CPD is parameters and an edge is structure."
+                   if any(id(p) in gate_sources for p in extra) else
+                   "An input the CPD names has to be an actual cause of the node.")
+            fix = ("\n" + why + " Draw the missing edge first, with "
+                   "`causes()` or `add_edge()`:\n" + "\n".join(lines))
         raise ValueError(
             f"the {type(cpd).__name__} for {short(child.name)!r} is over "
             f"[{', '.join(short(p.name) for p in cpd.parents)}] but its inputs "
             f"are [{', '.join(short(p.name) for p in parents)}]"
             + (f"; missing {missing}" if missing else "")
-            + (f"; not an input: {extra}" if extra else "")
+            + (f"; not an input: {[short(p.name) for p in extra]}" if extra else "")
             + ". Every input edge must appear, and only those."
+            + fix
         )
     return cpd.reorder(parents).for_child(child)
