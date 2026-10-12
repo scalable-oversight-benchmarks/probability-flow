@@ -70,6 +70,16 @@ include = ["/probability_flow", "/README.md", "/CHANGELOG.md", "/LICENSE",
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# `release` is DESELECTED BY DEFAULT, and that is the point rather than a
+# convenience. A check that the tag matches HEAD is true only at the moment of
+# release: between tagging and uploading, every ordinary commit moves HEAD past
+# the tag, so running it in the normal suite would force a version bump for each
+# commit, and a version bump regenerates every shipped document. It would have
+# made the repository unworkable for exactly the window it was written to protect.
+addopts = "-m 'not release'"
+markers = [
+    "release: run at release time only. `uv run pytest -m release` is the gate.",
+]
 
 [tool.ruff]
 line-length = 100
