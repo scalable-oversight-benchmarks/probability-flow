@@ -223,7 +223,7 @@ def test_a_conjunction_has_no_composite_baseline_and_says_so():
 
     with pytest.raises(ValueError, match="no baseline"):
         reveal.composite_baseline(d)
-    with pytest.raises(ValueError, match="starting_credence"):
+    with pytest.raises(ValueError, match="induce"):
         reveal.composite_baseline(d)
 
 
@@ -237,14 +237,14 @@ def test_a_conjunction_gets_the_PRODUCT_of_its_constituents_implicit_priors():
     y.constitutes(d)
     d.set_cpd(logical.And(over=[x, y]))
 
-    assert reveal.starting_credence(d) == pytest.approx(0.25)
+    assert reveal._credence(d, {}) == pytest.approx(0.25)
 
     x.metadata["implicit_prior"] = 0.2
     y.metadata["implicit_prior"] = 0.3
-    assert reveal.starting_credence(d) == pytest.approx(0.06)
+    assert reveal._credence(d, {}) == pytest.approx(0.06)
 
 
-def test_starting_credence_works_for_every_kind_of_node():
+def test_the_internal_credence_works_for_every_kind_of_node():
     from probability_flow import noisy
 
     g = CausalGraph("mixed")
@@ -256,16 +256,16 @@ def test_starting_credence_works_for_every_kind_of_node():
     x.constitutes(disj)
     y.constitutes(disj)
     disj.set_cpd(logical.Or(over=[x, y]))
-    assert reveal.starting_credence(disj) == pytest.approx(0.75)
+    assert reveal._credence(disj, {}) == pytest.approx(0.75)
 
     noisy_node = g.add_variable("NOISY")
     x.causes(noisy_node)
     y.causes(noisy_node)
     noisy_node.set_cpd(noisy.Or({x: 1.0, y: 1.0}))
-    assert reveal.starting_credence(noisy_node) == pytest.approx(0.75)
+    assert reveal._credence(noisy_node, {}) == pytest.approx(0.75)
 
     # a root has no parents, so its starting credence is simply its prior
-    assert reveal.starting_credence(x) == pytest.approx(0.5)
+    assert reveal._credence(x, {}) == pytest.approx(0.5)
 
 
 def test_an_additive_node_INTERPOLATES_so_the_two_agree_exactly():
@@ -281,9 +281,8 @@ def test_an_additive_node_INTERPOLATES_so_the_two_agree_exactly():
     it is the prescribed operation, and the two agree in log-odds exactly.
     """
     g, a, b, h = two_parents()
-    assert reveal.starting_credence(h) == pytest.approx(
+    assert reveal._credence(h, {}) == pytest.approx(
         reveal.sigmoid2(reveal.composite_baseline(h)), abs=1e-15)
-    assert reveal.credence(h, {}) == reveal.starting_credence(h)
 
 
 def test_what_MARGINALISING_an_additive_node_would_have_given_and_why_it_is_not_used():
@@ -305,7 +304,7 @@ def test_what_MARGINALISING_an_additive_node_would_have_given_and_why_it_is_not_
             weight *= 0.5
         marginalised += weight * h.cpd.distribution(assignment)[1]
 
-    interpolated = reveal.starting_credence(h)
+    interpolated = reveal._credence(h, {})
     assert marginalised != pytest.approx(interpolated, abs=1e-6)
     # and the direction is not arbitrary: the sigmoid is concave above its
     # midpoint, so averaging in probability space sits below the interpolation
@@ -445,7 +444,7 @@ def test_a_leak_free_CONJUNCTION_matches_the_models_closed_form(revealed_count):
     for i, p in enumerate(xs):
         expected *= (1.0 if states[i] else 0.0) if i < revealed_count else qs[i]
 
-    assert reveal.credence(node, revealed) == pytest.approx(expected, abs=1e-12)
+    assert reveal._credence(node, revealed) == pytest.approx(expected, abs=1e-12)
 
 
 @pytest.mark.parametrize("revealed_count", [0, 1, 2, 3])
@@ -467,7 +466,7 @@ def test_a_NOISY_DISJUNCTION_matches_the_models_closed_form(revealed_count):
         share = (1.0 if states[i] else 0.0) if i < revealed_count else qs[i]
         product *= 1.0 - a * share
 
-    assert reveal.credence(node, revealed) == pytest.approx(
+    assert reveal._credence(node, revealed) == pytest.approx(
         1.0 - product, abs=1e-12)
 
 
@@ -484,7 +483,7 @@ def test_an_unrevealed_parent_IS_a_discounted_version_of_itself():
     node = g.add_variable("N")
     x.causes(node)
     node.set_cpd(noisy.Or({x: 0.8}))
-    unrevealed = reveal.credence(node, {})
+    unrevealed = reveal._credence(node, {})
 
     discounted = CausalGraph("discounted")
     y = discounted.add_variable("y")
@@ -492,7 +491,7 @@ def test_an_unrevealed_parent_IS_a_discounted_version_of_itself():
     n2 = discounted.add_variable("N")
     y.causes(n2)
     n2.set_cpd(noisy.Or({y: 0.4}))
-    assert reveal.credence(n2, {y: True}) == pytest.approx(unrevealed, abs=1e-12)
+    assert reveal._credence(n2, {y: True}) == pytest.approx(unrevealed, abs=1e-12)
 
 
 def test_the_operation_is_chosen_by_the_CPD_and_not_by_the_caller():
@@ -506,7 +505,7 @@ def test_the_operation_is_chosen_by_the_CPD_and_not_by_the_caller():
         (lambda ps: noisy.Or({p: 0.5 for p in ps}), False),
     ):
         g, xs, node = three(make, definitional=definitional)
-        assert 0.0 < reveal.credence(node, {}) < 1.0
+        assert 0.0 < reveal._credence(node, {}) < 1.0
         with pytest.raises(ValueError, match="no baseline"):
             reveal.composite_baseline(node)
 
@@ -518,7 +517,7 @@ def test_credence_refuses_a_non_parent_for_every_family():
     stranger = g.add_variable("S")
     stranger.set_prior(0.5)
     with pytest.raises(ValueError, match="is not a parent"):
-        reveal.credence(node, {stranger: True})
+        reveal._credence(node, {stranger: True})
 
 
 # -- induce: the revealed subgraph ------------------------------------------
@@ -603,7 +602,7 @@ def test_the_induced_graph_ANSWERS_OBSERVATIONS_which_is_why_it_is_a_graph():
     negative = float(rh.posterior({rev: False}))
     assert negative < plain < positive              # the report moves the claim
     # and node-local cannot: it folds B at q and never consults A or its report
-    assert reveal.credence(h, {}) != pytest.approx(positive, abs=1e-6)
+    assert reveal._credence(h, {}) != pytest.approx(positive, abs=1e-6)
 
 
 def test_a_HIDDEN_COMMON_CAUSE_transmits_no_correlation_between_two_children():
@@ -660,13 +659,15 @@ def test_a_DEFINITION_WITH_NO_CONSTITUENT_SHOWN_is_an_ordinary_proposition():
     assert isinstance(partly.by_id(d.id), Definition)
 
 
-def test_revealing_only_the_claim_is_its_starting_credence():
-    """Which is why `starting_credence` indexes an existing quantity rather than
-    being a separate route to it."""
+def test_revealing_only_the_claim_is_the_composite_baseline():
+    """Why there is no `starting_credence`. It was `credence(variable, {})`, a
+    second public door onto a function that is not public, and the number is
+    already stored: for an additive node it is the composite baseline through a
+    sigmoid, and the public route reaches it too."""
     g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
     alone = reveal.induce(g, revealed={h})
     assert float(alone.by_id(h.id).posterior()) == pytest.approx(
-        reveal.starting_credence(h), abs=1e-12)
+        reveal.sigmoid2(reveal.composite_baseline(h)), abs=1e-12)
 
 
 def test_an_EVIDENCE_NODE_in_the_reveal_set_is_refused():

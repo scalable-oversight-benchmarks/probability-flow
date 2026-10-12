@@ -1,0 +1,91 @@
+# Changelog
+
+## Unreleased
+
+The first release of the 1.x line. **PyPI currently serves 0.5.0**, which is the
+0.x library, so anyone who has installed `probability-flow` before today has a
+different package than this one. Read the next section before upgrading.
+
+### If you are coming from 0.5.0
+
+This shares a repository with the 0.x line and no code. The ASPIC argumentation
+layer, the argument generator, the belief-propagation solvers and the metrics
+package are all gone. There is no upgrade path and no deprecation shim, because
+there is nothing in common to shim. Pin `probability-flow==0.5.0` if you depend
+on any of it. The 0.x tree is tagged `aspic-main-2026-08-26`.
+
+What this package is instead: discrete causal graphs, exact inference by three
+engines, a JSON interchange format, and a reveal game built on top.
+
+### Added
+
+- `reveal.induce(graph, revealed=...)` builds the **revealed subgraph**, the graph
+  somebody has actually been shown. What comes back is an ordinary `CausalGraph`,
+  so observations, virtual evidence, every engine and the renderer work on it with
+  no second API. An unrevealed parent is folded into the child it belongs to and
+  never becomes a node, so a hidden common cause carries no correlation between
+  two revealed children. `metadata` is not copied, because that is where an
+  assumed prior lives and where a generator records what it knows.
+- `CPD.partially_revealed(revealed, unrevealed_q=..., child=...)` on every CPD
+  family, which is what `induce` folds with. Additive nodes interpolate in
+  log-odds, which is exact because the exponent is linear in the parents' states.
+  Every other family averages in probability space. Which one applies is fixed by
+  the shape of the CPD rather than chosen.
+- `py.typed`, so the annotations are visible to a type checker. The
+  `Typing :: Typed` classifier was present without it, which made the claim false:
+  under PEP 561 every annotation was being ignored.
+- A changelog, which is this file.
+
+### Changed
+
+- **Partial reveal of a definition is now total, and it marginalises.** It used to
+  return the operator over the revealed constituents and refuse a counted
+  predicate. An unrevealed constituent lost its term, which quietly asserted that
+  the hidden constituent was satisfied. It is now averaged at its implicit prior
+  and the result is a table over what was shown. `And` over three with two shown
+  true and the third at `q = 0.5` answers `0.5` where it used to answer `1.0`.
+  `Exactly(2)` is computed rather than refused.
+- The generator no longer writes the sampled world into the document. Nothing read
+  it, and a document that carries the answer is one strip away from handing it to a
+  judge.
+- Which logical families a definition may draw from is a generator parameter.
+
+### Removed
+
+- `examples/spare-key-example.json` and its builder. It shipped as two
+  disconnected components with six inert nodes, so revealing all six moved its
+  own stated hypothesis by `1e-16`. The round-trip tests that depended on it now
+  read `tests/round_trip_fixture.py`, which covers the same awkward cases and is
+  one connected graph.
+- `reveal.starting_credence` and the public `reveal.credence`. Both answered a
+  node-local question: they read one node's own parents and fold the rest, so
+  neither could see an observation anywhere except on a direct parent. On a chain
+  `A -> B -> H` with everything revealed and `A` observed, the node-local answer
+  is `0.585786` where the posterior is `0.706667` or `0.488889`. Build the
+  revealed subgraph with `induce` and ask it. For the number a decorator writes
+  onto a node, `reveal.composite_baseline` is the same quantity in bits and is
+  still public.
+
+### Fixed
+
+- Two links in the README were dead for anyone who installed the package. The
+  source distribution ships the package, the README, the licence and
+  `pyproject.toml`, and neither `docs/` nor `examples/`, so both relative links
+  resolved to nothing. They are absolute now, which is also the only form that
+  works on the PyPI page.
+- Five places in the documentation described a gate source's weight as a
+  likelihood ratio of `1.0` rather than `0.0` bits. An author following that
+  prose would have given a gate real evidential force, which is the
+  double-mounting defect the unit change existed to remove.
+
+### Known limits
+
+- **The schema version is the package version.** A reader accepts a document whose
+  first two version numbers match its own and refuses everything else, so a minor
+  release makes every document written by the previous minor unreadable. That is
+  one number by deliberate choice, and the cost is real: six documents in our own
+  tree say `1.3.0` today.
+- No scalable exact engine. A node whose CPD is neither additive, symmetric nor
+  noisy still writes a full table.
+- `q` is only defined for a binary parent. A multi-state unrevealed parent is
+  taken as uniform, which is a stand-in rather than a derivation.

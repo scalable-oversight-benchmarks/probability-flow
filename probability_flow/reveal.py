@@ -45,6 +45,26 @@ GATE_SOURCE_IMPLICIT_PRIOR = 0.0
 
 _LN2 = math.log(2.0)
 
+#: The surface this module commits to. Spelled out because `import math` and
+#: `import itertools` otherwise read as part of it to anything that walks `dir()`,
+#: and because publication is what turns a surface into a promise.
+#:
+#: `induce` is the entry point. `composite_baseline` and `project` are the
+#: decoration quantities, in BITS. `implicit_prior` and the two constants are
+#: what `q` is. There is deliberately no `credence(node, revealed)`: it would be
+#: node-local, so it could not see an observation anywhere but on a direct
+#: parent, and `induce` plus an ordinary `posterior()` answers the same question
+#: without that limit.
+__all__ = [
+    "induce",
+    "composite_baseline",
+    "project",
+    "implicit_prior",
+    "sigmoid2",
+    "DEFAULT_IMPLICIT_PRIOR",
+    "GATE_SOURCE_IMPLICIT_PRIOR",
+]
+
 
 def implicit_prior(variable, *, is_gate_source: bool = False) -> float:
     """`q` for one variable: its stated implicit prior, or the default.
@@ -238,7 +258,8 @@ def composite_baseline(variable) -> float:
     node for a decorator to read.
 
     Additive nodes only. A conjunction has no baseline to add to and no weights to
-    fold; ask `starting_credence` for those, which is defined for every kind.
+    fold. For one of those, build the revealed subgraph with `induce` and ask
+    it for a posterior.
     """
     cpd = _additive(variable)
     total = _logit2(cpd.baseline)
@@ -307,8 +328,14 @@ def _key(revealed, parent):
     raise KeyError(parent)
 
 
-def credence(variable, revealed=None) -> float:
+def _credence(variable, revealed=None) -> float:
     """P(variable) given what has been revealed, with the rest at their `q`.
+
+    INTERNAL. `induce` is the public route, and this is node-local: it reads one
+    node's own parents and folds the rest at `q`, so it cannot see an observation
+    anywhere but on a direct parent. It is kept because it states the per-family
+    arithmetic in one place and the tests check both closed forms against it. For
+    anything a consumer wants, build the revealed subgraph and ask it.
 
     THE OPERATION IS FIXED BY THE CPD FAMILY AND IS NOT A CHOICE. The reveal
     model is explicit about this, and the two operations do not agree:
@@ -382,21 +409,6 @@ def credence(variable, revealed=None) -> float:
     return total
 
 
-def starting_credence(variable) -> float:
-    """P(variable) with nothing revealed: `credence(variable, {})`.
-
-    The credence in the node before the game starts, which the model notes is
-    the same observation as a prior being a CPD with no parents. Named separately
-    because it is the number a decorator writes onto a node, where `credence` is
-    what moves during play.
-
-    For an additive node this is `sigmoid2(composite_baseline(variable))`, and
-    for a definitional one it is the product of the constituents' implicit
-    priors: two at 0.5 gives 0.25.
-    """
-    return credence(variable, {})
-
-
 # -- internals ---------------------------------------------------------------
 
 def _additive(variable):
@@ -407,8 +419,8 @@ def _additive(variable):
         raise ValueError(
             f"{variable.name!r} carries a {type(cpd).__name__}, which has no "
             "baseline and no weights, so there is no composite baseline to "
-            "compute. `starting_credence` is defined for every kind of node and "
-            "is probably what you want here."
+            "compute. Build the revealed subgraph with `induce` and ask it for "
+            "a posterior instead, which is defined for every kind of node."
         )
     return cpd
 

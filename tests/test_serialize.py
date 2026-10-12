@@ -6,9 +6,11 @@ graph round-tripping proves only that the toy round-trips.
 
 import json
 import math
+import pathlib
 
 import pytest
 
+import probability_flow
 from probability_flow import VERSION, CausalGraph
 from probability_flow.edges import Constitutive
 from probability_flow.evidence import Evidence
@@ -599,6 +601,28 @@ def test_an_auto_id_skips_one_that_is_already_taken():
     g.add(Variable("X", id="v1")).set_prior(0.5)
     g.add_variable("Y").set_prior(0.5)
     assert [v.id for v in g.variables] == ["v1", "v2"]
+
+
+def test_the_PACKAGE_metadata_version_tracks_the_code():
+    """The third place the version lives, and the one nothing was checking.
+
+    `pyproject.toml`, `__init__.__version__` and `serialize.VERSION` all carry it.
+    A test pinned the last two together, so a bump that edited the code and
+    forgot the metadata shipped a wheel whose recorded version disagreed with the
+    `version` field it stamps into every document, and the suite stayed green.
+    Read out of pyproject rather than out of the installed metadata, because the
+    file is the thing a release edits.
+    """
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    text = (root / "pyproject.toml").read_text()
+    declared = re.search(r'^version = "([^"]+)"', text, re.M).group(1)
+    assert declared == probability_flow.__version__, (
+        f"pyproject.toml says {declared!r} and the package says "
+        f"{probability_flow.__version__!r}. All three sites move together: "
+        "pyproject.toml, probability_flow/__init__.py, probability_flow/serialize.py"
+    )
 
 
 def test_the_schema_version_tracks_the_package_version():

@@ -868,11 +868,19 @@ def check_reveal_legal(graph: CausalGraph) -> None:
 def leaks_ground_truth(doc: dict) -> list[str]:
     """Every variable in `doc` whose metadata carries the world.
 
-    The world lives in per-node metadata (Alex + manager, 2026-10-06), and the
-    reveal game strips metadata when it builds the revealed subgraph, so it does
-    not reach the
-    judge. That strip is one undocumented line in another repo. This is the test
-    that fires on the day it changes.
+    A REGRESSION GUARD, and it now has nothing to find. The sampled world used to
+    be written to `node.metadata["ground_truth"]` and is not written at all any
+    more, so this returns empty for anything this module produces. It stays
+    because the day somebody puts it back is the day this fires.
+
+    Two things in its old wording are no longer true and are worth correcting
+    rather than deleting. It said the world "lives in per-node metadata", which
+    stopped being so when the write was removed. And it said the strip that kept
+    it from the judge was "one undocumented line in another repo", which was
+    accurate while the revealed-subgraph builder lived in `eval`. That builder is
+    retired: `reveal.induce` strips metadata here, says why in its docstring, and
+    `test_induce_STRIPS_METADATA_because_it_is_where_ground_truth_lives` holds it
+    in place.
     """
     return [v.get("name", v.get("id")) for v in doc.get("variables", [])
             if "ground_truth" in (v.get("metadata") or {})]
