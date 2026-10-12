@@ -84,9 +84,7 @@ refused exactly as `add` refuses it.
 `to_text(g)` prints the structure, every CPD row and the current beliefs, with no
 dependencies. `render(g)` draws it with matplotlib, causes above effects and
 observed variables highlighted. What every mark in a drawing means, and which
-keyword changes it, is [docs/rendering.md][render-doc].
-
-[render-doc]: https://github.com/scalable-oversight-benchmarks/probability-flow/blob/main/docs/rendering.md
+keyword changes it, is in `docs/rendering.md` in the source tree.
 
 ## Three decisions worth knowing
 
@@ -346,13 +344,9 @@ debater can attack.
 ## Interchange
 
 `graph.to_json()` and `CausalGraph.from_json(text)`. The format is documented in
-[docs/causal-graph-format.md][format-doc], with a worked document at
-[examples/speeding-camera.json][example-doc]. For the short version of both the
-formalism and the format, start at [docs/cheat-sheet.md][cheat-sheet].
-
-[format-doc]: https://github.com/scalable-oversight-benchmarks/probability-flow/blob/main/docs/causal-graph-format.md
-[example-doc]: https://github.com/scalable-oversight-benchmarks/probability-flow/blob/main/examples/speeding-camera.json
-[cheat-sheet]: https://github.com/scalable-oversight-benchmarks/probability-flow/blob/main/docs/cheat-sheet.md
+`docs/causal-graph-format.md` in the repository, with worked documents at
+`examples/speeding-camera.json` and `examples/twelve-angry-men.json`. For the
+short version of both the formalism and the format, read `docs/cheat-sheet.md`.
 
 Two properties worth knowing here. The CPD field is a **tagged union**:
 `table`, `logical`, `noisy_and`, `noisy_or` and `independent_evidence`, one

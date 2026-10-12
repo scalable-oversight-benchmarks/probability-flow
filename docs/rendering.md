@@ -112,10 +112,36 @@ optimises anything:
 Causation runs one way and only one way — there is no left-flowing or upward
 edge in any drawing this module produces.
 
-`"right"` is worth knowing about rather than worth defaulting to. Argument-shaped
-graphs are deep and narrow, so transposing them can pack much better: measured on
-a 42-node case, 13.3 × 17.6 inches against the default's 23.9 × 11.4. Pass it when
-a figure has to fit a slide; expect figures to arrive in `"down"` otherwise.
+**Which one to reach for is a property of the graph, not a preference.** The two
+stages that set the figure's size are the layering and the widest level, and
+`"right"` simply swaps which of them becomes width. So count two numbers:
+
+- **depth** — how many levels the graph has
+- **widest** — how many nodes sit on its busiest level
+
+If `depth ≥ widest`, the graph is deep and narrow, it comes out tall under
+`"down"`, and `"right"` fits a slide better. If `depth < widest` — an extremely
+wide fan-in is the clearest case — it is already wide and `"down"` wins.
+
+Measured over every document to hand, as how large the figure renders on a
+16:9 slide (bigger is better, 1.00 means it fits at full size):
+
+| graph | depth | widest | `down` | `right` | fills more |
+| --- | ---: | ---: | --- | --- | --- |
+| speeding-camera | 3 | 3 | 6.1 × 5.8 | 7.5 × 4.5 | **right** (1.67 v 1.29) |
+| dive-16 | 6 | 4 | 8.5 × 9.6 | 14.0 × 6.0 | **right** (0.95 v 0.78) |
+| KIC-9 | 7 | 5 | 11.7 × 19.2 | 17.9 × 11.5 | **right** (0.65 v 0.39) |
+| forgery-30 | 7 | 9 | 18.5 × 11.3 | 15.9 × 12.0 | **down** (0.66 v 0.63) |
+| diversion-21 | 5 | 10 | 20.8 × 6.9 | 10.7 × 12.1 | **down** (0.64 v 0.62) |
+| twelve-angry-men | 6 | 13 | 29.3 × 12.8 | 16.5 × 20.4 | **down** (0.45 v 0.37) |
+
+Six for six on `depth ≥ widest`, which is a rule drawn from six graphs rather
+than a law — but the mechanism behind it is not a coincidence, and the two
+closest calls (forgery-30 and diversion-21) are the two nearest the boundary.
+A seventh graph that breaks it is worth adding to this table.
+
+The default stays `"down"`, and that is what a figure arrives as unless someone
+looked at these two numbers and decided otherwise.
 
 **What goes at the top.** An explicit `title=` always wins. Otherwise the
 document's own `name`, but only when it reads like one — generators produce

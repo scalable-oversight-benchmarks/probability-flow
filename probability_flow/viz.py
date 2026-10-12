@@ -228,10 +228,19 @@ def text_width(s: str, size: float) -> float:
 def _reads_as_a_title(s) -> bool:
     """Whether a string is a NAME or a HANDLE.
 
-    Deliberately one rule and a crude one: a handle has no whitespace. Anything
-    cleverer would have to recognise the shapes generators happen to produce
-    today, and the renderer is not allowed to go looking in `metadata` to ask
-    who wrote the document.
+    One rule, and a crude one: a handle has no whitespace.
+
+    THIS IS NOT LAZINESS, SO PLEASE DO NOT "FIX" IT. The obvious discriminator
+    is `metadata["generator"]`, and the renderer may not read it. This library
+    has a standing promise to ascribe NO meaning to the metadata container --
+    it is opaque by construction, it round-trips verbatim, and no module in the
+    package looks inside it. A renderer that read one key to decide a title
+    would be the first thing to break that promise, and it would break it by
+    agreeing key names with whatever happens to write documents this month.
+
+    Anything cleverer that stays inside the promise would have to recognise the
+    shapes generators emit today, which is the same coupling wearing a hat. So:
+    whitespace. The real fix belongs upstream, in whatever names the document.
     """
     return bool(s) and any(c.isspace() for c in s)
 
