@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-10-12)
 
 The first release of the 1.x line. **PyPI currently serves 0.5.0**, which is the
 0.x library, so anyone who has installed `probability-flow` before today has a
@@ -78,13 +78,34 @@ engines, a JSON interchange format, and a reveal game built on top.
   prose would have given a gate real evidential force, which is the
   double-mounting defect the unit change existed to remove.
 
+### Migrating a 1.3.0 document
+
+**A 1.4.0 reader refuses a 1.3.0 document.** The schema version is the package
+version, and compatibility is the first two numbers, so the reader raises rather
+than guessing:
+
+    document version '1.3.0' is not in the 1.4 series
+
+The format itself did not change between them. Nothing was added to a document,
+nothing was renamed, and nothing was removed, so migrating one is a matter of
+changing the `version` string and nothing else:
+
+```python
+doc = json.loads(text)
+doc["version"] = probability_flow.VERSION
+```
+
+Leave `produced_by.library` alone. That records which version actually wrote the
+file, so re-stamping it would put a false claim in the document.
+
+This is a deliberate choice rather than an oversight. One number means the schema
+version and the library version can never disagree about which semantics a
+document was written under, and the price is a migration at every minor release.
+All six documents in our own tree were migrated this way, and each was checked by
+loading it afterwards rather than by assuming the string was the only obstacle.
+
 ### Known limits
 
-- **The schema version is the package version.** A reader accepts a document whose
-  first two version numbers match its own and refuses everything else, so a minor
-  release makes every document written by the previous minor unreadable. That is
-  one number by deliberate choice, and the cost is real: six documents in our own
-  tree say `1.3.0` today.
 - No scalable exact engine. A node whose CPD is neither additive, symmetric nor
   noisy still writes a full table.
 - `q` is only defined for a binary parent. A multi-state unrevealed parent is

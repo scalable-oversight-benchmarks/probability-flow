@@ -274,6 +274,34 @@ def test_the_doc_tells_a_reader_it_may_not_IGNORE_gates(shipped):
     )
 
 
+def test_every_version_in_a_SNIPPET_is_one_this_reader_would_accept():
+    """A snippet showing an out-of-series version is a document that will not load.
+
+    The format document's own snippets carried `"version": "1.3.0"` after the
+    library went to 1.4.0, and compatibility is the first two numbers, so anyone
+    copying that snippet got a hard refusal from the reader. Nothing caught it:
+    the field-name tests check KEYS and the id and name tests check the other
+    values, so the one value that decides whether a document loads at all went
+    unchecked.
+    """
+    import probability_flow
+
+    series = ".".join(probability_flow.__version__.split(".")[:2])
+    for i, snippet in enumerate(_snippets()):
+        for quoted in re.findall(r'"version":\s*"([^"]+)"', snippet):
+            assert quoted.startswith(series + "."), (
+                f"snippet {i} shows version {quoted!r}, which this reader "
+                f"({probability_flow.__version__}) would refuse: compatibility is "
+                f"the first two numbers and it is in the {series} series. A reader "
+                "copying that snippet gets a ValueError."
+            )
+        for quoted in re.findall(r'"library":\s*"probability-flow ([^"]+)"', snippet):
+            assert quoted == probability_flow.__version__, (
+                f"snippet {i} says it was written by probability-flow {quoted!r}, "
+                f"but this is {probability_flow.__version__}"
+            )
+
+
 def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
     """The third instance of one gap: a renamed thing surviving in prose.
 
