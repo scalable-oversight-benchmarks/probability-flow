@@ -1565,7 +1565,16 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
         # pointing into the node rather than grazing it.
         hu = (box[id(u)][0] / 2, box[id(u)][1] / 2)
         hv = (box[id(v)][0] / 2, box[id(v)][1] / 2)
-        curving = style.routing == "curve" and (id(u), id(v)) not in gated_edges
+        # A GATED EDGE KEEPS ITS LAST LEG STRAIGHT and curves everything before
+        # it. The switch is built along that leg -- pole, contacts and both
+        # throws are measured off its direction -- so it has to be a real
+        # segment and not one Bezier sample. Excluding the whole edge from
+        # curving was the cheap way to guarantee that, and it cost every gated
+        # edge that crossed a level a pair of hard corners while every edge
+        # beside it ran smooth. On dive-16 one of them left the drawing, ran
+        # down the right margin and turned back in.
+        gated_here = switching and (id(u), id(v)) in gated_edges
+        curving = style.routing == "curve" and not (gated_here and not mid)
         ta = mid[0] if mid else pv
         tb = mid[-1] if mid else pu
         if not curving:
@@ -1577,9 +1586,15 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
             a = _lerp(_clip(pu, ta, hu), _face_point(pu, hu, ta, style.flow), s)
             b = _lerp(_clip(pv, tb, hv), _face_point(pv, hv, tb, style.flow), s)
             axis = (0.0, -1.0) if style.flow == "down" else (1.0, 0.0)
-            path = _curved([a, *mid, b], style.flow, style.curve, ends=(
-                _unit(*_lerp(_unit(a[0] - pu[0], a[1] - pu[1]), axis, s)),
-                _unit(*_lerp(_unit(pv[0] - b[0], pv[1] - b[1]), axis, s))))
+            head = _unit(*_lerp(_unit(a[0] - pu[0], a[1] - pu[1]), axis, s))
+            if gated_here:
+                # stop at the last dummy and aim the curve straight at the
+                # child, so the leg the switch sits on joins it smoothly
+                path = [*_curved([a, *mid], style.flow, style.curve, ends=(
+                    head, _unit(b[0] - mid[-1][0], b[1] - mid[-1][1]))), b]
+            else:
+                path = _curved([a, *mid, b], style.flow, style.curve, ends=(
+                    head, _unit(*_lerp(_unit(pv[0] - b[0], pv[1] - b[1]), axis, s))))
         seg[(id(u), id(v))] = path
         if not drawn and style.hide_inert_gate_edge:
             continue
