@@ -267,8 +267,10 @@ class Style:
     show_prob: str = "bar"         # "bar" | "number" | "none"
     family: bool = True            # mark conjunctive / disjunctive / independent
     weight_colour: bool = True     # colour a causal edge by its signed weight
-    weight_scale: float = 4.0      # bits at which the ramp saturates
-    bar_colors: str = "grey"       # "grey" for binary, tab10 beyond | "tab10" always
+    weight_scale: float = 8.0      # bits at which the ramp saturates
+    ramp: str = "RdYlGn"           # any matplotlib colormap name
+    ramp_floor: float = 0.62       # cap on luminance; see `_weight_colour`
+    bar_colors: str = "grey"       # "grey" | "valence" (red/green) | "tab10"
     edge_labels: str = "none"      # "none" | "bits"
     bits_word: str = "bits"        # "bits" | "b"
     badge_outcome: bool = False    # name the outcome on the chip as well
@@ -1128,25 +1130,30 @@ def _family(cpd):
     return None
 
 
-def _weight_colour(bits, scale):
-    """Green for an edge arguing FOR its child, red for one arguing against.
+def _weight_colour(bits, scale, name="RdYlGn", floor=0.62):
+    """Where this edge's weight sits on the ramp: red attacks, green supports.
 
-    The quantity is signed and zero means "contributes nothing", so the ramp is
-    over the sign with a neutral middle rather than over magnitude -- a ramp on
-    |weight| would throw away the one thing colour is best placed to show.
+    The quantity is signed with a meaningful zero -- a conditional log-odds ratio
+    in bits -- so the ramp runs over the SIGN with the neutral colour in the
+    middle. A ramp over |weight| would throw away the one thing colour is best
+    placed to show.
 
-    Deliberately the SAME green and red as the evidence badge. That looks like a
-    collision and is not: the badge's green means "this evidence pushes the node
-    true" and an edge's green means "this parent pushes its child true". One
-    idea at two scales, so sharing the hue makes the palette smaller rather than
-    more ambiguous.
+    `floor` exists because RdYlGn's middle is #feffbe, luminance 0.97, which is
+    white for drawing purposes: a near-zero edge would simply disappear, and the
+    generator's default weights start at 0.5 bits, so that is not a corner case.
+    Anything lighter is darkened toward its own hue until it reaches the floor,
+    which keeps the ramp's order and hue and only removes the invisibility. Set
+    `ramp_floor=1.0` for the colormap untouched.
     """
+    import matplotlib as mpl
     import matplotlib.colors as mc
     s = max(-1.0, min(1.0, (bits or 0.0) / max(scale, 1e-9)))
-    far = mc.to_rgb(TRUE_C if s >= 0 else FALSE_C)
-    mid = mc.to_rgb(NEUTRAL_EDGE)
-    k = abs(s) ** 0.65                      # so a modest weight still reads
-    return mc.to_hex(tuple(m + (f - m) * k for m, f in zip(mid, far)))
+    r, g, b = mpl.colormaps[name]((s + 1.0) / 2.0)[:3]
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+    if floor < 1.0 and lum > floor:
+        k = floor / max(lum, 1e-9)
+        r, g, b = r * k, g * k, b * k
+    return mc.to_hex((r, g, b))
 
 
 def _slice_colors(states, style):
@@ -1157,6 +1164,12 @@ def _slice_colors(states, style):
     which is what a probability is, where two hues read as two categories.
     """
     import matplotlib as mpl
+    if len(states) == 2 and style.bar_colors == "valence":
+        # the ramp's own ends, so a bar and an edge agree about what green means
+        return [_weight_colour(-style.weight_scale, style.weight_scale,
+                               style.ramp, style.ramp_floor),
+                _weight_colour(style.weight_scale, style.weight_scale,
+                               style.ramp, style.ramp_floor)]
     if len(states) == 2 and style.bar_colors == "grey":
         return [BAR_TRACK, BAR_FILL]
     tab = mpl.colormaps["tab10"].colors
@@ -1350,6 +1363,8 @@ _ARGUMENTS = {
     "family": "family",                # show the node-family glyph
     "weights_as_colour": "weight_colour",
     "weight_scale": "weight_scale",     # bits at which the ramp saturates
+    "ramp": "ramp",                     # any matplotlib colormap name
+    "ramp_floor": "ramp_floor",         # 1.0 for the colormap untouched
     "colours": "bar_colors",
     "outcomes": "badge_outcome",
 }
@@ -1560,7 +1575,8 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                 except Exception:
                     bits = None
                 if bits is not None:
-                    col = _weight_colour(bits, style.weight_scale)
+                    col = _weight_colour(bits, style.weight_scale,
+                                         style.ramp, style.ramp_floor)
             _draw_path(ax, path, col, 1.25, al)
 
     # a gated edge carries its own weight only when it is NOT drawn as a switch:
@@ -1781,10 +1797,22 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
             except Exception:
                 glyph = None
             if glyph:
-                ax.text(x - w / 2 + 0.11, y + h / 2 - 0.10, glyph,
-                        fontsize=style.fontsize - 1.0,
-                        color="#6c767f" if pres == "revealed" else GHOST,
-                        ha="center", va="center", alpha=al, zorder=4.5)
+                # a bubble, so it reads as a marker on the node rather than as
+                # a stray character in the label. Rounded hard enough that a
+                # single glyph is a circle and a threshold like ">=2" is a pill.
+                gcol2 = "#6c767f" if pres == "revealed" else GHOST
+                gs2 = style.fontsize - 1.4
+                gw = max(text_width(glyph, gs2) + 0.12, 0.20)
+                gh = 0.20
+                cx2 = x - w / 2 + 0.03 + gw / 2
+                cy2 = y + h / 2 - 0.02
+                ax.add_patch(FancyBboxPatch(
+                    (cx2 - gw / 2, cy2 - gh / 2), gw, gh,
+                    boxstyle="round,pad=0.0,rounding_size=0.10",
+                    facecolor="white", edgecolor=gcol2, linewidth=0.9,
+                    alpha=al, zorder=4.5))
+                ax.text(cx2, cy2, glyph, fontsize=gs2, color=gcol2,
+                        ha="center", va="center", alpha=al, zorder=4.6)
 
         if id(v) in scene.badges:
             bw, bh = _badge_box(scene.badges[id(v)], style)
@@ -1897,8 +1925,10 @@ def _legend(ax, x, y, style, *, causal=True, constit=True, gate=True, badge=Fals
                 s = -1 + 2 * i / (n - 1)
                 ax.add_patch(Rectangle((cx + RAMP_W * i / n, cy - 0.045),
                                        RAMP_W / n + 0.004, 0.09,
-                                       facecolor=_weight_colour(s * style.weight_scale,
-                                                                style.weight_scale),
+                                       facecolor=_weight_colour(
+                                           s * style.weight_scale,
+                                           style.weight_scale, style.ramp,
+                                           style.ramp_floor),
                                        edgecolor="none"))
             ax.text(cx, cy - 0.11, f"-{style.weight_scale:g}", fontsize=f - 1.2,
                     color="#55606b", ha="center", va="top")
@@ -1908,7 +1938,11 @@ def _legend(ax, x, y, style, *, causal=True, constit=True, gate=True, badge=Fals
     if on_family:
         def _fam(cx, cy):
             for i, gl in enumerate(("\u2227", "\u2228", "+")):
-                ax.text(cx + 0.21 * i, cy, gl, fontsize=f + 1.2, color="#6c767f",
+                ax.add_patch(FancyBboxPatch((cx + 0.23 * i - 0.10, cy - 0.10), 0.20, 0.20,
+                                            boxstyle="round,pad=0.0,rounding_size=0.10",
+                                            facecolor="white", edgecolor="#6c767f",
+                                            linewidth=0.9))
+                ax.text(cx + 0.23 * i, cy, gl, fontsize=f, color="#6c767f",
                         ha="center", va="center")
         entry(_fam, "and / or / independent", 0.86)
     if causal:

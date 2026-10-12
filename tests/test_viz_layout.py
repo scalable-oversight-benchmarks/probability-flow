@@ -341,21 +341,38 @@ def test_the_node_family_is_visible():
     assert "+" in drawn, "no independent node carries its glyph"
 
 
-def test_edge_colour_is_signed_and_neutral_at_zero():
+def test_edge_colour_is_signed_and_never_invisible():
     """The weight is a signed log-odds ratio with a meaningful zero, so the ramp
-    is over the SIGN with a neutral middle. A ramp on |weight| would throw away
-    the one thing colour is best placed to show."""
+    runs over the SIGN with the neutral colour in the middle. A ramp on
+    |weight| would throw away the one thing colour is best placed to show.
+
+    The floor is the other half, and it is not cosmetic: RdYlGn's middle is
+    #feffbe at luminance 0.97, which is white for drawing purposes, and the
+    generator's default weights start at 0.5 bits -- so without it a whole band
+    of real edges would simply not be drawn.
+    """
     _agg()
     import matplotlib.colors as mc
 
     from probability_flow import viz
 
-    pos = mc.to_rgb(viz._weight_colour(+4.0, 4.0))
-    neg = mc.to_rgb(viz._weight_colour(-4.0, 4.0))
-    mid = mc.to_rgb(viz._weight_colour(0.0, 4.0))
-    assert pos == pytest.approx(mc.to_rgb(viz.TRUE_C), abs=1e-6)
-    assert neg == pytest.approx(mc.to_rgb(viz.FALSE_C), abs=1e-6)
-    assert mid == pytest.approx(mc.to_rgb(viz.NEUTRAL_EDGE), abs=1e-6)
-    # and it is monotone in the weight, so a stronger edge never reads weaker
-    greens = [viz._weight_colour(b, 4.0) for b in (0.5, 1.5, 3.0, 4.0)]
-    assert len(set(greens)) == 4
+    red = mc.to_rgb(viz._weight_colour(-8, 8, "RdYlGn", 1.0))
+    green = mc.to_rgb(viz._weight_colour(+8, 8, "RdYlGn", 1.0))
+    assert red[0] > red[1] and red[0] > red[2], "the negative end is not red"
+    assert green[1] > green[0] and green[1] > green[2], "the positive end is not green"
+
+    # monotone: a stronger edge never reads weaker
+    seen = [viz._weight_colour(b, 8) for b in (-8, -4, -1, 0, 1, 4, 8)]
+    assert len(set(seen)) == len(seen)
+
+    # nothing anywhere on the ramp is paler than the floor
+    for b in [x / 2 for x in range(-16, 17)]:
+        r, g, bl = mc.to_rgb(viz._weight_colour(b, 8))
+        lum = 0.299 * r + 0.587 * g + 0.114 * bl
+        # 1/255: the floor is applied in float and the colour is then quantised
+        # to an 8-bit hex, which can round a channel back up by one step
+        assert lum <= 0.62 + 1 / 255, f"{b:+} bits is luminance {lum:.3f}, near invisible"
+
+    # and the ends survive the floor untouched
+    assert viz._weight_colour(-8, 8) == viz._weight_colour(-8, 8, "RdYlGn", 1.0)
+    assert viz._weight_colour(+8, 8) == viz._weight_colour(+8, 8, "RdYlGn", 1.0)
