@@ -62,11 +62,11 @@ nothing may write the question down.
 ```json
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "name": "Did the car exceed the speed limit?",
   "hypothesis": "v4",
   "produced_by": {
-    "library": "probability-flow 1.4.1",
+    "library": "probability-flow 1.4.2",
     "generator": "examples/speeding_camera.py"
   },
   "metadata": { },
@@ -1080,7 +1080,7 @@ documents populate it** — library version, generating script, and the external
 source where there is one:
 
 ```json
-"produced_by": {"library": "probability-flow 1.4.1",
+"produced_by": {"library": "probability-flow 1.4.2",
                 "generator": "examples/speeding_camera.py",
                 "source": "elicit/docs/speeding_figures.pdf"}
 ```

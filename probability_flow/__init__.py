@@ -38,7 +38,7 @@ from .serialize import FORMAT, VERSION, from_json, to_json
 from .variable import BINARY, Definition, Variable
 from .viz import render, to_text
 
-__version__ = "1.4.1"
+__version__ = "1.4.2"
 
 __all__ = [
     "__version__",

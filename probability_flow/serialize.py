@@ -28,7 +28,7 @@ import json
 from .variable import short
 
 FORMAT = "probability-flow/causal-graph"
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 
 #: Every key a document may carry, at each level. An unknown key is REJECTED.
 #:
