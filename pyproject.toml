@@ -51,6 +51,11 @@ packages = ["probability_flow"]
 
 [tool.hatch.build.targets.sdist]
 include = ["/probability_flow", "/README.md", "/LICENSE", "/pyproject.toml"]
+# PEP 561. The marker has to be IN the wheel or a type checker ignores every
+# annotation in the package, which would make the `Typing :: Typed` classifier
+# above a false claim -- it was one until this line existed.
+[tool.hatch.build.targets.wheel.force-include]
+"probability_flow/py.typed" = "probability_flow/py.typed"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

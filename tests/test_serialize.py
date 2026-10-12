@@ -16,14 +16,23 @@ from probability_flow.variable import Definition
 
 
 def the_example():
-    """The shipped example. Tests run against the actual deliverable, so the
-    document Alex reads is the document that is verified."""
-    from examples.build_example import build
+    """The round-trip fixture: one graph holding every awkward case at once.
+
+    NOT the shipped example, deliberately. These tests used to run against
+    `examples/spare-key-example.json` on the argument that the document Alex
+    reads should be the document that is verified, and that coupling is what let
+    `(9, 13, 17)` become load-bearing without anything saying so. Tests about the
+    DELIVERABLE read `examples/speeding-camera.json`; tests about what the
+    serialiser must carry read this. See `tests/round_trip_fixture.py`.
+    """
+    from tests.round_trip_fixture import build
     g = build()
-    return (g, [g.by_name("Dara was in the house"), g.by_name("Ines was in the house")],
-            g.by_name("Exactly one person was in the house"),
-            g.by_name("Weather that afternoon"), g.by_name("Hour the drawer was last seen shut"),
-            g.by_name("The side door was unlocked"), g.by_name("The key was taken from the drawer"))
+    return (g, [g.by_name("A binary cause"), g.by_name("Another binary cause")],
+            g.by_name("Exactly one binary cause holds"),
+            g.by_name("A cause with string states"),
+            g.by_name("A cause with numeric states"),
+            g.by_name("A child with a multi-parent table"),
+            g.by_name("An additive child with no gate"))
 
 
 def _structure(g):
@@ -56,22 +65,22 @@ def test_the_example_round_trips_on_every_posterior():
         )
 
 
-@pytest.mark.parametrize("state", ["no marks", "fresh scratches", None])
+@pytest.mark.parametrize("state", ["negative", "positive", None])
 def test_all_three_observation_states_survive(state):
     g, _s, someone, *_ = the_example()
-    taken = g.by_name("The key was taken from the drawer")
+    taken = g.by_name("An additive child with no gate")
     taken.evidence.observe(state)
     before = float(taken.posterior())
     back = CausalGraph.from_json(g.to_json())
-    assert back.by_name("The key was taken from the drawer:locksmith").observed == state
-    taken_back = back.by_name("The key was taken from the drawer")
+    assert back.by_name("An additive child with no gate:assay").observed == state
+    taken_back = back.by_name("An additive child with no gate")
     assert float(taken_back.posterior()) == pytest.approx(before)
 
 
 def test_the_definitional_zeros_are_still_exact_after_a_round_trip():
     g, _s, someone, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    rows = dict(back.by_name("Exactly one person was in the house").cpd.rows())
+    rows = dict(back.by_name("Exactly one binary cause holds").cpd.rows())
     assert rows[(0, 0)][1] == 0.0           # exactly, not nearly
     assert rows[(1, 1)][1] == 0.0
     assert rows[(1, 0)][1] == 1.0
@@ -82,30 +91,30 @@ def test_declared_cause_order_survives():
     doc = json.loads(g.to_json())
     ids = {v["name"]: v["id"] for v in doc["variables"]}
     entry = next(c for c in doc["cpds"]
-                 if c["variable"] == ids["The side door was unlocked"])
-    assert entry["cpd"]["parents"] == [ids["Weather that afternoon"],
-                                       ids["Hour the drawer was last seen shut"]]
+                 if c["variable"] == ids["A child with a multi-parent table"])
+    assert entry["cpd"]["parents"] == [ids["A cause with string states"],
+                                       ids["A cause with numeric states"]]
     back = CausalGraph.from_json(g.to_json())
-    assert [p.name for p in back.by_name("The side door was unlocked").parents] == [
-        "Weather that afternoon", "Hour the drawer was last seen shut"]
+    assert [p.name for p in back.by_name("A child with a multi-parent table").parents] == [
+        "A cause with string states", "A cause with numeric states"]
 
 
 def test_kinds_and_node_classes_survive():
     g, _s, someone, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    assert isinstance(back.by_name("Exactly one person was in the house"), Definition)
-    assert isinstance(back.by_name("The key was taken from the drawer:locksmith"), Evidence)
-    assert isinstance(back.edge(back.by_name("Dara was in the house"),
-                                back.by_name("Exactly one person was in the house")),
+    assert isinstance(back.by_name("Exactly one binary cause holds"), Definition)
+    assert isinstance(back.by_name("An additive child with no gate:assay"), Evidence)
+    assert isinstance(back.edge(back.by_name("A binary cause"),
+                                back.by_name("Exactly one binary cause holds")),
                       Constitutive)
 
 
 def test_numeric_and_string_states_survive_as_themselves():
     g, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    assert back.by_name("Hour the drawer was last seen shut").states == (9, 13, 17)
-    assert back.by_name("Weather that afternoon").states == ("clear", "rain", "storm")
-    assert back.by_name("Dara was in the house").states == (False, True)
+    assert back.by_name("A cause with numeric states").states == (9, 13, 17)
+    assert back.by_name("A cause with string states").states == ("clear", "rain", "storm")
+    assert back.by_name("A binary cause").states == (False, True)
 
 
 # -- the emitter's own guarantees ----------------------------------------
@@ -159,11 +168,11 @@ def test_renaming_a_node_in_the_document_breaks_nothing():
     to rewrite. This is the whole reason identity is not the name: the NL
     wrapper's job is to write those two fields."""
     g, *_ = the_example()
-    renamed = g.to_json().replace('"Weather that afternoon"', '"Sky"')
+    renamed = g.to_json().replace('"A cause with string states"', '"Sky"')
     back = CausalGraph.from_json(renamed)
     assert back.by_name("Sky").states == ("clear", "rain", "storm")
     for v in g.variables:
-        if v.name != "Weather that afternoon":
+        if v.name != "A cause with string states":
             assert back.by_name(v.name).posterior().probabilities == pytest.approx(
                 v.posterior().probabilities
             )
@@ -220,31 +229,39 @@ def test_being_the_hypothesis_leaves_no_trace_on_the_node():
 def test_the_gated_cpd_round_trips_with_its_gate_intact():
     g, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    cpd = back.by_name("The drawer was open before anyone arrived").cpd
+    cpd = back.by_name("A child whose edge is hard gated").cpd
     assert type(cpd).__name__ == "IndependentEvidence"
     assert len(cpd.gates) == 1
     gate, = cpd.gates
-    assert gate.source.name == "Dara owes the family money"
-    assert gate.modulates.name == "Dara says the drawer was already open"
-    assert gate.weight_when_gated == 0.0
-    assert cpd.baseline == pytest.approx(0.15)
-    assert cpd.weight(
-        back.by_name("Dara says the drawer was already open")) == math.log2(9.0)
+    assert gate.source.name == "A gate source"
+    assert gate.modulates.name == "A binary cause"
+    assert gate.weight_when_gated == 0.0      # HARD gating, the one 0.0 case
+    assert cpd.baseline == pytest.approx(0.10)
+    assert cpd.weight(back.by_name("A binary cause")) == math.log2(8.0)
 
 
 def test_the_gate_still_gates_after_a_round_trip():
-    """Structure surviving is not enough -- the multiplexing has to work."""
+    """Structure surviving is not enough: the multiplexing has to work."""
     g, *_ = the_example()
     back = CausalGraph.from_json(g.to_json())
-    c = back.by_name("The drawer was open before anyone arrived")
-    says = back.by_name("Dara says the drawer was already open")
-    owes = back.by_name("Dara owes the family money")
+    c = back.by_name("A child whose edge is hard gated")
+    cause = back.by_name("A binary cause")
+    source = back.by_name("A gate source")
 
-    ungated = float(c.posterior(observations={says: True, owes: False}))
-    gated = float(c.posterior(observations={says: True, owes: True}))
-    assert ungated > 0.6
-    assert gated < ungated            # the gate removes Dara's reason
-    assert gated == pytest.approx(0.2232, abs=1e-3)
+    # The CPD's own rows show the multiplexing exactly: three bits of support
+    # with the gate open, and the bare baseline with it closed.
+    rows = dict(c.cpd.rows())
+    assert rows[(1, 0)][1] == pytest.approx(0.4706, abs=1e-4)   # 0.10 + 3 bits
+    assert rows[(1, 1)][1] == pytest.approx(0.10, abs=1e-12)    # gated to 0.0 bits
+
+    # And it survives inference. These are NOT the rows above, because the
+    # fixture's downstream child carries an OBSERVED assay and that observation
+    # flows back up into this node.
+    ungated = float(c.posterior(observations={cause: True, source: False}))
+    gated = float(c.posterior(observations={cause: True, source: True}))
+    assert ungated == pytest.approx(0.5480136489, abs=1e-9)
+    assert gated == pytest.approx(0.1316105243, abs=1e-9)
+    assert gated < ungated
 
 
 def test_the_document_carries_three_union_members():
@@ -431,7 +448,7 @@ def test_a_document_with_no_labels_at_all_still_loads():
     for v in doc["variables"]:
         v.pop("definitional", None)
     back = CausalGraph.from_json(json.dumps(doc))
-    assert isinstance(back.by_name("Exactly one person was in the house"), Definition)
+    assert isinstance(back.by_name("Exactly one binary cause holds"), Definition)
 
 
 def test_the_label_survives_a_skeleton_with_no_CPDs():
@@ -466,7 +483,7 @@ def test_binary_variables_omit_states_entirely():
 
 def test_a_multi_state_variable_still_declares_them():
     g, doc = _labelled_example()
-    weather = next(v for v in doc["variables"] if v["name"] == "Weather that afternoon")
+    weather = next(v for v in doc["variables"] if v["name"] == "A cause with string states")
     assert weather["states"] == ["clear", "rain", "storm"]
 
 
@@ -515,7 +532,7 @@ def test_a_description_round_trips_and_is_omitted_when_absent():
     keeping identity separate from them is the whole reason `id` exists. Only
     one of the two had any coverage."""
     g = CausalGraph("desc")
-    told = g.add_variable("Dara was in the house")
+    told = g.add_variable("A binary cause")
     told.description = ("Dara is the lodger. She has a key to the front door "
                         "but not to the drawer.")
     told.set_prior(0.3)
@@ -537,7 +554,7 @@ def test_a_description_is_free_to_rewrite_and_moves_nothing():
     """The point of the split: a decorator rewrites both fields and every
     reference still resolves."""
     g, *_ = the_example()
-    v = g.by_name("Dara was in the house")
+    v = g.by_name("A binary cause")
     ident, before = v.id, g.to_json()
     v.description = "Rewritten entirely by the decorator."
     assert v.id == ident

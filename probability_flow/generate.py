@@ -564,7 +564,6 @@ def _sample_world(graph, rng):
     for var in graph.topological_order():
         if isinstance(var, Evidence):
             continue
-        key = tuple(world[p] for p in var.parents)
         index = tuple(p.index(world[p]) for p in var.parents)
         dist = var.cpd.distribution(index)
         world[var] = rng.random() < dist[1]

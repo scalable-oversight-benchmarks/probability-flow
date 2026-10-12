@@ -7,18 +7,21 @@ file called `schema` would promise something it opens by disclaiming.
 artifact.*
 
 Implemented. `graph.to_json()` and `CausalGraph.from_json(text)`.
-Two worked documents:
+One worked document:
 
-- [`examples/spare-key-example.json`](../examples/spare-key-example.json) —
-  *Did someone take the spare key?* Exercises every feature of the format
-  **except the `logical` CPD**, which postdates it — see *Specified but NOT
-  EMITTED*. Its definitional node is written as an explicit table, which stays
-  legal.
-- [`examples/speeding-camera.json`](../examples/speeding-camera.json) — the
+- [`examples/speeding-camera.json`](../examples/speeding-camera.json), the
   speeding-camera graph from Gabriel's validated figures. **Externally
   validated**: the same model exists independently of this library, and
   `tests/test_speeding_camera.py` enumerates that original specification
-  directly and checks every posterior against it, before and after a round-trip.
+  directly and checks every posterior against it, before and after a
+  round-trip. It carries a definition, a gate, and a virtual-evidence channel on
+  every ordinary node.
+
+Three things the format specifies that this document does not happen to use:
+`observed`, the counted operators (`exactly`, `at_least`, `at_most`), and a
+categorical evidence channel. Each is specified below and tested against the
+library. The fixture at `tests/round_trip_fixture.py` exercises all of them in
+one graph, which is what the round-trip tests read.
 
 ---
 
@@ -54,12 +57,11 @@ nothing may write the question down.
 {
   "format": "probability-flow/causal-graph",
   "version": "1.3.0",
-  "name": "Did someone take the spare key?",
-  "hypothesis": "v6",
+  "name": "Did the car exceed the speed limit?",
+  "hypothesis": "v4",
   "produced_by": {
     "library": "probability-flow 1.3.0",
-    "generator": "examples/build_example.py",
-    "seed": 20260923
+    "generator": "examples/speeding_camera.py"
   },
   "metadata": { },
   "engine_config": { },
@@ -329,17 +331,19 @@ changed.
 ## Variables
 
 ```json
-{"id": "v0",
- "name": "Dara was in the house",
- "description": "Dara is the lodger. She has a key to the front door but not to the drawer."}
-
 {"id": "v2",
- "name": "Weather that afternoon",
- "description": "Recorded by the station two streets away.",
- "states": ["clear", "rain", "storm"]}
+ "name": "The car was travelling above 30 mph",
+ "description": "The car's actual speed, independently of what any device recorded or what the limit happened to be."}
 ```
 
-The first is binary, so it says nothing about its states. The second is not.
+That one is binary, so it says nothing about its states. A variable that is not
+binary declares them. The shipped document has no such node, so this is the
+shape rather than a quotation from a file:
+
+```
+{"id": "...", "name": "Weather that afternoon",
+ "states": ["clear", "rain", "storm"]}
+```
 
 - `id` is stable and opaque. Never rewrite it; never derive meaning from it.
 - `name` and `description` are decorator-written content. `description` is
@@ -373,8 +377,8 @@ The first is binary, so it says nothing about its states. The second is not.
 
 ### Observation
 
-```json
-{"id": "v2", "name": "Weather that afternoon",
+```
+{"id": "...", "name": "Weather that afternoon",
  "states": ["clear", "rain", "storm"], "observed": "rain"}
 ```
 
@@ -401,11 +405,20 @@ instrument of its parent. The designation is not derivable from topology, so it
 is stored.
 
 ```json
-{"id": "v13",
- "name": "The key was taken from the drawer:locksmith",
- "states": ["no marks", "inconclusive", "fresh scratches"],
- "evidence_for": "v6", "label": "locksmith",
- "observed": "fresh scratches"}
+{"id": "v8",
+ "name": "The car was travelling above 30 mph:report",
+ "evidence_for": "v2", "label": "report"}
+```
+
+A channel may have **more than two outcomes**, for an instrument that can come
+back inconclusive. It then declares its `states` and its CPD gives one
+distribution per state of the parent. No shipped document uses one, so here is
+the shape rather than a quotation from a file:
+
+```
+{"id": "...", "name": "<parent>:assay", "label": "assay",
+ "evidence_for": "...", "states": ["negative", "inconclusive", "positive"],
+ "observed": "positive"}
 ```
 
 A variable carries **at most one**, and that is a modelling constraint rather
@@ -418,8 +431,8 @@ know is that they *said* they witnessed it. The node name is
 ## Edges
 
 ```json
-{"source": "v6", "target": "v13", "kind": "causal"}
-{"source": "v0", "target": "v5", "kind": "constitutive"}
+{"source": "v2", "target": "v8", "kind": "causal"}
+{"source": "v2", "target": "v4", "kind": "constitutive"}
 ```
 
 Note both endpoints are **ids**, never names.
@@ -673,9 +686,9 @@ skip the field. This is the one place the format can fail quietly: `gates` is an
 *optional field inside a known tag*, so a gate-unaware reader drops it, is left
 with a perfectly well-formed `independent_evidence` node, and raises nothing —
 while the model it holds is a different model. Compare an unknown `type`, which
-is rejected outright. **Both shipped documents contain gates**, so this is not
-hypothetical: ignoring the field silently discards an undercutter in the
-spare-key graph and the calibration multiplexer in the externally-validated one.
+is rejected outright. **The shipped document contains a gate**, so this is not hypothetical:
+ignoring the field silently discards the calibration multiplexer in the
+externally-validated graph.
 
 **A gate is a multiplexer, not an attenuator.** `weight_when_gated` *replaces*
 the edge's weight rather than scaling it, so gating **generalises undercutting**:
@@ -734,8 +747,10 @@ rows.** That is what this arm is for, and it is the difference between
 ```
 
 and eight rows of `0.0`/`1.0` from which "exactly one" has to be reconstructed
-before the node can be put into English. `spare-key-example.json` used to be the
-second and is now the first.
+before the node can be put into English. Every shipped definitional node now
+carries the operator, which is what
+`test_every_definitional_node_in_EVERY_document_states_its_operator` holds in
+place.
 
 **So a definitional node SHOULD carry a `logical` CPD.** A `table` on a
 definitional node stays legal — the emitter still checks its zeros — but it
@@ -1070,6 +1085,7 @@ speeding-camera gate carries `weight_when_gated: 8.78`, and it is not merely
 soft but **enabling**: calibration raises the speed edge from `0.60` bits to
 `8.78` instead of removing it. That is the externally-validated document, so it is the
 best-evidenced behaviour in the repository, and the doc was calling it untested.
-The spare-key document covers the hard case, `weight_when_gated: 0.0`,
-twice. Both
-directions of the multiplexer are exercised.
+The hard case, `weight_when_gated: 0.0`, is no longer carried by any shipped
+document. It is covered by `tests/test_gating.py` and by the round-trip fixture,
+so both directions of the multiplexer are exercised in the suite rather than in
+an artifact a reader can open.

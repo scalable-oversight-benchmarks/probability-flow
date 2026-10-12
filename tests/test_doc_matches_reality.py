@@ -44,8 +44,7 @@ from probability_flow import logical
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "causal-graph-format.md"
-EXAMPLES = [ROOT / "examples" / "spare-key-example.json",
-            ROOT / "examples" / "speeding-camera.json"]
+EXAMPLES = [ROOT / "examples" / "speeding-camera.json"]
 
 
 @pytest.fixture(scope="module")
@@ -229,11 +228,12 @@ def test_no_stale_tag_name_anywhere(shipped):
 def test_every_definitional_node_in_EVERY_document_states_its_operator(shipped):
     """The check that (b) actually needed, over both documents rather than one.
 
-    (b) was "tag definitional types". I converted spare-key, reported
+    (b) was "tag definitional types". I converted one example, reported
     speeding-camera as unchanged, and it was unchanged BECAUSE I had not
     converted it -- in the externally-validated document, which is the one a
     consumer is pointed at. The test I wrote at the time queried a single
-    example, so it could not catch that.
+    example, so it could not catch that. It now asserts one per shipped
+    document, so it does not quietly weaken as documents come and go.
 
     The invariant is about SHIPPED ARTIFACTS, so it lives here, where the
     fixture is every shipped artifact.
@@ -256,7 +256,8 @@ def test_every_definitional_node_in_EVERY_document_states_its_operator(shipped):
             assert cpd["operator"] in ("and", "or", "at_least", "exactly", "at_most")
             if cpd["operator"] in ("at_least", "exactly", "at_most"):
                 assert "k" in cpd
-    assert found >= 2, "expected a definitional node in each shipped document"
+    assert found >= len(shipped), (
+        "expected a definitional node in each shipped document")
 
 
 def test_the_doc_tells_a_reader_it_may_not_IGNORE_gates(shipped):
@@ -355,8 +356,18 @@ def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
         "junction_tree", "enumeration", "elimination", "auto",
         # --- proposed future tags, named in the doc as hypotheticals ---
         "noisy_or", "noisy_and", "multi_gated_evidence", "correlated_evidence",
-        "independent_evidence", "graph_schema", "causal_graph", "spare_key",
+        "independent_evidence", "graph_schema", "causal_graph",
         "very_hot",
+        # Specified and tested, and absent from the one shipped document:
+        # speeding-camera is all binary, so every node OMITS `states`, and it
+        # carries no observation. `tests/round_trip_fixture.py` has both, and the
+        # format document says in its opening section which features it does not
+        # demonstrate.
+        "observed", "states",
+        # --- operators the format allows and the shipped document does not use.
+        # speeding-camera is an `and`; the counted ones are specified, tested
+        # against the library, and simply not exercised by a shipped artifact.
+        "exactly", "at_least", "at_most",
     }
     for token in sorted(prose - not_fields):
         assert token in real, (

@@ -343,9 +343,11 @@ debater can attack.
 ## Interchange
 
 `graph.to_json()` and `CausalGraph.from_json(text)`. The format is documented in
-[docs/causal-graph-format.md](docs/causal-graph-format.md), with a worked document at
-[examples/spare-key-example.json](examples/spare-key-example.json) and its
-reservations written down.
+[docs/causal-graph-format.md][format-doc], with a worked document at
+[examples/speeding-camera.json][example-doc].
+
+[format-doc]: https://github.com/scalable-oversight-benchmarks/probability-flow/blob/main/docs/causal-graph-format.md
+[example-doc]: https://github.com/scalable-oversight-benchmarks/probability-flow/blob/main/examples/speeding-camera.json
 
 Two properties worth knowing here. The CPD field is a **tagged union** —
 `table`, `logical`, `noisy_and`, `noisy_or` and `independent_evidence`, one

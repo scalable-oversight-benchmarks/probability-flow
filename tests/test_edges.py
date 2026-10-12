@@ -19,9 +19,9 @@ from probability_flow import (
 )
 
 
-def spare_key():
-    """Someone took it, defined over who took it."""
-    g = CausalGraph("spare key")
+def definition_over_two():
+    """A definitional node over two constituents, for the edge rules."""
+    g = CausalGraph("who took it")
     a = g.add_variable("A took it")
     b = g.add_variable("B took it")
     a.set_prior(0.2)
@@ -53,14 +53,14 @@ def test_edge_kinds_are_subclasses_so_the_set_is_open():
 
 
 def test_causes_makes_a_causal_edge_and_constitutes_a_constitutive_one():
-    g, a, b, someone, missing = spare_key()
+    g, a, b, someone, missing = definition_over_two()
     assert isinstance(g.edge(a, someone), Constitutive)
     assert isinstance(g.edge(someone, missing), Causal)
     assert {e.kind for e in g.edges()} == {"constitutive", "causal"}
 
 
 def test_edges_returns_objects_with_endpoints():
-    g, a, b, someone, missing = spare_key()
+    g, a, b, someone, missing = definition_over_two()
     e = g.edge(a, someone)
     assert e.endpoints == (a, someone)
     assert "A took it" in repr(e) and "Someone took it" in repr(e)
@@ -119,7 +119,7 @@ def test_a_definitional_node_needs_constituents():
 
 
 def test_a_definitional_node_behaves_like_any_other_in_inference():
-    g, a, b, someone, missing = spare_key()
+    g, a, b, someone, missing = definition_over_two()
     # OR over two independent takers: 1 - 0.8*0.7
     assert someone.posterior().p_true == pytest.approx(0.44)
 
@@ -130,7 +130,7 @@ def test_a_definitional_node_behaves_like_any_other_in_inference():
 
 def test_the_definition_is_exact_not_merely_strong():
     """Both constituents false makes the definitional node false, full stop."""
-    g, a, b, someone, missing = spare_key()
+    g, a, b, someone, missing = definition_over_two()
     a.observe(False)
     b.observe(False)
     assert someone.posterior().p_true == pytest.approx(0.0)

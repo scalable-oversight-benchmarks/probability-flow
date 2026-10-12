@@ -287,9 +287,9 @@ And **nothing anywhere checks connectivity**, including this harness. A
 disconnected component is a perfectly valid object to the library, invisible to
 `check()`, invisible to the round trip, and invisible to every comparison here,
 because both implementations agree on it for the same reason. The generator
-produces disconnected graphs routinely and nothing notices. That is how
-`spare-key-example.json` came to ship as two components with six inert nodes: see
-#30.
+produces disconnected graphs routinely and nothing notices. A shipped example
+once went out as two components with six inert nodes for exactly this reason, and
+it was deleted rather than repaired. See #30.
 
 The shipped engine agrees with brute force to `4.11e-15` at worst, over 3571
 random graphs of varying size, density and CPD mix, with no disagreements. A new

@@ -5,14 +5,17 @@ the rank-gap default are all on `origin/causal-graphs`, so a clean checkout
 reproduces this.
 """
 
+import io
 import pathlib
 
 import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
-import probability_flow as pf
-from probability_flow.generate import generate, GraphSpec, StructureSpec
+matplotlib.use("Agg")                 # before pyplot, or the backend is fixed already
+
+import matplotlib.pyplot as plt  # noqa: E402  (must follow matplotlib.use)
+
+import probability_flow as pf  # noqa: E402
+from probability_flow.generate import GraphSpec, StructureSpec, generate  # noqa: E402
 
 S = StructureSpec
 
@@ -89,8 +92,6 @@ def style_for(tier):
 # Each panel is therefore rendered standalone and packed at its own aspect: a row
 # gets whatever height makes its panels fill the width.
 # --------------------------------------------------------------------------
-
-import io
 
 PANELS = []
 for row, (tier, shapes) in enumerate(TIERS):

@@ -34,8 +34,8 @@ Two consequences, both hard constraints rather than preferences:
   undirected edges. The reveal game can never reach a node that is not, so an
   unreachable node is not "extra context" — it is a silent contributor to the
   true posterior `A` that no debater can ever put in front of the judge.
-  (Issue #30 records that `spare-key.json` ships as two components and nothing
-  checks it.)
+  (Issue #30 records a shipped example that went out as two components, with
+  nothing in the library able to notice.)
 - **Every CPD must be reveal-legal.** Multi-parent `table` CPDs are banned as
   reveal-game inputs, because an unrevealed parent has no additive baseline to
   fold into. §6 turns this into a construction rule.
