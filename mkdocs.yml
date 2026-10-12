@@ -13,10 +13,18 @@ docs_dir: docs
 # site is public where the repository is not, so an exclusion here is the only
 # thing standing between a working document and a stranger.
 #
-# `generation.md` is a record of how the generator's parameters were decided. It
-# names people as the source of decisions and cites internal material a reader
-# cannot resolve, so it stays internal, and `generating-graphs.md` is the page
-# written for a reader instead.
+# EVERYTHING IN `docs/` IS INTERNAL UNLESS IT WAS WRITTEN FOR A READER. These are
+# working documents: records of how a decision was reached, which is a different
+# thing from a description of what the library does. Scrubbing the names out of
+# one would leave a document still shaped by the argument that produced it.
+#
+# The test for a paragraph is whether it tells a reader what the library does or
+# how we came to do it that way. The second belongs here and not on the site.
+#
+# So the public pages are NEW writing, and the internal references keep their own
+# shape. `generating-graphs.md` is the reader's version of `generation.md`; a
+# format spec and a figures page are still to be written, which is why
+# `causal-graph-format.md` and `rendering.md` are excluded rather than linked.
 #
 # `tests/test_nothing_internal_ships.py` asserts this list covers everything on
 # its own INTERNAL list, so adding a working document to `docs/` without
@@ -24,6 +32,8 @@ docs_dir: docs
 exclude_docs: |
   generation.md
   engine-decisions.md
+  causal-graph-format.md
+  rendering.md
 
 theme:
   name: material
@@ -80,6 +90,4 @@ nav:
   - What this is: index.md
   - The formalism: cheat-sheet.md
   - Tutorial: tutorial.ipynb
-  - Format reference: causal-graph-format.md
-  - Drawing a graph: rendering.md
   - Generating graphs: generating-graphs.md

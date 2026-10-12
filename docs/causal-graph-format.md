@@ -9,14 +9,14 @@ artifact.*
 Implemented. `graph.to_json()` and `CausalGraph.from_json(text)`.
 Two worked documents, with different jobs:
 
-- [`examples/speeding-camera.json`](examples/speeding-camera.json), the
+- [`examples/speeding-camera.json`](../examples/speeding-camera.json), the
   speeding-camera graph from Gabriel's validated figures. **Externally
   validated**: the same model exists independently of this library, and
   `tests/test_speeding_camera.py` enumerates that original specification
   directly and checks every posterior against it, before and after a
   round-trip. It is the canonical one for a definition and a gate, and it is
   small enough to read in full.
-- [`examples/twelve-angry-men.json`](examples/twelve-angry-men.json), the 1957
+- [`examples/twelve-angry-men.json`](../examples/twelve-angry-men.json), the 1957
   teleplay as 51 variables and 58 edges. **The real-world one, at scale**: latent
   common causes where facts travel together without one producing the other,
   virtual evidence wherever a juror had to read something off a person, and

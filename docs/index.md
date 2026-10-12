@@ -55,11 +55,6 @@ somebody else built.
 Every cell on that page is output the notebook actually produced, not a
 transcription, so the numbers are what the library gave.
 
-**[The format reference](causal-graph-format.md)** is the JSON interchange format
-in full, for writing a reader or a producer.
-
-**[Drawing a graph](rendering.md)** covers the figures.
-
 **[Generating graphs](generating-graphs.md)** covers making them at random with
 stated properties, for benchmarks and tests.
 

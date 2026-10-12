@@ -32,13 +32,13 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 #: Faces a reader. Must be clean.
-PUBLIC = ["README.md", "CHANGELOG.md", "docs/cheat-sheet.md",
-          "docs/causal-graph-format.md", "docs/rendering.md",
-          "docs/engine-decisions.md"]
+PUBLIC = ["README.md", "CHANGELOG.md", "docs/index.md", "docs/cheat-sheet.md",
+          "docs/generating-graphs.md"]
 
 #: Working documents. Must not ship, and are not held to the PUBLIC standard
 #: until somebody rewrites them for a reader.
-INTERNAL = ["docs/generation.md"]
+INTERNAL = ["docs/generation.md", "docs/engine-decisions.md",
+            "docs/causal-graph-format.md", "docs/rendering.md"]
 
 #: Attribution of source material, which is not an org-internals reference.
 ALLOWED = ["Gabriel's validated figures", "from Gabriel's"]
