@@ -29,6 +29,24 @@ no mark has to be disambiguated by another.
 | The **hypothesis** | A thick border |
 | An **observed** variable | An amber border |
 
+Two readings need a word more.
+
+**The bar names its state when only one number fits.** A slice too narrow for its
+own figure leaves a lone number floating in the middle of a wide bar, and the
+key underneath names both ends, so the number is the ambiguous part — it reads
+`0.99 true` there and a bare `0.99` everywhere else. Naming the state only in
+that case keeps the compact form on every node that is already unambiguous,
+which is most of them.
+
+**`annotations=True` puts each edge's weight beside it**, not only a gate's two
+throws. Off by default, because the ramp already carries sign and magnitude as
+colour: the number is a precision affordance rather than the only channel, and
+turning every one on is how a drawing becomes cluttered. An edge with no weight
+never collects an empty label — a constitutive edge has none, and a table CPD
+has no single number for an edge. Each label takes its own edge's colour, which
+is decoration with one label on the page and the thing that tells you which line
+a number belongs to with thirty.
+
 Two of these were argued about long enough to be worth recording.
 
 ### Why blue means positive and not "definitional"
@@ -90,8 +108,26 @@ optimises anything:
    form. The curvature is bounded by the exact Bernstein condition for
    monotonicity along the flow axis, so a drawn edge never doubles back.
 
-`flow="down"` or `flow="right"`. Causation runs one way and only one way; there
-is no left-flowing or upward edge in any drawing this module produces.
+`flow="down"` is the default and the house style; `flow="right"` is the knob.
+Causation runs one way and only one way — there is no left-flowing or upward
+edge in any drawing this module produces.
+
+`"right"` is worth knowing about rather than worth defaulting to. Argument-shaped
+graphs are deep and narrow, so transposing them can pack much better: measured on
+a 42-node case, 13.3 × 17.6 inches against the default's 23.9 × 11.4. Pass it when
+a figure has to fit a slide; expect figures to arrive in `"down"` otherwise.
+
+**What goes at the top.** An explicit `title=` always wins. Otherwise the
+document's own `name`, but only when it reads like one — generators produce
+handles like `generated/17`, and that above a picture tells a reader nothing
+about it. The fallback is the **hypothesis proposition**, which is the one piece
+of text a causal graph is guaranteed to be about. The guard runs both ways: a
+hypothesis called `H` is no more a title than `generated/3`, so when neither
+reads as one the name stands. The rule is deliberately crude — a handle has no
+whitespace — because anything cleverer would have to recognise the shapes
+generators happen to emit today, and the renderer is not allowed to look inside
+`metadata` to ask who wrote the document. The real fix is upstream, in whatever
+writes the file.
 
 **Attachment** is a smooth bias rather than a rule. `bias` is an exponent on the
 across-flow fraction of the edge: an edge that runs mostly along the flow

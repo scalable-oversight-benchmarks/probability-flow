@@ -225,6 +225,39 @@ def text_width(s: str, size: float) -> float:
     return _WCACHE[key]
 
 
+def _reads_as_a_title(s) -> bool:
+    """Whether a string is a NAME or a HANDLE.
+
+    Deliberately one rule and a crude one: a handle has no whitespace. Anything
+    cleverer would have to recognise the shapes generators happen to produce
+    today, and the renderer is not allowed to go looking in `metadata` to ask
+    who wrote the document.
+    """
+    return bool(s) and any(c.isspace() for c in s)
+
+
+def _heading(graph, title):
+    """What goes at the top of the figure.
+
+    An explicit `title` always wins. Otherwise the document's own `name` -- but
+    only when it reads like one. Generators name their output things like
+    `generated/17`, and that at the top of a picture tells a reader nothing
+    about what they are looking at, while the hypothesis proposition is the one
+    piece of text a causal graph is guaranteed to be about.
+
+    The guard runs both ways: a hypothesis called `H` is no more a title than
+    `generated/3` is, so when neither reads as one the name stands. The real
+    fix is upstream, in whatever wrote the document; this is the fallback.
+    """
+    if title is not None:
+        return title
+    name = (getattr(graph, "name", None) or "").strip()
+    if _reads_as_a_title(name):
+        return name
+    hyp = getattr(getattr(graph, "hypothesis", None), "name", "") or ""
+    return hyp.strip() if _reads_as_a_title(hyp.strip()) else name
+
+
 def wrap_to_width(s: str, size: float, target: float) -> list:
     """Greedy wrap so no line exceeds `target` inches."""
     words, lines, cur = s.split(), [], ""
@@ -277,7 +310,14 @@ class Style:
     ramp: str = RAMP               # reversed, so POSITIVE is blue and negative red
     ramp_floor: float = RAMP_FLOOR  # cap on luminance; see `_weight_colour`
     bar_colors: str = "grey"       # "grey" | "ramp" | "valence" | "tab10"
-    edge_labels: str = "none"      # "none" | "bits"
+    #: Print each edge's weight beside it, not only a gate's two throws. OFF by
+    #: default: the ramp already carries sign and magnitude as colour, so a
+    #: number is a precision affordance rather than the only channel, and
+    #: turning them all on is how a drawing becomes cluttered. The name matches
+    #: the keyword exactly, on purpose -- this field and its public spelling
+    #: were `edge_labels` and `weights`, and the divergence cost someone a
+    #: morning.
+    annotations: bool = False
     bits_word: str = "bits"        # "bits" | "b"
     badge_outcome: bool = False    # name the outcome on the chip as well
     hypothesis: str = "thick"      # "thick" | "blue" | "none"
@@ -1279,13 +1319,29 @@ def _bar(ax, x, y, w, h, probs, states, style, al=1.0):
         cuts.append((run, run + p))
         run += p
 
-    for (lo, hi), p, col in zip(cuts, probs, colors):
+    def _fits(text, lo, hi):
+        return text_width(text, nsize) + 0.07 < bw * (hi - lo)
+
+    # WHEN ONLY ONE NUMBER FITS, IT SAYS WHICH STATE IT IS. A slice too narrow
+    # for its own number leaves a lone figure floating in the middle of a wide
+    # bar, and the reader has to work out which slice it belongs to -- the key
+    # underneath names both ends, so the number is the ambiguous part. Naming
+    # the state only here keeps the compact form everywhere it is already
+    # unambiguous, which is most nodes; anchoring every number to one state
+    # would pay the width on all of them to fix a few.
+    shown = [i for i, (lo, hi) in enumerate(cuts) if _fits(f"{probs[i]:.2f}", lo, hi)]
+    solo = shown[0] if len(shown) == 1 else None
+
+    for i, ((lo, hi), p, col) in enumerate(zip(cuts, probs, colors)):
         ax.add_patch(Rectangle((bx + bw * lo, by), bw * (hi - lo), bh, facecolor=col,
                                edgecolor="none", alpha=al, zorder=4.2))
+        if i not in shown:
+            continue
         label = f"{p:.2f}"
-        if text_width(label, nsize) + 0.07 < bw * (hi - lo):
-            ax.text(bx + bw * (lo + hi) / 2, by + bh / 2, label, fontsize=nsize,
-                    color=_ink_on(col), ha="center", va="center", alpha=al, zorder=4.4)
+        if i == solo and _fits(f"{label} {states[i]}", lo, hi):
+            label = f"{label} {states[i]}"
+        ax.text(bx + bw * (lo + hi) / 2, by + bh / 2, label, fontsize=nsize,
+                color=_ink_on(col), ha="center", va="center", alpha=al, zorder=4.4)
 
     # The key under the bar: ends anchored to the bar's ends, the rest under
     # their own slice -- then pushed apart, because a 9% slice puts its name on
@@ -1395,7 +1451,7 @@ _ARGUMENTS = {
     "probabilities": "show_prob",      # "bar" | "number" | "none"
     "instruments": "idle_badge",       # "ring" | "weights" | "off"
     "gate": "gate_glyph",              # "switch" | "valve" | "tee" | "tap"
-    "weights": "edge_labels",          # True -> "bits"
+    "annotations": "annotations",      # label every edge that HAS a weight
     "hypothesis": "hypothesis",        # "thick" | "blue" | "none"
     "legend": "legend",
     # The typography knobs keep their own names on purpose. Everywhere else the
@@ -1417,8 +1473,7 @@ _ARGUMENTS = {
     "outcomes": "badge_outcome",
     "constitutive": "constitutive",     # "double" | "triple" | "arrow" | ...
 }
-_VALUES = {("idle_badge", "weights"): "number",
-           ("edge_labels", True): "bits", ("edge_labels", False): "none"}
+_VALUES = {("idle_badge", "weights"): "number"}
 
 
 def _style_from(style, kwargs):
@@ -1476,7 +1531,7 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     DRAWN_NODES.clear()
     scene, box, pos, rows, top, bends = layout(graph, observations, styles, style)
 
-    heading = title if title is not None else (graph.name or "")
+    heading = _heading(graph, title)
 
     bx0 = min(pos[id(v)][0] - box[id(v)][0] / 2 for v in scene.nodes)
     bx1 = max(pos[id(v)][0] + box[id(v)][0] / 2 for v in scene.nodes)
@@ -1674,20 +1729,27 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
             continue
         if (id(u), id(v)) in gated_edges and switching:
             continue
-        want = style.edge_labels == "bits" or (id(u), id(v)) in gated_edges
-        if not want:
+        if not (style.annotations or (id(u), id(v)) in gated_edges):
             continue
         try:
             bits = _weight_bits(graph._cpd(v), u)
         except Exception:
             bits = None
         if bits is None:
+            # a table CPD has no single number for an edge, and a constitutive
+            # edge has no weight at all -- neither gets an empty label
             continue
         path = seg[(id(u), id(v))]
         i = _longest(path)
         al = min(fade(u), fade(v))
-        pending.append((f"{bits:+.1f}", path[i], path[i + 1],
-                        GHOST if al < 1.0 else CAUSAL, al, 0.55, None))
+        # the label takes its own edge's colour, as a gate's throw labels do.
+        # With one label on the page that is decoration; with thirty it is what
+        # tells you which line a number belongs to.
+        col = GHOST if al < 1.0 else CAUSAL
+        if style.weight_colour and al >= 1.0:
+            col = _weight_colour(bits, style.weight_scale,
+                                 style.ramp, style.ramp_floor)
+        pending.append((f"{bits:+.1f}", path[i], path[i + 1], col, al, 0.55, None))
 
     # ---- gates
     for src, mod, tgt, base, gated in scene.gates:

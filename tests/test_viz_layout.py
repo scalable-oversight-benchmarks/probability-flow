@@ -462,3 +462,103 @@ def test_a_long_title_wraps_instead_of_running_off_the_figure():
         assert all(viz.text_width(ln, size) <= (x1 - x0) + 1e-6 for ln in lines), (
             f"{title[:30]!r}: a title line is wider than the figure")
         assert drawn, "the title was not drawn at all"
+
+
+def test_a_lone_number_on_the_bar_says_which_state_it_is():
+    """When one slice is too narrow for its own number, the other one's figure
+    floats in the middle of a wide bar and the reader has to work out which
+    slice it sits in. The key underneath names both ends, so the NUMBER is the
+    ambiguous part, and it names its state only in that case -- a mid-range node
+    printing both numbers is already unambiguous and pays nothing.
+    """
+    _agg()
+    import pathlib
+
+    from probability_flow import from_json
+
+    g = from_json(pathlib.Path("examples/speeding-camera.json").read_text())
+    g.by_name("The calibration had expired").observe(True)
+    ax = g.render()
+    drawn = [t.get_text() for t in ax.texts]
+
+    # observed at 1.00: one slice has the whole bar, so it must name its state
+    assert any(t.startswith("1.00 ") for t in drawn), (
+        f"a lone 1.00 was printed bare: {[t for t in drawn if '1.00' in t]}")
+    # and a node printing both numbers still prints them bare
+    assert "0.70" in drawn and "0.30" in drawn, (
+        "a two-number bar grew state names it does not need")
+
+
+def test_a_generated_handle_is_not_used_as_a_title():
+    """`generated/17` at the top of a figure tells a reader nothing about the
+    picture. The hypothesis proposition is the better fallback -- it is the one
+    piece of text a causal graph is guaranteed to be about.
+
+    The guard runs both ways: a hypothesis called `H` is no more a title than
+    `generated/3`, so when neither reads as one the name stands rather than
+    being replaced by something equally opaque.
+    """
+    _agg()
+    import pathlib
+
+    from probability_flow import from_json
+    from probability_flow.viz import _heading
+
+    g = from_json(pathlib.Path("examples/speeding-camera.json").read_text())
+    assert _heading(g, "Mine") == "Mine", "an explicit title must always win"
+    assert _heading(g, None) == g.name, "a name that reads as one must survive"
+
+    handle = from_json(pathlib.Path("examples/speeding-camera.json").read_text())
+    handle.name = "generated/17"
+    assert _heading(handle, None) == handle.hypothesis.name, (
+        "a handle should have fallen back to the hypothesis")
+
+    both = from_json(pathlib.Path("examples/speeding-camera.json").read_text())
+    both.name = "generated/3"
+    both.hypothesis.name = "H"
+    assert _heading(both, None) == "generated/3", (
+        "an opaque hypothesis is no better than an opaque name")
+
+
+def test_annotations_label_weighted_edges_and_never_a_constitutive_one():
+    """Off by default: the ramp already carries sign and magnitude as colour, so
+    a number is a precision affordance and switching them all on is how a
+    drawing becomes cluttered.
+
+    A constitutive edge has no weight, and a table CPD has no single number for
+    an edge, so neither may collect an empty label.
+
+    twelve-angry-men is the probe because it has both kinds in quantity: 11
+    constitutive edges and 47 others. speeding-camera cannot test this at all --
+    its children are logical, so no edge of it carries a per-edge weight and
+    the flag correctly changes nothing there.
+    """
+    _agg()
+    import pathlib
+    import re
+
+    from probability_flow import from_json
+
+    NUM = re.compile(r"^[+-]\d+\.\d$")
+
+    def labels(ax):
+        return [t.get_text() for t in ax.texts if NUM.match(t.get_text())]
+
+    g = from_json(pathlib.Path("examples/twelve-angry-men.json").read_text())
+    kinds = [type(e).__name__ for e in g.edges()]
+    constitutive = kinds.count("Constitutive")
+    assert constitutive, "the probe graph has no constitutive edge to protect"
+
+    off = labels(g.render())
+    on = labels(g.render(annotations=True))
+    assert set(off) <= set(on), "turning annotations on dropped a gate's label"
+    assert len(on) > len(off), f"annotations=True labelled nothing extra: {on}"
+
+    # every weighted causal edge may gain one; the constitutive edges may not,
+    # so the total can never reach the edge count
+    # a loose bound, but it is the one that bites: labelling every edge
+    # regardless of kind would put the count past the edges able to carry one
+    non_constitutive = len(kinds) - constitutive
+    assert len(on) <= non_constitutive, (
+        f"{len(on)} labels but only {non_constitutive} edges could carry one "
+        f"-- something unweighted collected a label")
