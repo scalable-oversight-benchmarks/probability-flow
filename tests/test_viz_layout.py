@@ -346,33 +346,79 @@ def test_edge_colour_is_signed_and_never_invisible():
     runs over the SIGN with the neutral colour in the middle. A ramp on
     |weight| would throw away the one thing colour is best placed to show.
 
-    The floor is the other half, and it is not cosmetic: RdYlGn's middle is
-    #feffbe at luminance 0.97, which is white for drawing purposes, and the
-    generator's default weights start at 0.5 bits -- so without it a whole band
-    of real edges would simply not be drawn.
+    Negative is red and positive is BLUE, not green: green reads as "good"
+    rather than "true", and RdYlGn's pale yellow middle darkens to a muddy
+    olive once the floor below is applied. coolwarm's middle is grey, which
+    darkens cleanly and is the right reading anyway -- zero bits say nothing.
+
+    The floor is the other half, and it is not cosmetic: the middle of any
+    diverging map is pale by construction (coolwarm's is luminance 0.87) and
+    the generator's default weights start at 0.5 bits -- so without it a whole
+    band of real edges would be drawn in something close to white.
     """
     _agg()
     import matplotlib.colors as mc
 
     from probability_flow import viz
 
-    red = mc.to_rgb(viz._weight_colour(-8, 8, "RdYlGn", 1.0))
-    green = mc.to_rgb(viz._weight_colour(+8, 8, "RdYlGn", 1.0))
+    red = mc.to_rgb(viz._weight_colour(-4, 4))
+    blue = mc.to_rgb(viz._weight_colour(+4, 4))
     assert red[0] > red[1] and red[0] > red[2], "the negative end is not red"
-    assert green[1] > green[0] and green[1] > green[2], "the positive end is not green"
+    assert blue[2] > blue[0] and blue[2] > blue[1], "the positive end is not blue"
 
     # monotone: a stronger edge never reads weaker
-    seen = [viz._weight_colour(b, 8) for b in (-8, -4, -1, 0, 1, 4, 8)]
+    seen = [viz._weight_colour(b, 4) for b in (-4, -2, -1, 0, 1, 2, 4)]
     assert len(set(seen)) == len(seen)
 
     # nothing anywhere on the ramp is paler than the floor
-    for b in [x / 2 for x in range(-16, 17)]:
-        r, g, bl = mc.to_rgb(viz._weight_colour(b, 8))
+    for b in [x / 2 for x in range(-8, 9)]:
+        r, g, bl = mc.to_rgb(viz._weight_colour(b, 4))
         lum = 0.299 * r + 0.587 * g + 0.114 * bl
         # 1/255: the floor is applied in float and the colour is then quantised
         # to an 8-bit hex, which can round a channel back up by one step
-        assert lum <= 0.62 + 1 / 255, f"{b:+} bits is luminance {lum:.3f}, near invisible"
+        assert lum <= viz.RAMP_FLOOR + 1 / 255, f"{b:+} bits is {lum:.3f}, pale"
 
     # and the ends survive the floor untouched
-    assert viz._weight_colour(-8, 8) == viz._weight_colour(-8, 8, "RdYlGn", 1.0)
-    assert viz._weight_colour(+8, 8) == viz._weight_colour(+8, 8, "RdYlGn", 1.0)
+    assert viz._weight_colour(-4, 4) == viz._weight_colour(-4, 4, viz.RAMP, 1.0)
+    assert viz._weight_colour(+4, 4) == viz._weight_colour(+4, 4, viz.RAMP, 1.0)
+
+    # ONE definition of the ramp. The function default and the dataclass were
+    # allowed to drift apart once, leaving a direct call on the old map.
+    assert viz.Style().ramp == viz.RAMP
+    assert viz._weight_colour(1.0, 4) == viz._weight_colour(1.0, 4, viz.RAMP)
+
+
+def test_the_bubble_keeps_left_and_the_badge_keeps_right():
+    """Two markers hang off a node: the family bubble and the evidence chip.
+
+    The chip used to take whichever of the four corners was emptiest, so on any
+    node that also had a bubble the two could land in the same top-left corner
+    and overlap. Giving each a SIDE removes the collision by construction
+    rather than by luck, and leaves the chip only the top-or-bottom choice.
+
+    Read off DRAWN_MARKS -- what render put down -- not off the placement rule,
+    which would agree with itself however the drawing came out.
+    """
+    _agg()
+    import pathlib
+
+    from probability_flow import from_json, viz
+
+    g = from_json(pathlib.Path("examples/speeding-camera.json").read_text())
+    g.by_name("The calibration had expired").observe(True)
+    g.render(family=True)
+
+    marks = {}
+    for kind, name, left, cy, w, h in viz.DRAWN_MARKS:
+        marks.setdefault(name, {})[kind] = (left, cy, w, h)
+    assert any("badge" in m for m in marks.values()), "no badge was drawn at all"
+    assert any("bubble" in m for m in marks.values()), "no bubble was drawn"
+
+    for name, m in marks.items():
+        if "badge" not in m or "bubble" not in m:
+            continue
+        bl, _, bw, _ = m["badge"]
+        gl, _, gw, _ = m["bubble"]
+        assert gl + gw <= bl, (
+            f"{name}: the bubble ends at {gl + gw:.2f} but the badge starts at "
+            f"{bl:.2f} -- they overlap")

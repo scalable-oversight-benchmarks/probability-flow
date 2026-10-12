@@ -163,20 +163,26 @@ def _condition(cpd, assignment) -> str:
 
 INK        = "#1b1f24"
 CAUSAL     = "#46525f"
-CONSTIT    = "#1a63a8"
+CONSTIT    = "#44505c"   # see `constitutive`: the DOUBLE LINE carries it now
 GATE       = "#6b3fa0"   # purple: the weight ramp took green->red
-TRUE_C     = "#11705a"
-FALSE_C    = "#8c2f39"
+TRUE_C     = "#3b4cc0"   # coolwarm_r at +1: blue is "true", with less
+FALSE_C    = "#b40426"   # valence attached to it than green had
 FRONTIER   = "#d08a00"
 OBSERVED   = "#c07a00"   # amber: told to us, as against inferred
 CLAIM      = "#1a63a8"
 CLAIM_EDGE = "#1a63a8"
+#: ONE definition each, because Style and the function below both need them and
+#: a second copy is a default that can drift -- it already had, with Style saying
+#: coolwarm and the function still saying RdYlGn, so a direct call got the wrong map.
+RAMP = "coolwarm_r"        # reversed: POSITIVE is blue, negative red
+RAMP_FLOOR = 0.62          # no colour on the ramp may be paler than this
+
 NEUTRAL_EDGE = "#8a949d"   # a weight of zero carries nothing
 BAR_TRACK  = "#dcdfe3"
 BAR_FILL   = "#5b6670"
 NODE_FACE  = "#ffffff"
 NODE_EDGE  = "#9aa5b1"
-DEF_FACE   = "#f4f7fb"
+DEF_FACE   = "#f5f4f1"   # was a blue tint, which the ramp now owns
 GHOST      = "#b7bec7"
 
 LINEH_FACTOR = 1.34     # line box as a multiple of the point size
@@ -255,7 +261,7 @@ class Style:
                                    # -- 0.68 on the generator notebook's graph --
                                    # and 37% of that figure was empty.
     fontsize: float = 9.0
-    constitutive: str = "arrow"    # "arrow" (blue) | "diamond" | "double" | "brace"
+    constitutive: str = "double"   # "double" (=) | "triple" | "arrow" | "diamond" | "brace"
     gate_glyph: str = "switch"     # "switch" (pole and two throws) | "valve" | "tee" | "tap"
     switch_angle: float = 15.0     # degrees between the two throws
     switch_arm: float = 0.35       # pole to contact, in INCHES -- a fixed size
@@ -267,10 +273,10 @@ class Style:
     show_prob: str = "bar"         # "bar" | "number" | "none"
     family: bool = True            # mark conjunctive / disjunctive / independent
     weight_colour: bool = True     # colour a causal edge by its signed weight
-    weight_scale: float = 8.0      # bits at which the ramp saturates
-    ramp: str = "RdYlGn"           # any matplotlib colormap name
-    ramp_floor: float = 0.62       # cap on luminance; see `_weight_colour`
-    bar_colors: str = "grey"       # "grey" | "valence" (red/green) | "tab10"
+    weight_scale: float = 4.0      # bits at which the ramp saturates
+    ramp: str = RAMP               # reversed, so POSITIVE is blue and negative red
+    ramp_floor: float = RAMP_FLOOR  # cap on luminance; see `_weight_colour`
+    bar_colors: str = "grey"       # "grey" | "ramp" | "valence" | "tab10"
     edge_labels: str = "none"      # "none" | "bits"
     bits_word: str = "bits"        # "bits" | "b"
     badge_outcome: bool = False    # name the outcome on the chip as well
@@ -824,6 +830,22 @@ def _clip(p, q, half):
     return (p[0] + dx * t, p[1] + dy * t)
 
 
+def _offset(path, d):
+    """Shift a polyline sideways by `d` inches, along its own normal.
+
+    A constitutive edge is drawn as two or three of these, which is why the
+    normal is taken per point rather than once for the whole path: the strands
+    have to stay parallel through a curve, not just at the ends.
+    """
+    out = []
+    for i, p in enumerate(path):
+        j, k = (i, i + 1) if i < len(path) - 1 else (i - 1, i)
+        dx, dy = path[k][0] - path[j][0], path[k][1] - path[j][1]
+        n = math.hypot(dx, dy) or 1.0
+        out.append((p[0] - dy / n * d, p[1] + dx / n * d))
+    return out
+
+
 def _curved(path, flow, strength, ends=None, steps=14):
     """An S through the waypoints, with a boundary condition at each end.
 
@@ -1068,6 +1090,13 @@ def _along(a, b, fractions, dists, bias0=0.0):
 #: them anyway.
 DRAWN_SWITCHES: list = []
 
+#: What render actually PUT DOWN for the two node markers, as
+#: (kind, node, left, centre_y, width, height) in inches. Recorded rather than
+#: recomputed: a geometry check that re-derives the intended formula agrees
+#: with itself even when the drawing disagrees with both, which is how two
+#: silent no-op "fixes" once passed their own tests.
+DRAWN_MARKS: list = []
+
 DUMMY_WIDTH = 0.10        # a bend point reserves this much of its rank
 
 ANNOT_OFF = 0.055          # every annotation sits this far off its own line
@@ -1130,7 +1159,7 @@ def _family(cpd):
     return None
 
 
-def _weight_colour(bits, scale, name="RdYlGn", floor=0.62):
+def _weight_colour(bits, scale, name=RAMP, floor=RAMP_FLOOR):
     """Where this edge's weight sits on the ramp: red attacks, green supports.
 
     The quantity is signed with a meaningful zero -- a conditional log-odds ratio
@@ -1156,7 +1185,7 @@ def _weight_colour(bits, scale, name="RdYlGn", floor=0.62):
     return mc.to_hex((r, g, b))
 
 
-def _slice_colors(states, style):
+def _slice_colors(states, style, probs=None):
     """Grey for a binary node, tab10 beyond it.
 
     Binary is the two-state case of one mechanism, not a different drawing. The
@@ -1164,6 +1193,18 @@ def _slice_colors(states, style):
     which is what a probability is, where two hues read as two categories.
     """
     import matplotlib as mpl
+    if len(states) == 2 and style.bar_colors == "ramp" and probs:
+        # The bar speaks the SAME language as the edges: hue is direction and
+        # saturation is strength, read off one ramp. "valence" gives every node
+        # a flat saturated block whatever it believes, so a node at 0.80 FALSE
+        # paints a big red bar that reads like strong negative evidence -- it
+        # borrows the edges' colour for a different quantity. Here the belief
+        # drives the colour, so an undecided node comes out grey and only a
+        # confident one takes on hue.
+        p = min(max(probs[1], 1e-6), 1 - 1e-6)
+        bits = math.log2(p / (1 - p))
+        return [BAR_TRACK, _weight_colour(bits, style.weight_scale,
+                                          style.ramp, style.ramp_floor)]
     if len(states) == 2 and style.bar_colors == "valence":
         # the ramp's own ends, so a bar and an edge agree about what green means
         return [_weight_colour(-style.weight_scale, style.weight_scale,
@@ -1221,7 +1262,7 @@ def _bar(ax, x, y, w, h, probs, states, style, al=1.0):
     bx = x - bw / 2
     base = y - h / 2 + PADY * 0.45             # sits low in the node, as asked
     by = base + nlineh
-    colors = _slice_colors(states, style)
+    colors = _slice_colors(states, style, probs)
 
     ax.add_patch(Rectangle((bx, by), bw, bh, facecolor=BAR_TRACK, edgecolor="none",
                            alpha=al, zorder=4.1))
@@ -1367,6 +1408,7 @@ _ARGUMENTS = {
     "ramp_floor": "ramp_floor",         # 1.0 for the colormap untouched
     "colours": "bar_colors",
     "outcomes": "badge_outcome",
+    "constitutive": "constitutive",     # "double" | "triple" | "arrow" | ...
 }
 _VALUES = {("idle_badge", "weights"): "number",
            ("edge_labels", True): "bits", ("edge_labels", False): "none"}
@@ -1423,6 +1465,7 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     style = _style_from(style, kwargs) if kwargs else (style or Style())
     styles = styles or {}
     DRAWN_SWITCHES.clear()
+    DRAWN_MARKS.clear()
     scene, box, pos, rows, top, bends = layout(graph, observations, styles, style)
 
     heading = title if title is not None else (graph.name or "")
@@ -1448,8 +1491,10 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                      gate=bool(scene.gates),
                      ramp=style.weight_colour, family=style.family,
                      badge=any(_badge_text(b, style)[0] for b in scene.badges.values()))
-    leg_w = _legend_width(style, **legend_on) if style.legend else 0.0
-    leg_h = 0.78 if style.legend else 0.0
+    # the legend wraps to the drawing's own width rather than setting it
+    leg_rows, leg_w, leg_h = (
+        _legend_plan(style, max(bx1 - bx0 - 0.30, 3.2), **legend_on)
+        if style.legend else ([], 0.0, 0.0))
     x0 = bx0 - 0.34
     x1 = max(bx1 + 0.34, x0 + 0.34 + leg_w + 0.30)
     y0, y1 = by0 - 0.30 - leg_h, by1 + 0.26 + head_h
@@ -1549,14 +1594,21 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
             col = GHOST if ghosted else CONSTIT
             if style.constitutive == "arrow":
                 _draw_path(ax, path, col, 1.25, al)
-            elif style.constitutive == "double":
-                nx, ny = -(b[1] - a[1]), (b[0] - a[0])
-                n = math.hypot(nx, ny) or 1
-                nx, ny = nx / n * 0.022, ny / n * 0.022
-                for s in (1, -1):
-                    ax.plot([p[0] + s * nx for p in path], [p[1] + s * ny for p in path],
-                            color=col, linewidth=0.9, alpha=al, zorder=1.5)
-                _diamond(ax, b, (b[0] - a[0], b[1] - a[1]), 0.088, col)
+            elif style.constitutive in ("double", "triple"):
+                # TWO FINE LINES, reading as "=" -- identity rather than
+                # influence, which is what constitution is. Blue used to carry
+                # this and the weight ramp has taken blue, so the SHAPE carries
+                # it now and no hue is spent.
+                offs = ((-1, 1) if style.constitutive == "double" else (-1, 0, 1))
+                for s in offs:
+                    strand = _offset(path, 0.030 * s)
+                    ax.plot([p[0] for p in strand], [p[1] for p in strand],
+                            color=col, linewidth=0.85, alpha=al, zorder=1.5,
+                            solid_capstyle="round")
+                ax.add_patch(FancyArrowPatch(path[-2], b, arrowstyle="-|>",
+                                             mutation_scale=10, color=col,
+                                             linewidth=0.9, alpha=al,
+                                             shrinkA=0, shrinkB=0, zorder=1.55))
             elif style.constitutive == "brace":
                 for lw, aa, z in ((3.2, al * 0.35, 1.4), (1.0, al, 1.5)):
                     ax.plot([p[0] for p in path], [p[1] for p in path], color=col,
@@ -1696,21 +1748,37 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
             # The blade is bare and runs UNDER the two contacts, so that when it
             # rests on one you see it land there rather than cover it.
             blade = _at(rest)
-            ax.plot([pole[0], blade[0]], [pole[1], blade[1]], color=ccol,
+            ax.plot([pole[0], blade[0]], [pole[1], blade[1]], color=gcol,
                     linewidth=1.25, alpha=al, zorder=1.6, solid_capstyle="round")
-            for term, end, bits, col in ((t_base, b_base, base, ccol),
-                                         (t_gate, b_gate, gated, gcol)):
+            # Each throw is a CAUSAL edge carrying a weight, so each takes the
+            # ramp for its own bits. These two were the last edges in the
+            # drawing still painted a flat colour, and that made the gate the
+            # one place you could not read strength off the picture -- which is
+            # backwards, since swinging the strength is the whole point of a
+            # gate. Purple stays on the gate's own apparatus: the dashed line,
+            # the pole it lands on, and the blade whose angle is the credence.
+            # The run-in before the pole stays neutral on purpose: upstream of
+            # the switch the edge has no single weight yet.
+            def _throw_colour(bits):
+                if not style.weight_colour or al < 1.0:
+                    return GHOST if al < 1.0 else CAUSAL
+                return _weight_colour(bits, style.weight_scale,
+                                      style.ramp, style.ramp_floor)
+
+            for side, term, end, bits in ((-toward, t_base, b_base, base),
+                                          (toward, t_gate, b_gate, gated)):
+                col = _throw_colour(bits)
                 ax.add_patch(FancyArrowPatch(term, end, arrowstyle="-|>",
                                              mutation_scale=11, color=col,
                                              linewidth=1.25, alpha=al,
                                              shrinkA=0, shrinkB=0, zorder=1.5))
                 segs.append((term, end))
-                s = toward if col is gcol else -toward
-                pending.append((f"{bits:+.1f}", term, end, col, al, 0.52, s))
-            for pt, colr in ((t_base, ccol), (t_gate, gcol)):
+                pending.append((f"{bits:+.1f}", term, end, col, al, 0.52, side))
+            for pt, colr in ((t_base, _throw_colour(base)),
+                             (t_gate, _throw_colour(gated))):
                 ax.add_patch(Circle(pt, 0.021, facecolor="white", edgecolor=colr,
                                     linewidth=1.1, alpha=al, zorder=2.6))
-            ax.add_patch(Circle(pole, 0.030, facecolor="white", edgecolor=ccol,
+            ax.add_patch(Circle(pole, 0.030, facecolor="white", edgecolor=gcol,
                                 linewidth=1.3, alpha=al, zorder=2.6))
             gs = _clip(ps, pole, hs_)
             ax.add_patch(FancyArrowPatch(gs, pole, arrowstyle="-|>", mutation_scale=11,
@@ -1813,27 +1881,32 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                     alpha=al, zorder=4.5))
                 ax.text(cx2, cy2, glyph, fontsize=gs2, color=gcol2,
                         ha="center", va="center", alpha=al, zorder=4.6)
+                DRAWN_MARKS.append(("bubble", v.name, cx2 - gw / 2, cy2, gw, gh))
 
         if id(v) in scene.badges:
             bw, bh = _badge_box(scene.badges[id(v)], style)
             if bw:
-                # the chip takes whichever corner is emptiest. Fixing it to the
-                # top right put it under an incoming arrow on half the graphs,
-                # and on a node with two parents BOTH top corners can be busy.
-                # Flush with the side it hangs from and sitting ON the border,
-                # so it reads as attached to the node. Floating it clear left it
-                # looking like a stray label. Bottom corners are a last resort:
-                # the bar's key lives down there.
+                # THE RIGHT HAND SIDE, ALWAYS. The chip used to take whichever
+                # of the four corners was emptiest, which is how it ended up
+                # sharing the top left with the family bubble. Two markers that
+                # both float have to be kept apart by luck; two markers with a
+                # side each never collide. So the bubble owns the left and the
+                # chip owns the right, and the only choice left is top or
+                # bottom -- which is free, since nothing else hangs off the
+                # right. Top is preferred: the bar's key lives along the bottom.
+                # Flush with the side and sitting ON the border, so it reads as
+                # attached to the node; floating it clear looked like a stray
+                # label.
                 cands = []
-                for i, (sx, sy) in enumerate(((1, 1), (-1, 1), (1, -1), (-1, -1))):
-                    cands.append((x + sx * (w / 2 + 0.02) - sx * bw / 2,
-                                  y + sy * (h / 2 + 0.02),
-                                  0.05 * i + (1.6 if sy < 0 else 0.0)))
+                for i, sy in enumerate((1, -1)):
+                    cands.append((x + (w / 2 + 0.02) - bw / 2,
+                                  y + sy * (h / 2 + 0.02), 0.9 * i))
                 cx, cy = _best_spot(cands, bw, bh, rects, segs)
+                DRAWN_MARKS.append(("badge", v.name, cx, cy, bw, bh))
                 _badge(ax, cx + bw / 2, cy, scene.badges[id(v)], style, al)
 
     if style.legend:
-        _legend(ax, x0 + 0.34, y0 + 0.28, style, **legend_on)
+        _legend(ax, x0 + 0.34, y0 + 0.28, style, leg_rows)
     return ax
 
 
@@ -1848,30 +1921,74 @@ LEGEND_LABELS = [("ramp", ""),
 RAMP_W = 1.05       # the weight colour bar, inches
 
 
-def _legend_width(style, **on) -> float:
+def _legend_entries(style, **on):
+    """Every entry that is switched on: key, glyph width, label, total width."""
     f = style.fontsize - 2.2
     lead = {"gate": 0.62 if style.gate_glyph == "switch" else 0.52,
             "ramp": RAMP_W + 0.10, "family": 0.86}
-    extra = {"ramp": text_width("-4   bits on this edge   +4", f) + 0.20,
-             "family": text_width("and / or / independent", f)}
-    return sum(lead.get(key, 0.52) + extra.get(key, text_width(lab, f)) + 0.46
-               for key, lab in LEGEND_LABELS if on.get(key)) - 0.46
+    label = {"ramp": "bits this edge carries, signed",
+             "family": "and / or / independent"}
+    out = []
+    for key, lab in LEGEND_LABELS:
+        if on.get(key):
+            lab = label.get(key, lab)
+            ld = lead.get(key, 0.52)
+            out.append((key, ld, lab, ld + text_width(lab, f) + 0.46))
+    return out
 
 
-def _legend(ax, x, y, style, *, causal=True, constit=True, gate=True, badge=False,
-            ramp=False, family=False):
-    on_ramp, on_family = ramp, family
-    """Three or four entries, laid out by measured width so they never collide."""
+def _legend_plan(style, avail, **on):
+    """Pack the entries into rows no wider than `avail`, and say how wide and
+    how tall the result is.
+
+    The legend used to be ONE row however many entries were on, and it set the
+    figure's width through `x1`. With all six on, speeding-camera came out
+    twice as wide as its own drawing, which then sat in the left half of a sea
+    of white. The DRAWING sets the width now; the legend wraps underneath it.
+    """
+    rows, row, used, widest = [], [], 0.0, 0.0
+    for item in _legend_entries(style, **on):
+        if row and used + item[3] - 0.46 > avail:
+            rows.append(row)
+            widest, row, used = max(widest, used - 0.46), [], 0.0
+        row.append(item)
+        used += item[3]
+    if row:
+        rows.append(row)
+        widest = max(widest, used - 0.46)
+    return rows, widest, (0.32 + 0.46 * len(rows) if rows else 0.0)
+
+
+def _legend(ax, x, y, style, rows):
+    """The entries as planned, laid out by measured width so they never collide."""
     Circle, FancyArrowPatch, FancyBboxPatch, Polygon, Rectangle = _patches()
     f = style.fontsize - 2.2
-    cursor = x
-    row_y = y + 0.30
 
-    def entry(draw, label, lead=0.52):
-        nonlocal cursor
-        draw(cursor, row_y)
-        ax.text(cursor + lead, row_y, label, fontsize=f, va="center", color="#55606b")
-        cursor += lead + text_width(label, f) + 0.46
+    def _bar(cx, cy):
+        from matplotlib.patches import Rectangle
+        n = 28
+        for i in range(n):
+            s = -1 + 2 * i / (n - 1)
+            ax.add_patch(Rectangle((cx + RAMP_W * i / n, cy - 0.045),
+                                   RAMP_W / n + 0.004, 0.09,
+                                   facecolor=_weight_colour(
+                                       s * style.weight_scale,
+                                       style.weight_scale, style.ramp,
+                                       style.ramp_floor),
+                                   edgecolor="none"))
+        ax.text(cx, cy - 0.11, f"-{style.weight_scale:g}", fontsize=f - 1.2,
+                color="#55606b", ha="center", va="top")
+        ax.text(cx + RAMP_W, cy - 0.11, f"+{style.weight_scale:g}",
+                fontsize=f - 1.2, color="#55606b", ha="center", va="top")
+
+    def _fam(cx, cy):
+        for i, gl in enumerate(("\u2227", "\u2228", "+")):
+            ax.add_patch(FancyBboxPatch((cx + 0.23 * i - 0.10, cy - 0.10), 0.20, 0.20,
+                                        boxstyle="round,pad=0.0,rounding_size=0.10",
+                                        facecolor="white", edgecolor="#6c767f",
+                                        linewidth=0.9))
+            ax.text(cx + 0.23 * i, cy, gl, fontsize=f, color="#6c767f",
+                    ha="center", va="center")
 
     def _causal(cx, cy):
         ax.add_patch(FancyArrowPatch((cx, cy), (cx + 0.42, cy), arrowstyle="-|>",
@@ -1883,6 +2000,16 @@ def _legend(ax, x, y, style, *, causal=True, constit=True, gate=True, badge=Fals
             ax.add_patch(FancyArrowPatch((cx, cy), (cx + 0.42, cy), arrowstyle="-|>",
                                          mutation_scale=10, color=CONSTIT,
                                          linewidth=1.25, shrinkA=0, shrinkB=0))
+            return
+        if style.constitutive in ("double", "triple"):
+            offs = (-1, 1) if style.constitutive == "double" else (-1, 0, 1)
+            for s in offs:
+                ax.plot([cx, cx + 0.34], [cy + 0.030 * s, cy + 0.030 * s],
+                        color=CONSTIT, linewidth=0.85)
+            ax.add_patch(FancyArrowPatch((cx + 0.34, cy), (cx + 0.44, cy),
+                                         arrowstyle="-|>", mutation_scale=10,
+                                         color=CONSTIT, linewidth=0.9,
+                                         shrinkA=0, shrinkB=0))
             return
         ax.plot([cx, cx + 0.42], [cy, cy], color=CONSTIT, linewidth=1.15)
         if style.constitutive != "brace":
@@ -1917,40 +2044,14 @@ def _legend(ax, x, y, style, *, causal=True, constit=True, gate=True, badge=Fals
                 bbox=dict(boxstyle="round,pad=0.28", facecolor="white",
                           edgecolor=TRUE_C, linewidth=1.0))
 
-    if on_ramp:
-        def _bar(cx, cy):
-            from matplotlib.patches import Rectangle
-            n = 28
-            for i in range(n):
-                s = -1 + 2 * i / (n - 1)
-                ax.add_patch(Rectangle((cx + RAMP_W * i / n, cy - 0.045),
-                                       RAMP_W / n + 0.004, 0.09,
-                                       facecolor=_weight_colour(
-                                           s * style.weight_scale,
-                                           style.weight_scale, style.ramp,
-                                           style.ramp_floor),
-                                       edgecolor="none"))
-            ax.text(cx, cy - 0.11, f"-{style.weight_scale:g}", fontsize=f - 1.2,
-                    color="#55606b", ha="center", va="top")
-            ax.text(cx + RAMP_W, cy - 0.11, f"+{style.weight_scale:g}",
-                    fontsize=f - 1.2, color="#55606b", ha="center", va="top")
-        entry(_bar, "bits this edge carries, signed", RAMP_W + 0.10)
-    if on_family:
-        def _fam(cx, cy):
-            for i, gl in enumerate(("\u2227", "\u2228", "+")):
-                ax.add_patch(FancyBboxPatch((cx + 0.23 * i - 0.10, cy - 0.10), 0.20, 0.20,
-                                            boxstyle="round,pad=0.0,rounding_size=0.10",
-                                            facecolor="white", edgecolor="#6c767f",
-                                            linewidth=0.9))
-                ax.text(cx + 0.23 * i, cy, gl, fontsize=f, color="#6c767f",
-                        ha="center", va="center")
-        entry(_fam, "and / or / independent", 0.86)
-    if causal:
-        entry(_causal, "causes")
-    if constit:
-        entry(_constit, "is part of what it means")
-    if gate:
-        entry(_gate, "sets how much that edge carries",
-              0.62 if style.gate_glyph == "switch" else 0.52)
-    if badge:
-        entry(_chip, "evidence, and how strong")
+    glyph = {"ramp": _bar, "family": _fam, "causal": _causal,
+             "constit": _constit, "gate": _gate, "badge": _chip}
+    # bottom-up, so the first row sits highest and the last ends just above `y`
+    for r, row in enumerate(rows):
+        row_y = y + 0.30 + 0.46 * (len(rows) - 1 - r)
+        cursor = x
+        for key, lead, label, width in row:
+            glyph[key](cursor, row_y)
+            ax.text(cursor + lead, row_y, label, fontsize=f, va="center",
+                    color="#55606b")
+            cursor += width
