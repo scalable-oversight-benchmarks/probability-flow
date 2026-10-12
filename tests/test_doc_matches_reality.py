@@ -571,3 +571,55 @@ def test_the_cheat_sheet_keeps_the_house_style():
         if not fenced:
             prose.append(line)
     assert ";" not in "\n".join(prose), "semicolon in the cheat sheet's prose"
+
+
+# -- the renderer's page is held complete by the code -----------------------
+
+DRAWING = ROOT / "docs" / "drawing.md"
+
+
+def test_every_render_keyword_appears_on_the_drawing_page():
+    """The framework's teeth. A keyword cannot be added without documenting it.
+
+    `Style` has 35 fields and every one is a keyword to `render`, so the page is
+    the only place a reader can find out what they do. Holding it to the dataclass
+    means the page cannot quietly fall behind the renderer, which is the failure
+    this project has found in five separate sweeps.
+
+    It checks PRESENCE, not prose. Whether the explanation is any good is a
+    judgement nobody can automate, and it belongs to whoever made the choices.
+    """
+    import dataclasses
+
+    from probability_flow import viz
+
+    text = DRAWING.read_text()
+    missing = [f.name for f in dataclasses.fields(viz.Style)
+               if f"`{f.name}`" not in text]
+    assert not missing, (
+        f"these `render` keywords are undocumented on docs/drawing.md: {missing}. "
+        "Every field of viz.Style is a keyword a reader can pass, so each one "
+        "needs a row saying what it selects."
+    )
+
+
+def test_the_drawing_page_quotes_the_REAL_defaults():
+    """A documented default that has drifted is worse than an absent one: a reader
+    acts on it and gets a different drawing with nothing to explain why."""
+    import dataclasses
+
+    from probability_flow import viz
+
+    text = DRAWING.read_text()
+    wrong = []
+    for f in dataclasses.fields(viz.Style):
+        if isinstance(f.default, dataclasses.Field):
+            continue                        # a factory default has no literal
+        shown = f"`{f.default!r}`" if not isinstance(f.default, str) \
+            else f'`"{f.default}"`'
+        if f"`{f.name}`" in text and shown not in text:
+            wrong.append(f"{f.name} is {f.default!r}")
+    assert not wrong, (
+        "docs/drawing.md names these keywords and does not quote their actual "
+        f"default: {wrong}"
+    )

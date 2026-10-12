@@ -90,4 +90,5 @@ nav:
   - What this is: index.md
   - The formalism: cheat-sheet.md
   - Tutorial: tutorial.ipynb
+  - Drawing a graph: drawing.md
   - Generating graphs: generating-graphs.md

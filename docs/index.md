@@ -55,6 +55,10 @@ somebody else built.
 Every cell on that page is output the notebook actually produced, not a
 transcription, so the numbers are what the library gave.
 
+**[Drawing a graph](drawing.md)** covers the figures and the text renderer. A
+drawing is the usual way into a graph somebody else built, and `to_text` needs no
+dependencies at all.
+
 **[Generating graphs](generating-graphs.md)** covers making them at random with
 stated properties, for benchmarks and tests.
 
