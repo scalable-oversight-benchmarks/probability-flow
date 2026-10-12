@@ -730,3 +730,46 @@ def test_induce_IS_TOTAL_over_every_reveal_set_of_a_generated_graph():
                 revealed.check()
                 checked += 1
     assert checked > 300
+
+
+def test_induce_IS_DETERMINISTIC_whatever_order_the_reveal_set_arrives_in():
+    """The bug class eval hit, checked here because `induce` takes a SET.
+
+    Theirs: a frontier built by iterating a set followed per-process string
+    hashing, so the same scripted reveal sequence revealed a different graph on
+    every run, and two runs that looked like two samples were two different node
+    sets.
+
+    `induce` is safe by construction rather than by luck: the node list comes from
+    `graph.variables` in AMBIENT order, filtered by membership, so the caller's
+    iteration order cannot reach the output. Nothing was holding that in place,
+    and the comment saying why is one edit from becoming untrue.
+
+    Measured under three different PYTHONHASHSEED values before this was written:
+    the emitted JSON, the node order and the hypothesis posterior were identical
+    at every one. This is the single-process form of the same property, and it
+    fails if anybody rebuilds the node list from the reveal set.
+    """
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    nodes = [a, b, h]
+
+    emitted = {
+        "a set": reveal.induce(g, revealed=set(nodes)).to_json(),
+        "a list": reveal.induce(g, revealed=nodes).to_json(),
+        "reversed": reveal.induce(g, revealed=list(reversed(nodes))).to_json(),
+        "ids, a set": reveal.induce(g, revealed={v.id for v in nodes}).to_json(),
+        "ids, reversed": reveal.induce(
+            g, revealed=[v.id for v in reversed(nodes)]).to_json(),
+    }
+    first = emitted["a set"]
+    for label, text in emitted.items():
+        assert text == first, (
+            f"inducing the same nodes passed as {label} gave a different "
+            "document, so the caller's ordering is reaching the output"
+        )
+
+    # and the order is the AMBIENT one, which is the property that makes it so
+    induced = reveal.induce(g, revealed=set(nodes))
+    ambient = [v.name for v in g.variables
+               if any(v is n for n in nodes) or v is ev]
+    assert [v.name for v in induced.variables] == ambient
