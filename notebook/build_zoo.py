@@ -117,7 +117,7 @@ for row, (tier, shapes) in enumerate(TIERS):
 
 WIDTH = 26.0          # inches
 GAP = 0.18            # between panels, inches
-TITLE = 0.60
+TITLE = 1.25        # three lines of caption, not one
 
 # Rows are (panel indices, height cap in inches). Normalising every row to the
 # same WIDTH alone does the wrong thing: the small graphs are narrow, so five of
@@ -158,9 +158,17 @@ for panels, height, used in plans:
         x += w + GAP
     y -= GAP
 
-fig.suptitle("A zoo of generated causal graphs — H is the heavy box, a switch on an "
-             "edge is a gate, blue edges are constitutive, chips are virtual evidence",
-             fontsize=20, y=1 - (TITLE * 0.40) / total)
+# The caption follows docs/rendering.md, which is the renderer's own account of
+# what each mark means. It said "blue edges are constitutive" until 2026-10-12,
+# which the locked visual language made exactly wrong: blue is now POSITIVE
+# WEIGHT, and a constitutive edge is a double strand.
+# Two lines on purpose: a single long one sets the figure width, because
+# bbox_inches="tight" expands to fit the title rather than wrapping it.
+fig.suptitle("A zoo of generated causal graphs\n"
+             "H is the heavy box · edge colour is its weight in bits, blue positive, "
+             "red negative, grey zero · a constitutive edge is a double strand\n"
+             "a switch on an edge is a gate · a chip on the right is virtual evidence",
+             fontsize=20, y=1 - (TITLE * 0.14) / total)
 
 out = pathlib.Path(__file__).parent.parent / "figures" / "zoo.png"
 out.parent.mkdir(exist_ok=True)
