@@ -82,8 +82,11 @@ the supported spelling, ids never move, and a name that is already taken is
 refused exactly as `add` refuses it.
 
 `to_text(g)` prints the structure, every CPD row and the current beliefs, with no
-dependencies. `render(g)` draws it with matplotlib, causes above
-effects and observed variables highlighted.
+dependencies. `render(g)` draws it with matplotlib, causes above effects and
+observed variables highlighted. What every mark in a drawing means, and which
+keyword changes it, is [docs/rendering.md][render-doc].
+
+[render-doc]: https://github.com/scalable-oversight-benchmarks/probability-flow/blob/main/docs/rendering.md
 
 ## Three decisions worth knowing
 

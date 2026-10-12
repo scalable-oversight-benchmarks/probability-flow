@@ -1097,6 +1097,13 @@ DRAWN_SWITCHES: list = []
 #: silent no-op "fixes" once passed their own tests.
 DRAWN_MARKS: list = []
 
+#: Where each node ENDED UP, as (name, x, y, width, height) in inches. The
+#: layout's own quality can only be measured from the finished drawing -- how
+#: far apart two co-parents came to sit, how long an edge turned out to be --
+#: and until this existed that meant reaching into private functions and
+#: replaying half of render() to find out.
+DRAWN_NODES: list = []
+
 DUMMY_WIDTH = 0.10        # a bend point reserves this much of its rank
 
 ANNOT_OFF = 0.055          # every annotation sits this far off its own line
@@ -1466,6 +1473,7 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     styles = styles or {}
     DRAWN_SWITCHES.clear()
     DRAWN_MARKS.clear()
+    DRAWN_NODES.clear()
     scene, box, pos, rows, top, bends = layout(graph, observations, styles, style)
 
     heading = title if title is not None else (graph.name or "")
@@ -1840,6 +1848,7 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     for v in scene.nodes:
         x, y = pos[id(v)]
         w, h, lines = box[id(v)]
+        DRAWN_NODES.append((v.name, x, y, w, h))
         pres = presence(v)
         al = fade(v)
         defn = isinstance(v, Definition)
