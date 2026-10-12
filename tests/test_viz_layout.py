@@ -283,3 +283,79 @@ def test_a_supplied_axes_is_not_stretched():
         plt.close("all")
     assert per_x == pytest.approx(per_y, rel=1e-6), (
         f"{per_y / per_x:.1f}x distortion in a supplied axes")
+
+
+def test_an_observed_variable_is_marked():
+    """A node we were TOLD and a node inferred at 1.00 must not look the same.
+
+    They did. Ten of twenty-nine nodes in a real graph sat at 1.00 and were
+    indistinguishable, while the README promised "observed variables
+    highlighted". Only the bar moved, and a bar at 1.00 is a bar at 1.00
+    however it got there.
+    """
+    _agg()
+    import matplotlib.pyplot as plt
+
+    from probability_flow import viz
+    g = gated()
+    told = g.by_name("The calibration had expired")
+    told.observe(True)
+    try:
+        ax = g.render()
+        edges = {}
+        for p in ax.patches:
+            if hasattr(p, "get_edgecolor") and hasattr(p, "get_width"):
+                edges.setdefault(tuple(round(c, 3) for c in p.get_edgecolor()), 0)
+                edges[tuple(round(c, 3) for c in p.get_edgecolor())] += 1
+    finally:
+        plt.close("all")
+    import matplotlib.colors as mc
+    want = tuple(round(c, 3) for c in mc.to_rgba(viz.OBSERVED))
+    assert want in edges, "no node is drawn in the observed colour"
+
+
+def test_the_node_family_is_visible():
+    """Conjunctive, disjunctive and independent must be tellable apart."""
+    _agg()
+    import matplotlib.pyplot as plt
+
+    from probability_flow import logical, viz
+
+    def mk(name, module, **kw):
+        return type(name, (), {"__module__": module, **kw})()
+    assert viz._family(logical.And()) == "∧"
+    assert viz._family(logical.Or()) == "∨"
+    assert viz._family(mk("Or", "probability_flow.noisy")) == "∨"
+    assert viz._family(mk("And", "probability_flow.noisy")) == "∧"
+    assert viz._family(mk("IndependentEvidence", "probability_flow.independent")) == "+"
+    assert viz._family(mk("AtLeast", "probability_flow.logical",
+                          operator="at_least", k=2)) == "≥2"
+    assert viz._family(mk("Table", "probability_flow.cpd")) is None
+
+    g = gated()
+    try:
+        ax = g.render()
+        drawn = {t.get_text() for t in ax.texts}
+    finally:
+        plt.close("all")
+    assert "+" in drawn, "no independent node carries its glyph"
+
+
+def test_edge_colour_is_signed_and_neutral_at_zero():
+    """The weight is a signed log-odds ratio with a meaningful zero, so the ramp
+    is over the SIGN with a neutral middle. A ramp on |weight| would throw away
+    the one thing colour is best placed to show."""
+    _agg()
+    import matplotlib.colors as mc
+
+    from probability_flow import viz
+
+    pos = mc.to_rgb(viz._weight_colour(+4.0, 4.0))
+    neg = mc.to_rgb(viz._weight_colour(-4.0, 4.0))
+    mid = mc.to_rgb(viz._weight_colour(0.0, 4.0))
+    assert pos == pytest.approx(mc.to_rgb(viz.TRUE_C), abs=1e-6)
+    assert neg == pytest.approx(mc.to_rgb(viz.FALSE_C), abs=1e-6)
+    assert mid == pytest.approx(mc.to_rgb(viz.NEUTRAL_EDGE), abs=1e-6)
+    # and it is monotone in the weight, so a stronger edge never reads weaker
+    greens = [viz._weight_colour(b, 4.0) for b in (0.5, 1.5, 3.0, 4.0)]
+    assert len(set(greens)) == 4

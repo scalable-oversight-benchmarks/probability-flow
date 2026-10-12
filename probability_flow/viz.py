@@ -164,12 +164,14 @@ def _condition(cpd, assignment) -> str:
 INK        = "#1b1f24"
 CAUSAL     = "#46525f"
 CONSTIT    = "#1a63a8"
-GATE       = "#a4561f"
+GATE       = "#6b3fa0"   # purple: the weight ramp took green->red
 TRUE_C     = "#11705a"
 FALSE_C    = "#8c2f39"
 FRONTIER   = "#d08a00"
+OBSERVED   = "#c07a00"   # amber: told to us, as against inferred
 CLAIM      = "#1a63a8"
 CLAIM_EDGE = "#1a63a8"
+NEUTRAL_EDGE = "#8a949d"   # a weight of zero carries nothing
 BAR_TRACK  = "#dcdfe3"
 BAR_FILL   = "#5b6670"
 NODE_FACE  = "#ffffff"
@@ -263,6 +265,9 @@ class Style:
     badge: str = "chip"            # "chip" | "arrowtag" | "dial"
     idle_badge: str = "ring"       # "ring" | "number" (both outcomes) | "off"
     show_prob: str = "bar"         # "bar" | "number" | "none"
+    family: bool = True            # mark conjunctive / disjunctive / independent
+    weight_colour: bool = True     # colour a causal edge by its signed weight
+    weight_scale: float = 4.0      # bits at which the ramp saturates
     bar_colors: str = "grey"       # "grey" for binary, tab10 beyond | "tab10" always
     edge_labels: str = "none"      # "none" | "bits"
     bits_word: str = "bits"        # "bits" | "b"
@@ -1098,6 +1103,52 @@ def _annotate(ax, text, a, b, style, colour, alpha, rects, segs, *,
 
 # ---- the probability bar ----------------------------------------------
 
+def _family(cpd):
+    """How this node combines its parents, as a glyph.
+
+    Three answers Alex wants apart -- conjunctive, disjunctive, independent --
+    plus the counted forms, which are neither and say so with their own
+    threshold. Definitional-ness is a SEPARATE axis and keeps the face tint: a
+    definition is a logical And or Or, and an ordinary node is noisy or
+    independent, so a node can be both definitional and conjunctive.
+    """
+    op = getattr(cpd, "operator", None)
+    if op == "and":
+        return "\u2227"
+    if op == "or":
+        return "\u2228"
+    if op in ("at_least", "exactly", "at_most"):
+        sign = {"at_least": "\u2265", "exactly": "=", "at_most": "\u2264"}[op]
+        return f"{sign}{getattr(cpd, 'k', '')}"
+    name, mod = type(cpd).__name__, type(cpd).__module__
+    if mod.endswith("noisy"):
+        return "\u2227" if name == "And" else "\u2228" if name == "Or" else None
+    if name == "IndependentEvidence":
+        return "+"          # additive in log-odds, which is what independent means
+    return None
+
+
+def _weight_colour(bits, scale):
+    """Green for an edge arguing FOR its child, red for one arguing against.
+
+    The quantity is signed and zero means "contributes nothing", so the ramp is
+    over the sign with a neutral middle rather than over magnitude -- a ramp on
+    |weight| would throw away the one thing colour is best placed to show.
+
+    Deliberately the SAME green and red as the evidence badge. That looks like a
+    collision and is not: the badge's green means "this evidence pushes the node
+    true" and an edge's green means "this parent pushes its child true". One
+    idea at two scales, so sharing the hue makes the palette smaller rather than
+    more ambiguous.
+    """
+    import matplotlib.colors as mc
+    s = max(-1.0, min(1.0, (bits or 0.0) / max(scale, 1e-9)))
+    far = mc.to_rgb(TRUE_C if s >= 0 else FALSE_C)
+    mid = mc.to_rgb(NEUTRAL_EDGE)
+    k = abs(s) ** 0.65                      # so a modest weight still reads
+    return mc.to_hex(tuple(m + (f - m) * k for m, f in zip(mid, far)))
+
+
 def _slice_colors(states, style):
     """Grey for a binary node, tab10 beyond it.
 
@@ -1296,6 +1347,9 @@ _ARGUMENTS = {
     "wrap": "wrap",                    # target label width, inches
     "gap": "gap",                      # least space between boxes in a rank
     "rank_gap": "rank_gap",            # least space between ranks
+    "family": "family",                # show the node-family glyph
+    "weights_as_colour": "weight_colour",
+    "weight_scale": "weight_scale",     # bits at which the ramp saturates
     "colours": "bar_colors",
     "outcomes": "badge_outcome",
 }
@@ -1377,6 +1431,7 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     used = {k for _u, _v, k, d in scene.edges if d or not style.hide_inert_gate_edge}
     legend_on = dict(causal="causal" in used, constit="constitutive" in used,
                      gate=bool(scene.gates),
+                     ramp=style.weight_colour, family=style.family,
                      badge=any(_badge_text(b, style)[0] for b in scene.badges.values()))
     leg_w = _legend_width(style, **legend_on) if style.legend else 0.0
     leg_h = 0.78 if style.legend else 0.0
@@ -1409,6 +1464,12 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     if scene.no_belief and style.show_prob != "none":
         ax.text((x0 + x1) / 2, y1 - 0.20 - head_h * 0.72, scene.no_belief,
                 fontsize=style.fontsize - 1.8, color="#8a929a", ha="center", va="top")
+
+    # WHAT WE WERE TOLD, as against what was inferred. A node pinned by an
+    # observation and one the engine computes at 1.00 were drawn identically --
+    # ten of twenty-nine nodes sat at 1.00 in a real graph and could not be told
+    # apart, while the README promised "observed variables highlighted".
+    told = set(_observed_states(graph, observations))
 
     def presence(v):
         return (styles.get(getattr(v, "id", None)) or {}).get("presence", "revealed")
@@ -1490,7 +1551,17 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                         linewidth=1.15, alpha=al, zorder=1.5)
                 _diamond(ax, b, (b[0] - a[0], b[1] - a[1]), 0.088, col)
         else:
-            _draw_path(ax, path, GHOST if ghosted else CAUSAL, 1.25, al)
+            col = GHOST if ghosted else CAUSAL
+            if style.weight_colour and not ghosted:
+                # only edges that CARRY a weight: a table has no single number
+                # for an edge, so colouring it would invent one
+                try:
+                    bits = _weight_bits(graph._cpd(v), u)
+                except Exception:
+                    bits = None
+                if bits is not None:
+                    col = _weight_colour(bits, style.weight_scale)
+            _draw_path(ax, path, col, 1.25, al)
 
     # a gated edge carries its own weight only when it is NOT drawn as a switch:
     # the switch gives each branch its own arrow to label.
@@ -1678,10 +1749,13 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
         lw, ls = 1.0, "solid"
         if pres != "revealed":
             ls = (0, (2.4, 2.0))
+        if id(v) in told and pres == "revealed":
+            edge, lw = OBSERVED, 2.0
         if style.hypothesis != "none" and graph.hypothesis is v:
             if style.hypothesis == "thick":
                 lw = 2.4
-                edge = INK if pres == "revealed" else GHOST
+                if id(v) not in told:      # colour says told, weight says claim
+                    edge = INK if pres == "revealed" else GHOST
             else:
                 lw, edge = 2.0, (CLAIM if pres == "revealed" else GHOST)
         ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h,
@@ -1701,6 +1775,17 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                 alpha=al, zorder=4, linespacing=1.25)
         if bar_on:
             _bar(ax, x, y, w, h, scene.belief[v].probabilities, v.states, style, al)
+        if style.family:
+            try:
+                glyph = _family(graph._cpd(v))
+            except Exception:
+                glyph = None
+            if glyph:
+                ax.text(x - w / 2 + 0.11, y + h / 2 - 0.10, glyph,
+                        fontsize=style.fontsize - 1.0,
+                        color="#6c767f" if pres == "revealed" else GHOST,
+                        ha="center", va="center", alpha=al, zorder=4.5)
+
         if id(v) in scene.badges:
             bw, bh = _badge_box(scene.badges[id(v)], style)
             if bw:
@@ -1724,20 +1809,30 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     return ax
 
 
-LEGEND_LABELS = [("causal", "causes"),
+LEGEND_LABELS = [("ramp", ""),
+                 ("family", ""),
+                 ("causal", "causes"),
                  ("constit", "is part of what it means"),
                  ("gate", "sets how much that edge carries"),
                  ("badge", "evidence, and how strong")]
 
 
+RAMP_W = 1.05       # the weight colour bar, inches
+
+
 def _legend_width(style, **on) -> float:
     f = style.fontsize - 2.2
-    lead = {"gate": 0.62 if style.gate_glyph == "switch" else 0.52}
-    return sum(lead.get(key, 0.52) + text_width(lab, f) + 0.46
+    lead = {"gate": 0.62 if style.gate_glyph == "switch" else 0.52,
+            "ramp": RAMP_W + 0.10, "family": 0.86}
+    extra = {"ramp": text_width("-4   bits on this edge   +4", f) + 0.20,
+             "family": text_width("and / or / independent", f)}
+    return sum(lead.get(key, 0.52) + extra.get(key, text_width(lab, f)) + 0.46
                for key, lab in LEGEND_LABELS if on.get(key)) - 0.46
 
 
-def _legend(ax, x, y, style, *, causal=True, constit=True, gate=True, badge=False):
+def _legend(ax, x, y, style, *, causal=True, constit=True, gate=True, badge=False,
+            ramp=False, family=False):
+    on_ramp, on_family = ramp, family
     """Three or four entries, laid out by measured width so they never collide."""
     Circle, FancyArrowPatch, FancyBboxPatch, Polygon, Rectangle = _patches()
     f = style.fontsize - 2.2
@@ -1794,6 +1889,28 @@ def _legend(ax, x, y, style, *, causal=True, constit=True, gate=True, badge=Fals
                 bbox=dict(boxstyle="round,pad=0.28", facecolor="white",
                           edgecolor=TRUE_C, linewidth=1.0))
 
+    if on_ramp:
+        def _bar(cx, cy):
+            from matplotlib.patches import Rectangle
+            n = 28
+            for i in range(n):
+                s = -1 + 2 * i / (n - 1)
+                ax.add_patch(Rectangle((cx + RAMP_W * i / n, cy - 0.045),
+                                       RAMP_W / n + 0.004, 0.09,
+                                       facecolor=_weight_colour(s * style.weight_scale,
+                                                                style.weight_scale),
+                                       edgecolor="none"))
+            ax.text(cx, cy - 0.11, f"-{style.weight_scale:g}", fontsize=f - 1.2,
+                    color="#55606b", ha="center", va="top")
+            ax.text(cx + RAMP_W, cy - 0.11, f"+{style.weight_scale:g}",
+                    fontsize=f - 1.2, color="#55606b", ha="center", va="top")
+        entry(_bar, "bits this edge carries, signed", RAMP_W + 0.10)
+    if on_family:
+        def _fam(cx, cy):
+            for i, gl in enumerate(("\u2227", "\u2228", "+")):
+                ax.text(cx + 0.21 * i, cy, gl, fontsize=f + 1.2, color="#6c767f",
+                        ha="center", va="center")
+        entry(_fam, "and / or / independent", 0.86)
     if causal:
         entry(_causal, "causes")
     if constit:
