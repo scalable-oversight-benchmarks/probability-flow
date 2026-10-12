@@ -516,12 +516,24 @@ def _definitional_cpd(var, rng, spec):
     over = list(var.parents)
     leak = rng.uniform(*spec.definitional_leak_range)
 
+    # Sorted by name BEFORE drawing, because `definition_cpds` is a public
+    # parameter that accepts a set -- and a set of CLASSES is not stably ordered:
+    # class hashes derive from id(), so iteration order changes between processes.
+    # Measured on {And, Or, AtLeast, Exactly, AtMost}: four runs of
+    # `generate(seed=11)` produced FOUR DIFFERENT DOCUMENTS. That would silently
+    # invalidate the provenance argument that lets the sampled world stay out of
+    # the document, since same-seed-plus-pinned-generator would stop reproducing
+    # it.
+    #
+    # Sorting always, not only for sets, so every input form with the same
+    # families draws identically -- order should not matter to a uniform choice.
+    # It leaves the default alone, since "And" already sorts before "Or".
     choices = spec.definition_cpds
+    families = sorted(choices, key=lambda f: f.__name__)
     if isinstance(choices, dict):
-        families = list(choices)
         family = rng.choices(families, weights=[choices[f] for f in families])[0]
     else:
-        family = rng.choice(list(choices))      # a bare sequence is uniform
+        family = rng.choice(families)           # a bare sequence is uniform
 
     if family in _COUNTED:
         # AtLeast / Exactly / AtMost take a threshold; the others do not.
