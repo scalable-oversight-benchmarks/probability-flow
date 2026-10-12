@@ -162,8 +162,22 @@ def test_every_relative_link_in_the_doc_resolves():
     links = re.findall(r"\]\((\.\./[^)#]+|[a-zA-Z][^):#]*\.(?:md|json|py))\)", text)
     assert links, "expected the doc to link to its examples"
     for link in links:
-        target = (DOC.parent / link).resolve()
-        assert target.exists(), f"{DOC.name} links to {link!r}, which does not exist"
+        # TWO PLACES, because a document in `docs/` is read in two contexts and
+        # one relative link cannot be correct in both. In the repository the
+        # examples sit at the root; on the documentation site they are served
+        # beside the page, staged there by `hooks/stage_notebooks.py`. So a
+        # SITE-relative link is checked against the repository root, which still
+        # catches the thing this test is for: a target that exists nowhere.
+        #
+        # This caught me rather than the other way round. I pointed these links
+        # at the staged location, ran the suite locally where `docs/examples/`
+        # happened to exist as a gitignored BUILD ARTIFACT, and shipped a link
+        # that resolved on my machine and on no clean checkout.
+        candidates = [(DOC.parent / link).resolve(), (ROOT / link).resolve()]
+        assert any(c.exists() for c in candidates), (
+            f"{DOC.name} links to {link!r}, which does not exist beside the "
+            f"document or at the repository root"
+        )
 
 
 # -- widenings, each from a failure this module did not catch ----------------
