@@ -164,6 +164,16 @@ def _condition(cpd, assignment) -> str:
 INK        = "#1b1f24"
 CAUSAL     = "#46525f"
 CONSTIT    = "#44505c"   # see `constitutive`: the DOUBLE LINE carries it now
+#: Green is the one hue the drawing does NOT otherwise spend. The ramp runs
+#: red-grey-blue and the gate is purple, so green says "a different kind of
+#: edge" without colliding with anything that means a quantity. It was ruled
+#: out for WEIGHTS because green reads as "good" rather than "true"; a
+#: constitutive edge carries no valence to misread, so that objection does not
+#: reach here.
+CONSTIT_GREEN = "#1b7f4f"
+#: Round dots, deliberately not the gate's long dash: both say "this line is
+#: special", and they have to say different specials.
+CONSTIT_DOTS = (0, (0.1, 1.9))
 GATE       = "#6b3fa0"   # purple: the weight ramp took green->red
 TRUE_C     = "#3b4cc0"   # coolwarm_r at +1: blue is "true", with less
 FALSE_C    = "#b40426"   # valence attached to it than green had
@@ -303,7 +313,13 @@ class Style:
                                    # -- 0.68 on the generator notebook's graph --
                                    # and 37% of that figure was empty.
     fontsize: float = 9.0
-    constitutive: str = "double"   # "double" (=) | "triple" | "arrow" | "diamond" | "brace"
+    #: The SHAPE of a constitutive edge: how many strands and whether they are
+    #: dotted. "double" reads as "=", which is identity rather than influence.
+    constitutive: str = "double"   # double | triple | dotted | double-dotted
+                                   # | arrow | diamond | brace
+    #: Its HUE, as a separate channel so the two can be combined: "neutral"
+    #: (slate, the shape carries everything) or "green", or any colour name.
+    constitutive_colour: str = "neutral"
     gate_glyph: str = "switch"     # "switch" (pole and two throws) | "valve" | "tee" | "tap"
     switch_angle: float = 15.0     # degrees between the two throws
     switch_arm: float = 0.35       # pole to contact, in INCHES -- a fixed size
@@ -877,6 +893,20 @@ def _clip(p, q, half):
         ts.append(half[1] / abs(dy))
     t = min(ts)
     return (p[0] + dx * t, p[1] + dy * t)
+
+
+#: shape -> (strand offsets, dotted). One table so the drawing and the legend
+#: cannot disagree about what a mode looks like, which they did once.
+_STRANDS = {"double": ((-1, 1), False),
+            "triple": ((-1, 0, 1), False),
+            "dotted": ((0,), True),
+            "double-dotted": ((-1, 1), True)}
+
+
+def _constit_colour(style):
+    """The hue for a constitutive edge, kept separate from its shape."""
+    return {"neutral": CONSTIT, "green": CONSTIT_GREEN}.get(
+        style.constitutive_colour, style.constitutive_colour)
 
 
 def _offset(path, d):
@@ -1480,7 +1510,8 @@ _ARGUMENTS = {
     "ramp_floor": "ramp_floor",         # 1.0 for the colormap untouched
     "colours": "bar_colors",
     "outcomes": "badge_outcome",
-    "constitutive": "constitutive",     # "double" | "triple" | "arrow" | ...
+    "constitutive": "constitutive",     # shape: see Style.constitutive
+    "constitutive_colour": "constitutive_colour",   # "neutral" | "green" | any
 }
 _VALUES = {("idle_badge", "weights"): "number"}
 
@@ -1691,20 +1722,23 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
             segs.append((path[i], path[i + 1]))
         a, b = path[-2], path[-1]
         if kind == "constitutive":
-            col = GHOST if ghosted else CONSTIT
+            col = GHOST if ghosted else _constit_colour(style)
             if style.constitutive == "arrow":
                 _draw_path(ax, path, col, 1.25, al)
-            elif style.constitutive in ("double", "triple"):
-                # TWO FINE LINES, reading as "=" -- identity rather than
+            elif style.constitutive in _STRANDS:
+                # FINE PARALLEL LINES, reading as "=" -- identity rather than
                 # influence, which is what constitution is. Blue used to carry
-                # this and the weight ramp has taken blue, so the SHAPE carries
-                # it now and no hue is spent.
-                offs = ((-1, 1) if style.constitutive == "double" else (-1, 0, 1))
+                # this and the weight ramp has taken blue, so the shape carries
+                # it now; hue is a second channel on top rather than a
+                # replacement, because the two are independent questions.
+                offs, dots = _STRANDS[style.constitutive]
                 for s in offs:
                     strand = _offset(path, 0.030 * s)
                     ax.plot([p[0] for p in strand], [p[1] for p in strand],
-                            color=col, linewidth=0.85, alpha=al, zorder=1.5,
-                            solid_capstyle="round")
+                            color=col, linewidth=0.85 if len(offs) > 1 else 1.2,
+                            alpha=al, zorder=1.5, solid_capstyle="round",
+                            linestyle=CONSTIT_DOTS if dots else "solid",
+                            dash_capstyle="round")
                 ax.add_patch(FancyArrowPatch(path[-2], b, arrowstyle="-|>",
                                              mutation_scale=10, color=col,
                                              linewidth=0.9, alpha=al,
@@ -2106,17 +2140,20 @@ def _legend(ax, x, y, style, rows):
     def _constit(cx, cy):
         if style.constitutive == "arrow":
             ax.add_patch(FancyArrowPatch((cx, cy), (cx + 0.42, cy), arrowstyle="-|>",
-                                         mutation_scale=10, color=CONSTIT,
+                                         mutation_scale=10, color=_constit_colour(style),
                                          linewidth=1.25, shrinkA=0, shrinkB=0))
             return
-        if style.constitutive in ("double", "triple"):
-            offs = (-1, 1) if style.constitutive == "double" else (-1, 0, 1)
+        ccol = _constit_colour(style)
+        if style.constitutive in _STRANDS:
+            offs, dots = _STRANDS[style.constitutive]
             for s in offs:
                 ax.plot([cx, cx + 0.34], [cy + 0.030 * s, cy + 0.030 * s],
-                        color=CONSTIT, linewidth=0.85)
+                        color=ccol, linewidth=0.85 if len(offs) > 1 else 1.2,
+                        linestyle=CONSTIT_DOTS if dots else "solid",
+                        dash_capstyle="round")
             ax.add_patch(FancyArrowPatch((cx + 0.34, cy), (cx + 0.44, cy),
                                          arrowstyle="-|>", mutation_scale=10,
-                                         color=CONSTIT, linewidth=0.9,
+                                         color=ccol, linewidth=0.9,
                                          shrinkA=0, shrinkB=0))
             return
         ax.plot([cx, cx + 0.42], [cy, cy], color=CONSTIT, linewidth=1.15)

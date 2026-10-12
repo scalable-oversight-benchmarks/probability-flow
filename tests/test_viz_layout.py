@@ -562,3 +562,35 @@ def test_annotations_label_weighted_edges_and_never_a_constitutive_one():
     assert len(on) <= non_constitutive, (
         f"{len(on)} labels but only {non_constitutive} edges could carry one "
         f"-- something unweighted collected a label")
+
+
+def test_constitutive_shape_and_colour_are_independent_channels():
+    """Shape and hue answer different questions, so they are separate knobs:
+    "how many strands, dotted or not" and "what colour". The combination is the
+    point -- a double dotted green line is a legitimate answer and would not be
+    reachable if the modes were one enumeration.
+
+    Green is the one hue the drawing does not otherwise spend. It was ruled out
+    for WEIGHTS because green reads as "good" rather than "true"; a constitutive
+    edge carries no valence to misread, so that objection does not reach here.
+    """
+    _agg()
+    import pathlib
+
+    from probability_flow import from_json, viz
+
+    g = from_json(pathlib.Path("examples/speeding-camera.json").read_text())
+
+    for shape in list(viz._STRANDS) + ["arrow", "diamond", "brace"]:
+        for colour in ("neutral", "green"):
+            g.render(constitutive=shape, constitutive_colour=colour)
+
+    assert viz._constit_colour(viz.Style()) == viz.CONSTIT
+    assert viz._constit_colour(viz.Style(constitutive_colour="green")) \
+        == viz.CONSTIT_GREEN
+    # any colour, not only the two names
+    assert viz._constit_colour(viz.Style(constitutive_colour="#123456")) == "#123456"
+
+    # the dots must not be the gate's dash: both say "special", and they have
+    # to say different specials
+    assert viz.CONSTIT_DOTS[1][0] < 0.5, "the dots have become dashes"
