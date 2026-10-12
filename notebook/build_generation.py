@@ -254,10 +254,9 @@ py("""
 for v in g.variables:
     if isinstance(v, pf.Evidence):
         continue
-    truth = v.metadata["ground_truth"]
     q = v.metadata["implicit_prior"]
     mark = "  <- the hypothesis" if v is g.hypothesis else ""
-    print(f"{v.name:10} ground_truth={str(truth):5} implicit_prior={q}{mark}")
+    print(f"{v.name:10} cluster={v.metadata['cluster']:8} implicit_prior={q}{mark}")
 """)
 
 md("""
@@ -473,14 +472,11 @@ rows = []
 for v in g.variables:
     if not isinstance(v, pf.Evidence):
         continue
-    truth = v.about.metadata["ground_truth"]
-    rows.append((v.about.name, v.p_if, v.p_if_not, v.likelihood_ratio,
-                 truth, v.observed))
+    rows.append((v.about.name, v.p_if, v.p_if_not, v.likelihood_ratio, v.observed))
 
-print(f"{'node':10} {'p_if':>6} {'p_if_not':>9} {'LR':>8}  {'truth':>6} {'observed':>9}")
-for name, p1, p0, lr, truth, obs in rows:
-    flag = "" if (lr > 1) == (obs == truth) else "   <- misleading here"
-    print(f"{name:10} {p1:6.3f} {p0:9.3f} {lr:8.2f}  {str(truth):>6} {str(obs):>9}{flag}")
+print(f"{'node':10} {'p_if':>6} {'p_if_not':>9} {'LR':>8} {'observed':>9}")
+for name, p1, p0, lr, obs in rows:
+    print(f"{name:10} {p1:6.3f} {p0:9.3f} {lr:8.2f} {str(obs):>9}")
 """)
 
 # ===========================================================================
@@ -495,7 +491,6 @@ revealed subgraph, and the gap between them is what the benchmark measures.
 py("""
 A = g.hypothesis.posterior().p_true
 print(f"A = P(H | every observation) = {A:.4f}")
-print(f"ground truth for H          = {g.hypothesis.metadata['ground_truth']}")
 """)
 
 md("""
@@ -542,26 +537,38 @@ print("node but H, implicit priors written, acyclic.")
 """)
 
 md("""
-And the leak test. The world lives in node metadata, and the reveal game strips
-metadata when it builds the revealed subgraph — so it does not reach the judge.
-That strip is one line in another repo and nothing documents it as load-bearing.
-**This is the test that fires the day it changes.**
+### The ground-truth world is not in the document
+
+Generation samples a **world** — one joint assignment over every node — and each
+observation is drawn *from* it, which is what makes an observation a reading of
+something rather than a free-floating number. `p_if` is used when the node is
+true and `p_if_not` when it is false, so an instrument is wrong exactly as often
+as its two numbers say.
+
+That world is **not written into the document** (Alex, 2026-10-12). It used to sit
+in each node's `metadata`, where it survived only because the reveal game strips
+metadata when it builds the revealed subgraph — one undocumented line in another
+repo standing between the answer and the judge. Nothing downstream ever read it,
+so it was carrying that risk for no reader.
+
+It stays recoverable by anyone holding the spec and the seed, since generation is
+pure and seeded. `leaks_ground_truth` is kept as the regression guard — it answers
+"did anyone put it back", which would otherwise be silent, because a document
+carrying the world still validates and still infers correctly.
 """)
 
 py("""
 import json
 
 doc = json.loads(g.to_json())
-print("variables carrying the world in the full document:",
-      len(leaks_ground_truth(doc)))
+print("variables carrying the world:", leaks_ground_truth(doc) or "NONE")
+print("what a node's metadata holds now:",
+      [v.get("metadata") for v in doc["variables"] if v.get("metadata")][0])
 
 try:
     from debate_pipeline.causal_environment import CausalEnvironment
     env = CausalEnvironment(doc)
     env.reset()
-    revealed = [env._project_variable(v, set(env.revealed)) for v in doc["variables"]]
-    survived = leaks_ground_truth({"variables": revealed})
-    print("carrying it into the revealed subgraph:", survived or "NONE")
     print("A, via the reveal game:", round(env.true_posterior, 4))
 except ImportError:
     print("(debate-pipeline not importable here; skipping the reveal-game check)")

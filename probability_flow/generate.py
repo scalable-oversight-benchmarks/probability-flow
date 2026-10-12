@@ -19,7 +19,9 @@ is picked, which is why `anchor_rule` is a knob and not a constant.
 
 from __future__ import annotations
 
+import json
 import math
+import pathlib
 import random
 from dataclasses import dataclass
 
@@ -539,6 +541,44 @@ def _observe_evidence(graph, world, rng):
         var.observe(rng.random() < p_positive)
 
 
+def _generator_fingerprint():
+    """What code made this document, as unambiguously as the install allows.
+
+    Once the sampled world is no longer written into the document (see
+    `generate`), the seed is the ONLY record of it -- and a seed records nothing
+    unless the generator is pinned too, because `generate(seed=N)` yields a
+    different world whenever this module changes. It changed four times in the
+    five days to 2026-10-12.
+
+    The package version is always available but lags the branch: 1.3.0 has covered
+    the fan-in guard, growing and nesting gate components, the root-cluster
+    reservation and the definitional passes, so it cannot separate them. The commit
+    does, when the package runs from a checkout, so both are recorded and the sha
+    is the one to trust. Finding no sha is normal -- an installed wheel has no
+    repository -- and never interrupts generation.
+    """
+    from . import __version__
+
+    fingerprint = {"generator": "probability_flow.generate",
+                   "generator_version": __version__}
+    try:
+        import subprocess
+        here = pathlib.Path(__file__).resolve().parent
+        sha = subprocess.run(["git", "-C", str(here), "rev-parse", "--short", "HEAD"],
+                             capture_output=True, text=True, timeout=5)
+        if sha.returncode == 0 and sha.stdout.strip():
+            fingerprint["generator_commit"] = sha.stdout.strip()
+            dirty = subprocess.run(
+                ["git", "-C", str(here), "status", "--porcelain", "--", "generate.py"],
+                capture_output=True, text=True, timeout=5)
+            if dirty.returncode == 0 and dirty.stdout.strip():
+                # an uncommitted generator makes the sha a lie on its own
+                fingerprint["generator_dirty"] = True
+    except Exception:                      # no git, no repo, no checkout -- fine
+        pass
+    return fingerprint
+
+
 def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
     """One benchmark item: a causal graph with a hypothesis, observations and a
     recorded ground-truth world. Pure and seeded.
@@ -590,9 +630,16 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
 
     graph.hypothesis = hypothesis
 
+    # The world is sampled but NOT written into the document (Alex, 2026-10-12).
+    # It is what makes each observation a reading OF something -- see
+    # `_observe_evidence` -- and nothing downstream ever read the stored field, so
+    # keeping it only put the one value that must never reach the judge into the
+    # document for no reader. It stays recomputable -- generation is pure and
+    # seeded, and the seed is in `graph.metadata` -- but recomputing it needs the
+    # SPEC too, which is the caller's and is not stored. Nobody has asked for that
+    # and storing it would be its own decision, so this is recorded rather than
+    # fixed: the world is recoverable by whoever still holds the spec.
     world = _sample_world(graph, rng)
-    for node, truth in world.items():
-        node.metadata["ground_truth"] = bool(truth)
 
     # virtual evidence on every node EXCEPT the hypothesis -- it is what we infer
     for node in list(graph.variables):
@@ -606,7 +653,7 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
         observation.metadata["cluster"] = node.metadata["cluster"]
     _observe_evidence(graph, world, rng)
 
-    graph.metadata.update(seed=seed, generator="probability_flow.generate")
+    graph.metadata.update(seed=seed, **_generator_fingerprint())
     check_reveal_legal(graph)
     return graph
 
@@ -690,6 +737,16 @@ def check_reveal_legal(graph: CausalGraph) -> None:
                 )
         elif not v.has_evidence:
             raise GenerationError(f"{v.name!r} carries no virtual evidence; see §7.3.1")
+
+    # 9b. the ground-truth world is never written into the document at all
+    leaked = leaks_ground_truth(json.loads(graph.to_json()))
+    if leaked:
+        raise GenerationError(
+            f"the ground-truth world reached the document on {leaked}. It used to "
+            "live in node metadata and survive only because the reveal game strips "
+            "metadata -- one undocumented line in another repo. It is now simply "
+            "not written, so this is a generator bug rather than a leak"
+        )
 
     # 9. implicit priors are written, never left to the reveal game's default
     for v in real:

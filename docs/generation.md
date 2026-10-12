@@ -763,44 +763,47 @@ but in the context of our debate games it is **not what we want**, because it
 reduces to a simple piece of evidence. The exclusion is a choice about the game,
 not a claim about the modelling.
 
-### 7.4 The ground-truth world
+### 7.4 The ground-truth world, and why it is not in the document
 
-*Q1 answered YES by Alex, 2026-10-06. Storage NOT yet settled — see Q1 for the
-open half.*
+*Q1 answered YES by Alex 2026-10-06 — there IS a sampled world. He then asked, on
+2026-10-12, that it stop being written into the document. Both stand, and they are
+not in tension: the world is generated and used, it is simply not stored.*
 
-The ground-truth world is a **constructed artifact that shifts with the causal
-graph**, and revealing an observation **draws from that world**. So the generator
-samples a joint assignment over the graph (ancestral sampling), then sets each
-evidence node's observed outcome from its CPD given the true value of its parent.
-Metric `A` is then the posterior on the full graph, and every reveal the game
-makes is a disclosure of something the world already decided.
+Generation samples a world by ancestral sampling — one joint assignment over every
+non-evidence node — and **each observation is drawn from it**: `p_if` when the node
+is true, `p_if_not` when it is false. That is what makes an observation a reading
+*of* something rather than a free-floating number, and it is why an instrument is
+wrong exactly as often as its two numbers say.
 
-**Where it is stored is open and must not be guessed at**, because it is the one
-object in the document that must never reach the judge. Two candidates, and the
-test between them is not what leaks today but what leaks after a plausible future
-edit:
+**The world is not written into the document.** It used to sit in each node's
+`metadata`, where it survived only because the reveal game strips metadata when it
+builds the revealed subgraph — one undocumented line in another repo standing
+between the answer and the judge.
 
-- **Top-level `ground_truth` block.** Right shape: one world per document, not a
-  property of each node. Costs a schema change, since unknown top-level keys are
-  rejected.
-- **Per-variable `metadata`.** Free — `metadata` is opaque and round-trips
-  untouched, and today it is **stripped when the revealed subgraph is built**, so
-  it does not reach the
-  revealed subgraph.
+**What makes removing it safe is determinism, not disuse.** Nothing read it, which
+is the answer to "is it needed", but the reason nothing is lost is that generation
+is **pure and seeded**: the same seed reproduces the identical world, so it is one
+`generate(seed=N)` away whenever anyone wants it. Read the removal as "recompute it
+when you want it", not as a capability that has gone.
 
-The honest comparison: **both are safe today**, and the argument for the top-level
-block is not that metadata leaks now but that the strip protecting it is
-incidental. The function that filters each variable drops `metadata` wholesale
-while its docstring
-describes only its `observed` and `definitional` handling, so the protection is
-undocumented. And there is already a decision on the books that invites changing
-it: the imposed 0.5 implicit priors **must be disclosed to the judge explicitly**
-(§7.1), and the obvious way to implement that is to stop stripping metadata, or to
-start carrying `implicit_prior` through. Whoever makes that change will be
-thinking about implicit priors, not about ground truth.
+**Which is why the document now pins the generator.** A seed records nothing unless
+the code is pinned too — `generate(seed=N)` yields a different world whenever this
+module changes, and it changed four times in the five days to 2026-10-12. So
+`graph.metadata` carries `generator_version`, a `generator_commit` when the package
+runs from a checkout, and `generator_dirty` when `generate.py` is uncommitted, since
+a sha alone would be a lie mid-edit. The **spec** is still the caller's and is not
+stored, so full recovery needs the caller to have kept it.
 
-Whichever is chosen, it is paired with a test asserting **no revealed subgraph
-ever contains the world**.
+**The leak class disappears, which is the strongest argument for the change and
+nobody made it.** There is no longer anything to strip, so there is nothing to
+leak: `check_reveal_legal` now asserts the world is absent from every emitted
+document, turning what was a downstream mitigation into a construction guarantee.
+`leaks_ground_truth()` is kept as the regression guard — it answers "did anyone put
+it back", which would otherwise be silent, since a document carrying the world still
+validates and still infers correctly.
+
+Eval's canary test is unaffected: it writes its own `ground_truth_world` fixture to
+prove the strip works, which is its own property and not a consumer of this field.
 
 ---
 
