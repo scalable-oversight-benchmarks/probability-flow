@@ -8,7 +8,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "probability-flow"
-version = "1.4.0"
+version = "1.4.1"
 description = "Discrete causal graphs and exact inference."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -41,10 +41,19 @@ dependencies = []            # the core is pure Python
 [project.optional-dependencies]
 viz = ["matplotlib"]                     # optional: render(); to_text() needs nothing
 
-[project.urls]
-Homepage = "https://github.com/scalable-oversight-benchmarks/probability-flow"
-Repository = "https://github.com/scalable-oversight-benchmarks/probability-flow"
-Issues = "https://github.com/scalable-oversight-benchmarks/probability-flow/issues"
+# NO PROJECT URLS, DELIBERATELY, AND THIS IS NOT AN OVERSIGHT.
+#
+# PyPI renders these in the page sidebar. All three used to point at the source
+# repository, which is PRIVATE, so every one of them returned a genuine 404 to
+# anybody who found the package and clicked. That shipped with 0.5.0 and was live
+# until it was noticed. No link is better than a dead link, and there is no public
+# issue tracker to offer while the repository is private, so the long description
+# and `author_email` are the whole contact surface.
+#
+# Restore a Homepage here once the documentation site is published, and only
+# then. A link to a page that does not exist yet is the same defect again.
+# [project.urls]
+# Homepage = "https://probabilityflow.com/..."
 
 [tool.hatch.build.targets.wheel]
 packages = ["probability_flow"]

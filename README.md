@@ -1,13 +1,23 @@
 # probability-flow
 
-Discrete **causal graphs** and exact inference.
+Discrete **causal graphs** and exact inference, in pure Python with no
+dependencies.
 
-This is the `v1` rewrite. It shares a repository with the 0.x line but no code:
-the ASPIC argumentation layer, the argument generator, the belief-propagation
-solvers and the metrics package are all gone from this branch. The 0.x tree is
-still on `main` if you want to refer back to it.
+```bash
+pip install probability-flow
+```
 
-## The milestone
+You write an argument down as a graph of propositions. Each proposition says how
+it depends on its parents. The library answers what any of them is worth, given
+everything or given only part of it.
+
+Nothing here is approximate. Three engines, all exact, and you do not normally
+choose between them.
+
+**Versions below 1.0 on the index are a different library** and share no code with
+this one. If you installed `probability-flow` before 1.4.0, see `CHANGELOG.md`.
+
+## Start here
 
 Define a causal graph, observe some variables, and ask for a posterior.
 

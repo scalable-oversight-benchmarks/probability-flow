@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The PyPI page's three sidebar links were dead.** `Homepage`, `Repository` and
+  `Issues` all pointed at the source repository, which is private, so every one
+  returned a 404 to anyone who found the package and clicked. That shipped with
+  0.5.0 and was live until it was noticed. They are removed rather than
+  redirected, because no link beats a dead link and there is no public issue
+  tracker to offer while the repository is private. The long description and the
+  author's email are the contact surface. A homepage goes back when there is a
+  documentation site to point it at.
+- **The README had no install instruction**, which is the first thing the page it
+  renders on is for. It also opened on three sentences about this project's own
+  branch layout, which says nothing to somebody who has just installed the
+  package and cannot see the repository. It now opens with what the library does,
+  how to install it, and a note that versions below 1.0 are a different library.
+- A refusal that names the missing edge when a gate source has no edge of its own.
+  Declaring a gate puts the source in the CPD's input list and does not draw its
+  edge, and the error used to state the two sets without saying which call closed
+  the gap.
+
+### Note
+
+Regenerating the shipped documents is part of a version bump, even a patch one.
+The emitter stamps the current version into every document it writes, so the two
+worked examples are rewritten whenever the version moves. Reading a shipped
+document and writing it back is a textual no-op, and that property is worth the
+churn, but it is churn.
+
 ## 1.4.0 (2026-10-12)
 
 The first release of the 1.x line. **PyPI currently serves 0.5.0**, which is the
