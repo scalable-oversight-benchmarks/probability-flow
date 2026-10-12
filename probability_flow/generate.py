@@ -35,6 +35,10 @@ __all__ = ["StructureSpec", "GraphSpec", "generate", "generate_batch",
            "check_reveal_legal", "GenerationError"]
 
 
+#: the logical families that take a threshold `k` as their first argument
+_COUNTED = (logical.AtLeast, logical.Exactly, logical.AtMost)
+
+
 class GenerationError(RuntimeError):
     """A graph could not be built to spec within the attempt budget."""
 
@@ -104,10 +108,23 @@ class GraphSpec:
     definitional_prob: float = 0.0
     #: Definitional nodes get their own CPD parameters, not the ordinary ones.
     definitional_leak_range: tuple[float, float] = (0.0, 0.02)
-    #: Weights over `logical.And | Or | AtLeast | Exactly | AtMost`.
-    definitional_operators: tuple[tuple[str, float], ...] = (
-        ("and", 0.40), ("or", 0.30), ("at_least", 0.15),
-        ("exactly", 0.10), ("at_most", 0.05))
+
+    #: Which logical CPDs a definitional node may draw, as the CLASSES
+    #: themselves. A sequence is sampled uniformly; a dict gives the weights::
+    #:
+    #:     definition_cpds = [logical.And, logical.Or]            # a coin flip
+    #:     definition_cpds = {logical.And: 0.7, logical.Or: 0.3}  # weighted
+    #:
+    #: (Classes are hashable, so they key a dict perfectly well.)
+    #:
+    #: The default is the coin flip between two that Alex described. The counted
+    #: operators -- `AtLeast`, `Exactly`, `AtMost` -- are usable and NOT in the
+    #: default, because each is degenerate at some `k`: `Exactly(n)` IS `And`,
+    #: `AtLeast(1)` IS `Or`, and `AtMost(k >= n)` is constantly true, so the node
+    #: carries no information at all. Putting one in the list draws it with a `k`
+    #: uniform over the constituents and no feasibility check, so a caller who
+    #: wants them should expect some degenerate draws until that is settled.
+    definition_cpds: object = (logical.And, logical.Or)
 
     #: numbers
     prior_range: tuple[float, float] = (0.1, 0.6)
@@ -140,6 +157,30 @@ class GraphSpec:
             )
         if not self.structures:
             raise ValueError("a graph needs at least one structure")
+        families = (list(self.definition_cpds) if not isinstance(self.definition_cpds, dict)
+                    else list(self.definition_cpds))
+        if not families:
+            raise ValueError(
+                "definition_cpds is empty, so a definitional node would have no CPD "
+                "to draw; give at least one logical family or set definitional_prob "
+                "to 0.0"
+            )
+        for family in families:
+            if not (isinstance(family, type) and issubclass(family, logical.Logical)):
+                raise ValueError(
+                    f"definition_cpds takes logical CPD CLASSES, not {family!r}. A "
+                    "definitional node's parents constitute it, and only the logical "
+                    "families express that; pass e.g. probability_flow.logical.And"
+                )
+        if isinstance(self.definition_cpds, dict):
+            for family, weight in self.definition_cpds.items():
+                if weight < 0:
+                    raise ValueError(
+                        f"weight for {family.__name__} is {weight}; weights are "
+                        "relative and may not be negative"
+                    )
+            if sum(self.definition_cpds.values()) <= 0:
+                raise ValueError("definition_cpds weights sum to zero")
 
 
 # --------------------------------------------------------------------------
@@ -434,19 +475,18 @@ def _definitional_cpd(var, rng, spec):
     """
     over = list(var.parents)
     leak = rng.uniform(*spec.definitional_leak_range)
-    names, weights = zip(*spec.definitional_operators)
-    operator = rng.choices(names, weights=weights)[0]
-    k = rng.randint(1, len(over))
 
-    if operator == "and":
-        return logical.And(over=over, leak=leak)
-    if operator == "or":
-        return logical.Or(over=over, leak=leak)
-    if operator == "at_least":
-        return logical.AtLeast(k, over=over, leak=leak)
-    if operator == "exactly":
-        return logical.Exactly(k, over=over, leak=leak)
-    return logical.AtMost(k, over=over, leak=leak)
+    choices = spec.definition_cpds
+    if isinstance(choices, dict):
+        families = list(choices)
+        family = rng.choices(families, weights=[choices[f] for f in families])[0]
+    else:
+        family = rng.choice(list(choices))      # a bare sequence is uniform
+
+    if family in _COUNTED:
+        # AtLeast / Exactly / AtMost take a threshold; the others do not.
+        return family(rng.randint(1, len(over)), over=over, leak=leak)
+    return family(over=over, leak=leak)
 
 
 def _assign_cpd(var, rng, spec, graph, gated, definitional=False):

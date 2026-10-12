@@ -588,11 +588,26 @@ and 0 definitional nodes with one parent, over 200 graphs. But at the settings t
 — 257 `And` and 229 `Or`. So it was unreachable in the benchmark configuration and
 common in exactly the two places the graphs get looked at.
 
-Still open, and deliberately not built: `AtLeast(k)`, `Exactly(k)` and `AtMost(k)`
-need their own feasibility conditions against fan-in rather than a shared floor of
-two — `Exactly(1)` over one parent is that parent, `AtMost(0)` is its negation.
-Whether those three operators stay in the draw at all is with Alex, so building
-conditions for them now may be building for operators that are about to be zeroed.
+**Which logical families a definitional node may draw is a parameter**
+(`definition_cpds`, Alex 2026-10-12). It takes the **classes themselves**, as a
+sequence sampled uniformly or a dict of weights — classes are hashable, so they key
+a dict perfectly well:
+
+    definition_cpds = [logical.And, logical.Or]            # a coin flip
+    definition_cpds = {logical.And: 0.7, logical.Or: 0.3}  # weighted
+
+**The default is `(logical.And, logical.Or)`** — the coin flip between two Alex
+described. That settles the open question about the counted operators by *not
+drawing them by default* rather than by removing them, which is the same
+keep-the-parameter-default-it-to-zero shape he and Chatrik chose for the noisy
+knobs.
+
+`AtLeast`, `Exactly` and `AtMost` remain usable and are deliberately out of the
+default, because each is degenerate at some `k`: `Exactly(n)` **is** `And`,
+`AtLeast(1)` **is** `Or`, and `AtMost(k >= n)` is constantly true, so the node
+carries no information at all. A caller who adds one gets a `k` drawn uniformly over
+the constituents with **no feasibility check**, so some draws will be degenerate
+until that is settled.
 
 How much it currently costs, so the decision has a number: over 120 seeds **26 of
 124** definitional CPDs (21%) are degenerate or a duplicate of a simpler operator.
