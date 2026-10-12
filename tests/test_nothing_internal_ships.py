@@ -27,6 +27,8 @@ import pathlib
 import re
 import tomllib
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 #: Faces a reader. Must be clean.
@@ -96,6 +98,49 @@ def test_an_internal_document_is_not_in_the_SHIPPING_SET():
             f"carries {parent!r}, so it would ship. Name the public documents "
             "individually instead, or move this one out of docs/."
         )
+
+
+def test_an_internal_document_is_EXCLUDED_FROM_THE_DOCS_SITE():
+    """The site is public where the repository is private, so this exclusion is
+    the only thing between a working document and a stranger.
+
+    Parsed out of mkdocs.yml rather than trusted, and parsed without a YAML
+    dependency: `exclude_docs` is a block scalar of one path per line, so the
+    lines are the list. mkdocs reads every file in `docs_dir` whether the nav
+    mentions it or not, which is the trap this guards: leaving a page out of
+    `nav` does NOT stop it being built and served at its own URL.
+    """
+    text = (ROOT / "mkdocs.yml").read_text()
+    assert "exclude_docs:" in text, "mkdocs.yml has no exclude_docs block"
+    block = text.split("exclude_docs:", 1)[1].split("\n", 1)[1]
+    excluded = set()
+    for line in block.split("\n"):
+        if not line.startswith("  ") or not line.strip():
+            break
+        excluded.add(line.strip())
+
+    for rel in INTERNAL:
+        name = rel.split("/", 1)[1] if "/" in rel else rel
+        assert name in excluded, (
+            f"{rel} is internal and mkdocs.yml does not exclude {name!r}, so the "
+            f"site would publish it. exclude_docs currently lists: "
+            f"{sorted(excluded)}"
+        )
+
+
+def test_the_BUILT_SITE_carries_nothing_internal():
+    """The strongest form of the check, and skipped rather than faked when the
+    site has not been built. Scanning sources misses anything a theme or a plugin
+    pulls in; scanning the output does not."""
+    site = ROOT / "site"
+    if not site.exists():
+        pytest.skip("site/ not built. `mkdocs build` first.")
+    problems = []
+    for page in sorted(site.rglob("*.html")):
+        hits = _scan(page.read_text(errors="replace"))
+        if hits:
+            problems.append(f"{page.relative_to(site)}: {hits[:4]}")
+    assert not problems, "the built site names internal machinery:\n  " + "\n  ".join(problems)
 
 
 def test_the_internal_list_is_not_quietly_empty():

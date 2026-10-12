@@ -1,0 +1,85 @@
+site_name: probability-flow
+site_description: Discrete causal graphs and exact inference.
+site_url: https://scalable-oversight-benchmarks.github.io/probability-flow/
+repo_url: https://github.com/scalable-oversight-benchmarks/probability-flow
+edit_uri: ""
+
+# The markdown already in the repository, rather than a copy of it. One source
+# for each claim is the whole reason this project keeps finding stale prose, so
+# the site reads `docs/` directly and nothing is duplicated to build it.
+docs_dir: docs
+
+# NOT EVERY DOCUMENT IN `docs/` IS FOR A READER OUTSIDE THIS PROJECT, and the
+# site is public where the repository is not, so an exclusion here is the only
+# thing standing between a working document and a stranger.
+#
+# `generation.md` is a record of how the generator's parameters were decided. It
+# names people as the source of decisions and cites internal material a reader
+# cannot resolve, so it stays internal, and `generating-graphs.md` is the page
+# written for a reader instead.
+#
+# `tests/test_nothing_internal_ships.py` asserts this list covers everything on
+# its own INTERNAL list, so adding a working document to `docs/` without
+# excluding it here fails the suite rather than publishing it.
+exclude_docs: |
+  generation.md
+  engine-decisions.md
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Dark
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Light
+
+hooks:
+  - hooks/stage_notebooks.py
+
+plugins:
+  - search
+  # RENDERED, NOT RE-EXECUTED. `execute: false` is the point: the committed
+  # notebook already holds the outputs it was run with, and re-executing at build
+  # time updates what the notebook COMPUTED without touching what its prose
+  # CLAIMS, which is how a page ends up with correct numbers under a false
+  # sentence. The suite is what keeps the two in step.
+  - mkdocs-jupyter:
+      execute: false
+      include_source: true
+      ignore_h1_titles: true
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+  - pymdownx.inlinehilite
+  - pymdownx.details
+
+nav:
+  - What this is: index.md
+  - The formalism: cheat-sheet.md
+  - Tutorial: tutorial.ipynb
+  - Format reference: causal-graph-format.md
+  - Drawing a graph: rendering.md
+  - Generating graphs: generating-graphs.md

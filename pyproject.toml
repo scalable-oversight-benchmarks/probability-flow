@@ -83,6 +83,14 @@ known-first-party = ["probability_flow"]
 # installed this one, so `uv run ruff check` failed and the two matplotlib viz
 # tests silently SKIPPED -- exactly what a collaborator got from the README.
 [dependency-groups]
+# Its own group rather than part of `dev`, because the site is the only thing
+# that needs it and `uv sync` should not pull a theme to run the tests. CI asks
+# for it explicitly in the docs job.
+docs = [
+    "mkdocs",
+    "mkdocs-material",
+    "mkdocs-jupyter",
+]
 dev = [
     "pytest>=9.0.3",
     "ruff",

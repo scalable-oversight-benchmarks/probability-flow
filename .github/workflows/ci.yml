@@ -35,3 +35,19 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: uv sync
       - run: uv run pytest -q
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      # --strict, so a broken link fails the build rather than shipping a dead
+      # one. That is how the README came to carry two links that resolved in the
+      # repository and nowhere else.
+      - run: uv run --group docs mkdocs build --strict
+      # The site is public where the repository is private, so the exclusion of
+      # the internal working documents is load-bearing. Scan the OUTPUT, not the
+      # sources: a theme or a plugin can pull in what a source scan misses.
+      - run: uv run --group docs pytest tests/test_nothing_internal_ships.py -q

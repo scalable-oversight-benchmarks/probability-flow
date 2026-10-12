@@ -22,3 +22,12 @@ figures/
 # section requires an actual file on disk. An artifact of executing the
 # notebook, not an input to it.
 notebook/sidewalk.json
+
+# Staged into docs/ at site-build time by hooks/stage_notebooks.py. The one copy
+# that is not generated lives in notebook/, beside the builder that makes it.
+docs/tutorial.ipynb
+docs/examples/
+
+# mkdocs output
+site/
+.cache/
