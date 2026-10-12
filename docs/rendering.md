@@ -100,6 +100,15 @@ attaches to the leading face, one that runs mostly across it attaches radially,
 and everything between interpolates. A hard switch at some angle produced
 spaghetti at the boundary.
 
+**Nothing made of text sets the figure's size.** The drawing sets the width;
+the legend wraps to it, and so does the title. Both had the bug once in opposite
+directions — the legend widened the figure to fit itself (a six-entry legend
+made speeding-camera twice as wide as its own drawing), and the title ran off
+both sides and was clipped, which is silent because text is drawn in points and
+no part of the layout notices. A graph's `name` is the default heading and names
+are sentences, so this is the common case, not the corner one. The one thing
+that can still widen the figure is a single word too long to wrap.
+
 A **gated edge is the one exception to curving.** Its final leg is straight,
 because the switch is built along that leg — the pole, both contacts and both
 throws are measured off its direction, so it has to be a real segment and not one

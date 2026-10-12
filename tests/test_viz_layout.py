@@ -422,3 +422,43 @@ def test_the_bubble_keeps_left_and_the_badge_keeps_right():
         assert gl + gw <= bl, (
             f"{name}: the bubble ends at {gl + gw:.2f} but the badge starts at "
             f"{bl:.2f} -- they overlap")
+
+
+def test_a_long_title_wraps_instead_of_running_off_the_figure():
+    """A graph's own `name` is the default heading, and names are sentences.
+
+    The title was drawn as ONE line at any length, centred inside an axes whose
+    width the drawing had already fixed, so a long one ran off both sides and
+    was silently clipped -- silent because text is drawn in points and nothing
+    about the layout notices. The legend had the sibling bug in the other
+    direction, widening the figure to fit itself.
+
+    A single word longer than the drawing cannot be wrapped, so the figure is
+    allowed to give way there rather than clip it.
+    """
+    _agg()
+    import pathlib
+
+    from probability_flow import from_json, viz
+
+    g = from_json(pathlib.Path("examples/speeding-camera.json").read_text())
+    size = viz.Style().fontsize + 3.0
+    long_title = ("Did the camera record a violation, given that the "
+                  "calibration had expired and the limit on that stretch was "
+                  "thirty miles per hour?")
+
+    short = g.render(title="Short")
+    assert viz.text_width(long_title, size) > (short.get_xlim()[1]
+                                               - short.get_xlim()[0]), (
+        "the probe title is not actually wider than the drawing, so this test "
+        "could not catch the bug it exists for")
+
+    for title in (long_title, "Short", "Pneumonoultramicroscopicsilicovolcanoconiosis" * 2):
+        ax = g.render(title=title)
+        x0, x1 = ax.get_xlim()
+        drawn = [t.get_text() for t in ax.texts if t.get_text() in title
+                 or t.get_text() in title.split()]
+        lines = viz.wrap_to_width(title, size, max(x1 - x0, 3.2))
+        assert all(viz.text_width(ln, size) <= (x1 - x0) + 1e-6 for ln in lines), (
+            f"{title[:30]!r}: a title line is wider than the figure")
+        assert drawn, "the title was not drawn at all"

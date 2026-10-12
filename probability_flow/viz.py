@@ -1491,7 +1491,18 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                 by1 = max(by1, pos[id(v)][1] + box[id(v)][1] / 2 + bh / 2 + 0.04)
                 by0 = min(by0, pos[id(v)][1] - box[id(v)][1] / 2 - bh / 2 - 0.04)
 
-    head_h = (style.fontsize + 3.0) * LINEH_FACTOR / 72.0 + 0.22 if heading else 0.0
+    # THE TITLE WRAPS TO THE DRAWING, like the legend. It was one line at any
+    # length, drawn centred inside an axes whose width the drawing had already
+    # fixed, so a long one ran off both sides and was silently clipped -- a
+    # graph's own `name` is the default heading, and names are sentences. The
+    # legend's sibling bug widened the figure instead; this one hid text.
+    head_size = style.fontsize + 3.0
+    head_lineh = head_size * LINEH_FACTOR / 72.0
+    head_lines = (wrap_to_width(heading, head_size, max(bx1 - bx0, 3.2))
+                  if heading else [])
+    head_w = max((text_width(ln, head_size) for ln in head_lines), default=0.0)
+    title_h = len(head_lines) * head_lineh
+    head_h = title_h + 0.22 if head_lines else 0.0
     if scene.no_belief and style.show_prob != "none":
         head_h += (style.fontsize - 1.8) * LINEH_FACTOR / 72.0 + 0.10
     used = {k for _u, _v, k, d in scene.edges if d or not style.hide_inert_gate_edge}
@@ -1504,7 +1515,9 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
         _legend_plan(style, max(bx1 - bx0 - 0.30, 3.2), **legend_on)
         if style.legend else ([], 0.0, 0.0))
     x0 = bx0 - 0.34
-    x1 = max(bx1 + 0.34, x0 + 0.34 + leg_w + 0.30)
+    # a single word longer than the drawing cannot be wrapped, so the figure
+    # gives way rather than clipping it
+    x1 = max(bx1 + 0.34, x0 + 0.34 + leg_w + 0.30, x0 + 0.34 + head_w + 0.34)
     y0, y1 = by0 - 0.30 - leg_h, by1 + 0.26 + head_h
 
     if ax is None:
@@ -1526,11 +1539,11 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     # premise is false for exactly the callers who compose figures.
     ax.set_aspect("equal", adjustable="box")
     ax.axis("off")
-    if heading:
-        ax.text((x0 + x1) / 2, y1 - 0.20, heading, fontsize=style.fontsize + 3.0,
-                color=INK, ha="center", va="top")
+    for i, line in enumerate(head_lines):
+        ax.text((x0 + x1) / 2, y1 - 0.20 - i * head_lineh, line,
+                fontsize=head_size, color=INK, ha="center", va="top")
     if scene.no_belief and style.show_prob != "none":
-        ax.text((x0 + x1) / 2, y1 - 0.20 - head_h * 0.72, scene.no_belief,
+        ax.text((x0 + x1) / 2, y1 - 0.20 - title_h, scene.no_belief,
                 fontsize=style.fontsize - 1.8, color="#8a929a", ha="center", va="top")
 
     # WHAT WE WERE TOLD, as against what was inferred. A node pinned by an
