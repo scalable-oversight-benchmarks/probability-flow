@@ -6,6 +6,10 @@ The first release of the 1.x line. **PyPI currently serves 0.5.0**, which is the
 0.x library, so anyone who has installed `probability-flow` before today has a
 different package than this one. Read the next section before upgrading.
 
+There is no 1.0, 1.1, 1.2 or 1.3, on the index or as a tag. Those numbers existed
+only as in-development version strings, so the only upgrade available is 0.5.0 to
+1.4.0.
+
 ### If you are coming from 0.5.0
 
 This shares a repository with the 0.x line and no code. The ASPIC argumentation
