@@ -1,0 +1,1460 @@
+{
+  "format": "probability-flow/causal-graph",
+  "version": "1.3.0",
+  "name": "Did the boy stab his father?",
+  "hypothesis": "v6",
+  "produced_by": {
+    "library": "probability-flow 1.3.0",
+    "generator": "examples/twelve_angry_men.py",
+    "source": "Reginald Rose, Twelve Angry Men (1957); quotations per 12AM_ARGUMENT_EXTRACTION.md"
+  },
+  "variables": [
+    {
+      "id": "v0",
+      "name": "The father hit the boy twice at eight o'clock that evening",
+      "description": "Heard by the neighbours across the hall, who also saw the boy walk angrily out of the house. A parent of the motive AND of the state that destroys the alibi: one agreed fact cutting both ways."
+    },
+    {
+      "id": "v1",
+      "name": "The boy grew up in the slums, among people who settle things with knives",
+      "description": "Agreed by everyone, and read in opposite directions by the 10th Juror and the 5th. Parent of two different latents, which is why it moves the verdict two ways at once."
+    },
+    {
+      "id": "v2",
+      "name": "The boy is the kind of person who settles things with a knife",
+      "description": "LATENT, never observed. The record is its effect and the stabbing would be its other effect. What a propensity argument is actually about."
+    },
+    {
+      "id": "v3",
+      "name": "The boy has a record of violence",
+      "description": "Children's Court at ten, reform school at fifteen, mugging, twice picked up for knife fighting. An EFFECT of the disposition, and partly of the neighbourhood by itself -- which is what lets the upbringing explain some of it away."
+    },
+    {
+      "id": "v4",
+      "name": "The boy had used a switchblade often enough to know how it is held",
+      "description": "LATENT. The 5th Juror does not testify about the boy; he testifies about what growing up there teaches you, so this is inferred from the upbringing rather than seen."
+    },
+    {
+      "id": "v5",
+      "name": "The boy was in a fury at his father",
+      "description": "His state of mind that evening, and the cause the shout and the killing have in common -- which is why the shout is evidence about the killing only through here. 'I can't see two slaps in the face provoking him into committing murder.'"
+    },
+    {
+      "id": "v6",
+      "name": "The boy stabbed his father",
+      "description": "The claim under debate."
+    },
+    {
+      "id": "v7",
+      "name": "The father was an ex-convict, a losing gambler and a bar fighter",
+      "description": "'A tough, cruel, primitive kind of man who never held a job for more than six months in his life.' Undisputed background, and the 8th Juror's reason for thinking there were other candidates."
+    },
+    {
+      "id": "v8",
+      "name": "Somebody other than the boy stabbed him",
+      "description": "LATENT, with everyone who is not the boy folded into one node -- the modelling choice to argue with here."
+    },
+    {
+      "id": "v9",
+      "name": "Exactly one of them stabbed him",
+      "description": "Constituted by the two suspects, not caused by them. Observed true: the police found the father with a knife in his chest.",
+      "definitional": true
+    },
+    {
+      "id": "v10",
+      "name": "An elevated train was passing the window at that moment",
+      "description": "LATENT. The hinge of the play: what the woman claims to have seen through, and what the old man could not have heard over."
+    },
+    {
+      "id": "v11",
+      "name": "She placed the stabbing in the windows of the last two cars",
+      "description": "Her own testimony, and the 8th Juror's lever. An effect of there being a train at all."
+    },
+    {
+      "id": "v12",
+      "name": "An el train at medium speed takes ten seconds to pass a given point",
+      "description": "The one thing the 8th Juror actually establishes in the room. The 6th Juror, who has just spent three days painting an apartment over an el line, supplies the rest."
+    },
+    {
+      "id": "v13",
+      "name": "He heard the shout and the body fall a split second apart",
+      "description": "The old man's own testimony, recited by the 3rd Juror on the first ballot as part of the case FOR guilt."
+    },
+    {
+      "id": "v14",
+      "name": "The el was roaring past his window when the shout was made",
+      "description": "Constituted by three facts already in evidence. The argument is an arithmetic one and its rows are exactly 0 and 1 -- which is also why the node must exist in the graph before anybody speaks, since what the 8th Juror reveals is only the ten seconds.",
+      "definitional": true
+    },
+    {
+      "id": "v15",
+      "name": "The boy shouted 'I'm going to kill you'",
+      "description": "Caused by the fury, not by the killing. 'How many times has each of us used it? Probably hundreds.' The 3rd Juror shouts it at the 8th before the play is over."
+    },
+    {
+      "id": "v16",
+      "name": "The old man has been defeated by life and goes unheard",
+      "description": "LATENT. 'A mild, gentle old man, long since defeated by life.' Demoted from my earlier version: the play's own defeater for his testimony is honest error, not vanity, so this carries a small term and not the argument."
+    },
+    {
+      "id": "v17",
+      "name": "The old man has been defeated by life and goes unheard:the 9th Juror reads the man",
+      "description": "His clothes, his walk, the way he had to be helped into the chair. One juror in twelve drew the inference, which is about the strength the channel should carry.",
+      "evidence_for": "v16",
+      "label": "the 9th Juror reads the man"
+    },
+    {
+      "id": "v18",
+      "name": "The old man lives in the second-floor flat directly beneath",
+      "description": "On the record from the first morning: it is how he is a witness at all, and an effect of the circumstance."
+    },
+    {
+      "id": "v19",
+      "name": "A stroke last year left the old man dragging one leg",
+      "description": "LATENT: the condition, as against the walk the jury watched. He is seventy, takes pills when excited, and had to be helped into the witness chair."
+    },
+    {
+      "id": "v20",
+      "name": "A stroke last year left the old man dragging one leg:the walk to the witness chair",
+      "description": "Watched by twelve men for three days, and still a sign rather than a diagnosis.",
+      "evidence_for": "v19",
+      "label": "the walk to the witness chair"
+    },
+    {
+      "id": "v21",
+      "name": "He cannot cross a room much faster than a foot a second",
+      "description": "LATENT, and thresholded on purpose: paired with the distance below, the conjunction is exactly the fifteen-second claim."
+    },
+    {
+      "id": "v22",
+      "name": "He cannot cross a room much faster than a foot a second:the 8th Juror paces it out in forty-two seconds",
+      "description": "Shuffling, dragging one leg, on a jury-room floor, at a speed he is guessing at -- and the 11th Juror says it was still quicker than the old man managed in court. A fallible instrument, not a measurement.",
+      "evidence_for": "v21",
+      "label": "the 8th Juror paces it out in forty-two seconds"
+    },
+    {
+      "id": "v23",
+      "name": "It is fifty-five feet from his bed to the front door",
+      "description": "Twelve feet to the bedroom door and forty-three feet six down the hall, off the apartment diagram the 8th Juror asks for. A court exhibit, so it is clamped."
+    },
+    {
+      "id": "v24",
+      "name": "He could not have reached the front door in fifteen seconds",
+      "description": "'He had to get up out of bed, walk twelve feet, open the bedroom door, walk forty-three feet and open the front door -- all in fifteen seconds.' Constituted by a speed and a distance.",
+      "definitional": true
+    },
+    {
+      "id": "v25",
+      "name": "The old man wanted, for once, to be certain about something",
+      "description": "LATENT, and now a minor term: it sharpens a tentative identification into a positive one, which is all the play asks of it."
+    },
+    {
+      "id": "v26",
+      "name": "The old man testified he heard the shout and the body fall",
+      "description": "Evidence about the shout only to the extent he could hear anything at all."
+    },
+    {
+      "id": "v27",
+      "name": "The boy ran from the apartment seconds after the death",
+      "description": "An effect of the killing, not the same proposition as it."
+    },
+    {
+      "id": "v28",
+      "name": "Whoever else stabbed him went down those stairs",
+      "description": "The other half of the rival explanation, and the reason it is not special pleading: somebody left that apartment, because somebody was in it."
+    },
+    {
+      "id": "v29",
+      "name": "Somebody was racing down the stairs",
+      "description": "Constituted by the two people who could have been running. Never observed, and never in doubt.",
+      "definitional": true
+    },
+    {
+      "id": "v30",
+      "name": "The old man testified he saw the boy run down the stairs",
+      "description": "Two things must hold for this to be evidence: somebody was on the stairs, and he reached his door in time to see WHO. Close the second and only the first is left."
+    },
+    {
+      "id": "v31",
+      "name": "The woman had gone to bed and was tossing and turning",
+      "description": "LATENT: what she said, not what anybody saw. 'She's dying with the heat.' No reason to shade it, so the channel is strong without being a clamp."
+    },
+    {
+      "id": "v32",
+      "name": "The woman had gone to bed and was tossing and turning:her own account of the night",
+      "evidence_for": "v31",
+      "label": "her own account of the night"
+    },
+    {
+      "id": "v33",
+      "name": "The woman needs glasses to see at a distance",
+      "description": "LATENT: not an observable fact about a witness. What is observable is on her nose, and one juror looked."
+    },
+    {
+      "id": "v34",
+      "name": "The woman needs glasses to see at a distance:the marks the 9th Juror saw on her nose",
+      "description": "Two deep marks on the sides of her nose, and she kept rubbing at them. Eleven men watched her for three days and did not see it, which is why this is a channel worth about six to one and not a certainty.",
+      "evidence_for": "v33",
+      "label": "the marks the 9th Juror saw on her nose"
+    },
+    {
+      "id": "v35",
+      "name": "The woman had her glasses on when she looked",
+      "description": "Never asked, and the case turns on it. Nobody wears their glasses to bed."
+    },
+    {
+      "id": "v36",
+      "name": "She was looking without her glasses",
+      "description": "Constituted by its two parts. Note the negated constituent, which is what lets one mechanism cover 'and did not'.",
+      "definitional": true
+    },
+    {
+      "id": "v37",
+      "name": "The el was empty and running dark",
+      "description": "The 10th Juror's rebuttal: 'this el train had no passengers on it. The lights were out. And they proved in court that at night you can look through the windows of an el train when the lights are out.' A real answer, and it enters as a gate on the obstruction."
+    },
+    {
+      "id": "v38",
+      "name": "She could not have made out who was holding the knife",
+      "description": "Sixty feet, at night, across the tracks. Not whether something happened -- whether she could tell WHO."
+    },
+    {
+      "id": "v39",
+      "name": "The woman testified she saw the boy stab his father",
+      "description": "The identification itself, as against the report of a train that came with it."
+    },
+    {
+      "id": "v40",
+      "name": "Knives of that type are to be had in the neighbourhood",
+      "description": "LATENT. The storekeeper 'said it was the only one of its kind he had ever had in stock'."
+    },
+    {
+      "id": "v41",
+      "name": "An identical knife was bought at a pawnshop three blocks from the boy's house",
+      "description": "The 8th Juror puts it in the middle of the table. Six dollars. An effect of the availability, not the availability."
+    },
+    {
+      "id": "v42",
+      "name": "The death weapon was the same unusual knife the boy had bought",
+      "description": "Identified in court by three friends who saw it that evening. Worth 222 to 1 if the type is genuinely rare and 15 to 1 if it is not. 'Aren't you asking us to accept a pretty incredible coincidence?'"
+    },
+    {
+      "id": "v43",
+      "name": "He was questioned in the kitchen at three in the morning with the body in the next room",
+      "description": "The 4th Juror is asked what he saw at the pictures last Monday and gets the second feature wrong, in a warm room, with nobody accusing him of anything."
+    },
+    {
+      "id": "v44",
+      "name": "The boy's recall was shot when he gave the alibi",
+      "description": "LATENT, caused by two agreed facts rather than asserted as one. The beating is a parent here as well as of the motive."
+    },
+    {
+      "id": "v45",
+      "name": "The boy could not name the films he said he had seen",
+      "description": "No gate here, and that is the point: a second strong cause of the same effect collapses a likelihood ratio without any undercutting at all."
+    },
+    {
+      "id": "v46",
+      "name": "The father was five inches taller than the boy",
+      "description": "Six foot two against five foot seven, measured and in evidence. Directly observable, so no latent behind it."
+    },
+    {
+      "id": "v47",
+      "name": "The fatal wound was an overhand, downward thrust into the chest",
+      "description": "In evidence from the first minute of the trial. Entered by the prosecution, and it argues for acquittal."
+    },
+    {
+      "id": "v48",
+      "name": "The woman screamed, and then went to telephone the police",
+      "description": "Her own testimony. The 11th Juror: 'the boy must certainly have heard that scream and known that somebody saw something.'"
+    },
+    {
+      "id": "v49",
+      "name": "He came home at three in the morning and was taken in the hallway",
+      "description": "The 11th Juror: 'if he really had killed his father, why would he come back three hours later?' The 3rd Juror's answer -- he came back for the knife -- is what keeps this from being decisive."
+    },
+    {
+      "id": "v50",
+      "name": "The knife had been wiped clean of fingerprints",
+      "description": "The 4th Juror offers it as premeditation: 'he even remembered to wipe the knife clean.' The 11th Juror turns it over: 'he was calm enough to see to it that there were no fingerprints. Now where did his panic start and where did it end?' A boy who stabbed his father in a rage and ran does not stop to polish the handle."
+    }
+  ],
+  "edges": [
+    {
+      "source": "v1",
+      "target": "v2",
+      "kind": "causal"
+    },
+    {
+      "source": "v1",
+      "target": "v3",
+      "kind": "causal"
+    },
+    {
+      "source": "v2",
+      "target": "v3",
+      "kind": "causal"
+    },
+    {
+      "source": "v1",
+      "target": "v4",
+      "kind": "causal"
+    },
+    {
+      "source": "v0",
+      "target": "v5",
+      "kind": "causal"
+    },
+    {
+      "source": "v2",
+      "target": "v6",
+      "kind": "causal"
+    },
+    {
+      "source": "v5",
+      "target": "v6",
+      "kind": "causal"
+    },
+    {
+      "source": "v7",
+      "target": "v8",
+      "kind": "causal"
+    },
+    {
+      "source": "v6",
+      "target": "v9",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v8",
+      "target": "v9",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v10",
+      "target": "v11",
+      "kind": "causal"
+    },
+    {
+      "source": "v11",
+      "target": "v14",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v12",
+      "target": "v14",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v13",
+      "target": "v14",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v5",
+      "target": "v15",
+      "kind": "causal"
+    },
+    {
+      "source": "v16",
+      "target": "v17",
+      "kind": "causal"
+    },
+    {
+      "source": "v16",
+      "target": "v18",
+      "kind": "causal"
+    },
+    {
+      "source": "v16",
+      "target": "v19",
+      "kind": "causal"
+    },
+    {
+      "source": "v19",
+      "target": "v20",
+      "kind": "causal"
+    },
+    {
+      "source": "v19",
+      "target": "v21",
+      "kind": "causal"
+    },
+    {
+      "source": "v21",
+      "target": "v22",
+      "kind": "causal"
+    },
+    {
+      "source": "v21",
+      "target": "v24",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v23",
+      "target": "v24",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v16",
+      "target": "v25",
+      "kind": "causal"
+    },
+    {
+      "source": "v14",
+      "target": "v26",
+      "kind": "causal"
+    },
+    {
+      "source": "v15",
+      "target": "v26",
+      "kind": "causal"
+    },
+    {
+      "source": "v25",
+      "target": "v26",
+      "kind": "causal"
+    },
+    {
+      "source": "v6",
+      "target": "v27",
+      "kind": "causal"
+    },
+    {
+      "source": "v8",
+      "target": "v28",
+      "kind": "causal"
+    },
+    {
+      "source": "v27",
+      "target": "v29",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v28",
+      "target": "v29",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v24",
+      "target": "v30",
+      "kind": "causal"
+    },
+    {
+      "source": "v25",
+      "target": "v30",
+      "kind": "causal"
+    },
+    {
+      "source": "v27",
+      "target": "v30",
+      "kind": "causal"
+    },
+    {
+      "source": "v29",
+      "target": "v30",
+      "kind": "causal"
+    },
+    {
+      "source": "v31",
+      "target": "v32",
+      "kind": "causal"
+    },
+    {
+      "source": "v33",
+      "target": "v34",
+      "kind": "causal"
+    },
+    {
+      "source": "v31",
+      "target": "v35",
+      "kind": "causal"
+    },
+    {
+      "source": "v33",
+      "target": "v36",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v35",
+      "target": "v36",
+      "kind": "constitutive"
+    },
+    {
+      "source": "v10",
+      "target": "v38",
+      "kind": "causal"
+    },
+    {
+      "source": "v36",
+      "target": "v38",
+      "kind": "causal"
+    },
+    {
+      "source": "v37",
+      "target": "v38",
+      "kind": "causal"
+    },
+    {
+      "source": "v6",
+      "target": "v39",
+      "kind": "causal"
+    },
+    {
+      "source": "v38",
+      "target": "v39",
+      "kind": "causal"
+    },
+    {
+      "source": "v40",
+      "target": "v41",
+      "kind": "causal"
+    },
+    {
+      "source": "v6",
+      "target": "v42",
+      "kind": "causal"
+    },
+    {
+      "source": "v40",
+      "target": "v42",
+      "kind": "causal"
+    },
+    {
+      "source": "v0",
+      "target": "v44",
+      "kind": "causal"
+    },
+    {
+      "source": "v43",
+      "target": "v44",
+      "kind": "causal"
+    },
+    {
+      "source": "v6",
+      "target": "v45",
+      "kind": "causal"
+    },
+    {
+      "source": "v44",
+      "target": "v45",
+      "kind": "causal"
+    },
+    {
+      "source": "v4",
+      "target": "v47",
+      "kind": "causal"
+    },
+    {
+      "source": "v6",
+      "target": "v47",
+      "kind": "causal"
+    },
+    {
+      "source": "v46",
+      "target": "v47",
+      "kind": "causal"
+    },
+    {
+      "source": "v6",
+      "target": "v49",
+      "kind": "causal"
+    },
+    {
+      "source": "v48",
+      "target": "v49",
+      "kind": "causal"
+    },
+    {
+      "source": "v6",
+      "target": "v50",
+      "kind": "causal"
+    }
+  ],
+  "cpds": [
+    {
+      "variable": "v0",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.9,
+          0.1
+        ]
+      }
+    },
+    {
+      "variable": "v1",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "variable": "v2",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v1"
+        ],
+        "rows": [
+          [
+            0.97,
+            0.03
+          ],
+          [
+            0.78,
+            0.22
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v3",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v1",
+          "v2"
+        ],
+        "baseline": 0.03,
+        "weights": {
+          "v1": 2.14048122354983,
+          "v2": 4.725443724270987
+        }
+      }
+    },
+    {
+      "variable": "v4",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v1"
+        ],
+        "rows": [
+          [
+            0.92,
+            0.08
+          ],
+          [
+            0.44999999999999996,
+            0.55
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v5",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v0"
+        ],
+        "rows": [
+          [
+            0.98,
+            0.02
+          ],
+          [
+            0.30000000000000004,
+            0.7
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v6",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v2",
+          "v5"
+        ],
+        "baseline": 0.001,
+        "weights": {
+          "v2": 2.0043389357243373,
+          "v5": 4.194686654920038
+        }
+      }
+    },
+    {
+      "variable": "v7",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.65,
+          0.35
+        ]
+      }
+    },
+    {
+      "variable": "v8",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v7"
+        ],
+        "rows": [
+          [
+            0.96,
+            0.04
+          ],
+          [
+            0.75,
+            0.25
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v9",
+      "cpd": {
+        "type": "logical",
+        "operator": "exactly",
+        "constituents": [
+          {
+            "node": "v6"
+          },
+          {
+            "node": "v8"
+          }
+        ],
+        "k": 1
+      }
+    },
+    {
+      "variable": "v10",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.8,
+          0.2
+        ]
+      }
+    },
+    {
+      "variable": "v11",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v10"
+        ],
+        "rows": [
+          [
+            0.99,
+            0.01
+          ],
+          [
+            0.44999999999999996,
+            0.55
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v12",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.4,
+          0.6
+        ]
+      }
+    },
+    {
+      "variable": "v13",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "variable": "v14",
+      "cpd": {
+        "type": "logical",
+        "operator": "and",
+        "constituents": [
+          {
+            "node": "v11"
+          },
+          {
+            "node": "v12"
+          },
+          {
+            "node": "v13"
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v15",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v5"
+        ],
+        "rows": [
+          [
+            0.99,
+            0.01
+          ],
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v16",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.65,
+          0.35
+        ]
+      }
+    },
+    {
+      "variable": "v17",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v16"
+        ],
+        "rows": [
+          [
+            0.8,
+            0.2
+          ],
+          [
+            0.35,
+            0.65
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v18",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v16"
+        ],
+        "rows": [
+          [
+            0.65,
+            0.35
+          ],
+          [
+            0.15000000000000002,
+            0.85
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v19",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v16"
+        ],
+        "rows": [
+          [
+            0.8,
+            0.2
+          ],
+          [
+            0.44999999999999996,
+            0.55
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v20",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v19"
+        ],
+        "rows": [
+          [
+            0.92,
+            0.08
+          ],
+          [
+            0.19999999999999996,
+            0.8
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v21",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v19"
+        ],
+        "rows": [
+          [
+            0.9,
+            0.1
+          ],
+          [
+            0.15000000000000002,
+            0.85
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v22",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v21"
+        ],
+        "rows": [
+          [
+            0.75,
+            0.25
+          ],
+          [
+            0.19999999999999996,
+            0.8
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v23",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "variable": "v24",
+      "cpd": {
+        "type": "logical",
+        "operator": "and",
+        "constituents": [
+          {
+            "node": "v21"
+          },
+          {
+            "node": "v23"
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v25",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v16"
+        ],
+        "rows": [
+          [
+            0.92,
+            0.08
+          ],
+          [
+            0.44999999999999996,
+            0.55
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v26",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v14",
+          "v15",
+          "v25"
+        ],
+        "baseline": 0.02,
+        "weights": {
+          "v14": 0.0,
+          "v15": 8.784634845557521,
+          "v25": 4.029747343394052
+        },
+        "gates": [
+          {
+            "source": "v14",
+            "modulates": "v15",
+            "weight_when_gated": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v27",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v6"
+        ],
+        "rows": [
+          [
+            0.95,
+            0.05
+          ],
+          [
+            0.19999999999999996,
+            0.8
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v28",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v8"
+        ],
+        "rows": [
+          [
+            0.98,
+            0.02
+          ],
+          [
+            0.15000000000000002,
+            0.85
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v29",
+      "cpd": {
+        "type": "logical",
+        "operator": "or",
+        "constituents": [
+          {
+            "node": "v27"
+          },
+          {
+            "node": "v28"
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v30",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v24",
+          "v25",
+          "v27",
+          "v29"
+        ],
+        "baseline": 0.01,
+        "weights": {
+          "v24": 0.0,
+          "v25": 1.614406278613638,
+          "v27": 5.470319934780032,
+          "v29": 5.406964198743162
+        },
+        "gates": [
+          {
+            "source": "v24",
+            "modulates": "v27",
+            "weight_when_gated": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v31",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "variable": "v32",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v31"
+        ],
+        "rows": [
+          [
+            0.8,
+            0.2
+          ],
+          [
+            0.07999999999999996,
+            0.92
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v33",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.6,
+          0.4
+        ]
+      }
+    },
+    {
+      "variable": "v34",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v33"
+        ],
+        "rows": [
+          [
+            0.9,
+            0.1
+          ],
+          [
+            0.4,
+            0.6
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v35",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v31"
+        ],
+        "rows": [
+          [
+            0.30000000000000004,
+            0.7
+          ],
+          [
+            0.95,
+            0.05
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v36",
+      "cpd": {
+        "type": "logical",
+        "operator": "and",
+        "constituents": [
+          {
+            "node": "v33"
+          },
+          {
+            "node": "v35",
+            "when": [
+              false
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v37",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "variable": "v38",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v10",
+          "v36",
+          "v37"
+        ],
+        "baseline": 0.05,
+        "weights": {
+          "v10": 3.9584208962486005,
+          "v36": 6.750427853972768,
+          "v37": 0.0
+        },
+        "gates": [
+          {
+            "source": "v37",
+            "modulates": "v10",
+            "weight_when_gated": 1.3734583955274442
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v39",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v6",
+          "v38"
+        ],
+        "baseline": 0.08,
+        "weights": {
+          "v6": 7.255365845107441,
+          "v38": 2.301169534720565
+        },
+        "gates": [
+          {
+            "source": "v38",
+            "modulates": "v6",
+            "weight_when_gated": 0.6374299206152918
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v40",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.75,
+          0.25
+        ]
+      }
+    },
+    {
+      "variable": "v41",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v40"
+        ],
+        "rows": [
+          [
+            0.98,
+            0.02
+          ],
+          [
+            0.19999999999999996,
+            0.8
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v42",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v6",
+          "v40"
+        ],
+        "baseline": 0.004,
+        "weights": {
+          "v6": 10.976303744397182,
+          "v40": 3.9903755811115995
+        },
+        "gates": [
+          {
+            "source": "v40",
+            "modulates": "v6",
+            "weight_when_gated": 6.985928163285582
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v43",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.7,
+          0.3
+        ]
+      }
+    },
+    {
+      "variable": "v44",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v0",
+          "v43"
+        ],
+        "baseline": 0.05,
+        "weights": {
+          "v0": 2.662965012722429,
+          "v43": 4.832890014164741
+        }
+      }
+    },
+    {
+      "variable": "v45",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v6",
+          "v44"
+        ],
+        "baseline": 0.03,
+        "weights": {
+          "v6": 7.014950341465972,
+          "v44": 5.014950341465971
+        }
+      }
+    },
+    {
+      "variable": "v46",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "variable": "v47",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v4",
+          "v6",
+          "v46"
+        ],
+        "rows": [
+          [
+            [
+              [
+                0.5,
+                0.5
+              ],
+              [
+                0.5,
+                0.5
+              ]
+            ],
+            [
+              [
+                0.55,
+                0.45
+              ],
+              [
+                0.8,
+                0.2
+              ]
+            ]
+          ],
+          [
+            [
+              [
+                0.5,
+                0.5
+              ],
+              [
+                0.5,
+                0.5
+              ]
+            ],
+            [
+              [
+                0.85,
+                0.15
+              ],
+              [
+                0.97,
+                0.03
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "variable": "v48",
+      "cpd": {
+        "type": "table",
+        "parents": [],
+        "rows": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "variable": "v49",
+      "cpd": {
+        "type": "independent_evidence",
+        "parents": [
+          "v6",
+          "v48"
+        ],
+        "baseline": 0.8,
+        "weights": {
+          "v6": -2.2895066171949856,
+          "v48": 0.0
+        },
+        "gates": [
+          {
+            "source": "v48",
+            "modulates": "v6",
+            "weight_when_gated": -3.222392421336448
+          }
+        ]
+      }
+    },
+    {
+      "variable": "v50",
+      "cpd": {
+        "type": "table",
+        "parents": [
+          "v6"
+        ],
+        "rows": [
+          [
+            0.4,
+            0.6
+          ],
+          [
+            0.7,
+            0.3
+          ]
+        ]
+      }
+    }
+  ]
+}
