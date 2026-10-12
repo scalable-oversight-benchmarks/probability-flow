@@ -7,20 +7,26 @@ file called `schema` would promise something it opens by disclaiming.
 artifact.*
 
 Implemented. `graph.to_json()` and `CausalGraph.from_json(text)`.
-One worked document:
+Two worked documents, with different jobs:
 
 - [`examples/speeding-camera.json`](../examples/speeding-camera.json), the
   speeding-camera graph from Gabriel's validated figures. **Externally
   validated**: the same model exists independently of this library, and
   `tests/test_speeding_camera.py` enumerates that original specification
   directly and checks every posterior against it, before and after a
-  round-trip. It carries a definition, a gate, and a virtual-evidence channel on
-  every ordinary node.
+  round-trip. It is the canonical one for a definition and a gate, and it is
+  small enough to read in full.
+- [`examples/twelve-angry-men.json`](../examples/twelve-angry-men.json), the 1957
+  teleplay as 51 variables and 58 edges. **The real-world one, at scale**: latent
+  common causes where facts travel together without one producing the other,
+  virtual evidence wherever a juror had to read something off a person, and
+  `exactly` with `k: 1` over "the boy did it" and "somebody else did it". Its
+  gates run both directions of the multiplexer, including two at
+  `weight_when_gated: 0.0` and one at a negative weight.
 
-Three things the format specifies that this document does not happen to use:
-`observed`, the counted operators (`exactly`, `at_least`, `at_most`), and a
-categorical evidence channel. Each is specified below and tested against the
-library. The fixture at `tests/round_trip_fixture.py` exercises all of them in
+Two things the format specifies that neither document happens to use: `observed`,
+and a node declaring `states` (both are all-binary). Both are specified below and
+tested against the library, and `tests/round_trip_fixture.py` exercises them in
 one graph, which is what the round-trip tests read.
 
 ---
@@ -686,9 +692,9 @@ skip the field. This is the one place the format can fail quietly: `gates` is an
 *optional field inside a known tag*, so a gate-unaware reader drops it, is left
 with a perfectly well-formed `independent_evidence` node, and raises nothing —
 while the model it holds is a different model. Compare an unknown `type`, which
-is rejected outright. **The shipped document contains a gate**, so this is not hypothetical:
-ignoring the field silently discards the calibration multiplexer in the
-externally-validated graph.
+is rejected outright. **Both shipped documents contain gates**, so this is not hypothetical: ignoring
+the field silently discards the calibration multiplexer in the
+externally-validated graph, and two undercutters in the teleplay one.
 
 **A gate is a multiplexer, not an attenuator.** `weight_when_gated` *replaces*
 the edge's weight rather than scaling it, so gating **generalises undercutting**:
@@ -1085,7 +1091,8 @@ speeding-camera gate carries `weight_when_gated: 8.78`, and it is not merely
 soft but **enabling**: calibration raises the speed edge from `0.60` bits to
 `8.78` instead of removing it. That is the externally-validated document, so it is the
 best-evidenced behaviour in the repository, and the doc was calling it untested.
-The hard case, `weight_when_gated: 0.0`, is no longer carried by any shipped
-document. It is covered by `tests/test_gating.py` and by the round-trip fixture,
-so both directions of the multiplexer are exercised in the suite rather than in
-an artifact a reader can open.
+The hard case, `weight_when_gated: 0.0`, is carried twice by
+`twelve-angry-men.json`, which also has one at a NEGATIVE weight: an edge that
+argues for its child until the gate fires and then argues against it. Both
+directions of the multiplexer are exercised by a document a reader can open, and
+`tests/test_gating.py` covers the arithmetic.

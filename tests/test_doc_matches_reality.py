@@ -44,7 +44,8 @@ from probability_flow import logical
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "causal-graph-format.md"
-EXAMPLES = [ROOT / "examples" / "speeding-camera.json"]
+EXAMPLES = [ROOT / "examples" / "speeding-camera.json",
+            ROOT / "examples" / "twelve-angry-men.json"]
 
 
 @pytest.fixture(scope="module")
@@ -358,16 +359,17 @@ def test_every_json_FIELD_the_doc_names_actually_appears_in_a_document(shipped):
         "noisy_or", "noisy_and", "multi_gated_evidence", "correlated_evidence",
         "independent_evidence", "graph_schema", "causal_graph",
         "very_hot",
-        # Specified and tested, and absent from the one shipped document:
-        # speeding-camera is all binary, so every node OMITS `states`, and it
-        # carries no observation. `tests/round_trip_fixture.py` has both, and the
-        # format document says in its opening section which features it does not
-        # demonstrate.
+        # Specified and tested, and absent from every shipped document: both are
+        # all-binary, so every node OMITS `states`, and neither records an
+        # observation in the file. `tests/round_trip_fixture.py` has both, and the
+        # format document's opening section says which features the shipped
+        # documents do not demonstrate.
         "observed", "states",
-        # --- operators the format allows and the shipped document does not use.
-        # speeding-camera is an `and`; the counted ones are specified, tested
-        # against the library, and simply not exercised by a shipped artifact.
-        "exactly", "at_least", "at_most",
+        # --- counted operators no shipped document uses. `exactly` IS used, by
+        # twelve-angry-men ("exactly one person stabbed him"). These two are
+        # specified and tested against the library and simply not exercised by an
+        # artifact.
+        "at_least", "at_most",
     }
     for token in sorted(prose - not_fields):
         assert token in real, (
