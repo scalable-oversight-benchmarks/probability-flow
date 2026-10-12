@@ -467,3 +467,93 @@ def test_the_leak_figures_quoted_in_prose_are_what_the_formula_gives(path):
             f"formula in that same section gives {want!r}. Either the prose is "
             f"stale or the formula is."
         )
+
+
+# -- the cheat sheet, which is the onboarding page ---------------------------
+#
+# It came in as draft content written beside the paper, and its whole purpose is
+# to be the thing Gabe and Dina are pointed at instead of a file somebody sent
+# them. A page nobody owns goes stale, so the suite owns this one: EIGHT claims
+# in the draft were wrong when checked against the library, and every one of them
+# was the kind a reader would have believed.
+#
+#   "four engines, selected automatically"   there are three, and enumeration is
+#                                            never selected for you
+#   "edges come in three kinds"              two. Gating is a CPD field, and the
+#                                            gate source still needs its own edge
+#   "the hypothesis is never definitional"   the canonical example's hypothesis IS
+#   "needs at least two constituents"        allowed, so not a guard
+#   "never independent evidence"             allowed, so not a guard
+#   composite baseline is "the credence"     it is in BITS. 0.7 bits is 0.618976
+#   "revealed nodes keep their real CPDs"    only if ALL their parents are revealed
+#   rain.evidence["the forecast"]            an Evidence node is not subscriptable
+#   g.to_text()                              does not exist. pf.to_text(g) does
+
+CHEAT_SHEET = ROOT / "docs" / "cheat-sheet.md"
+
+
+def test_the_cheat_sheets_code_actually_runs():
+    """Executed rather than eyeballed. Running the draft is what found the two
+    API errors in it, and neither was visible by reading."""
+    blocks = re.findall(r"^```python\n(.*?)^```", CHEAT_SHEET.read_text(),
+                        re.S | re.M)
+    assert blocks, "the cheat sheet has no python blocks, so this test is vacuous"
+    namespace = {}
+    for i, block in enumerate(blocks):
+        try:
+            exec(compile(block, f"<cheat-sheet block {i}>", "exec"), namespace)
+        except Exception as e:
+            raise AssertionError(
+                f"cheat-sheet block {i} raised {type(e).__name__}: {e}\n\n{block}"
+            ) from None
+
+
+def test_the_cheat_sheet_quotes_numbers_the_library_gives():
+    """Every number in its prose is measured, so each one is a claim that can rot.
+
+    These are the ones a reader would act on: the posterior before and after an
+    observation, and the composite baseline in bits next to the same quantity as a
+    probability, which is the pairing the draft got wrong.
+    """
+    import probability_flow as pf
+    from probability_flow import reveal
+
+    text = CHEAT_SHEET.read_text()
+
+    g = pf.CausalGraph("example")
+    rain = g.add_variable("It rained last night")
+    wet = g.add_variable("The sidewalk is wet")
+    rain.set_prior(0.3)
+    g.add_edge(rain, wet)
+    wet.set_cpd(pf.IndependentEvidence(baseline=0.05, weights={rain: 3.0}))
+    forecast = rain.add_evidence("the forecast", p_if=0.8, p_if_not=0.3)
+    for quoted in (f"{float(wet.posterior()):.6f}",
+                   f"{float(wet.posterior({forecast: True})):.6f}"):
+        assert quoted in text, f"the cheat sheet does not quote {quoted}"
+
+    h = pf.CausalGraph("bits")
+    p, q = h.add_variable("P"), h.add_variable("Q")
+    p.set_prior(0.5)
+    q.set_prior(0.5)
+    c = h.add_variable("C")
+    p.causes(c)
+    q.causes(c)
+    c.set_cpd(pf.IndependentEvidence(reveal.sigmoid2(-1.0), {p: 2.0, q: 1.4}))
+    bits = reveal.composite_baseline(c)
+    assert f"{bits:.1f}" in text                      # 0.7, in bits
+    assert f"{reveal.sigmoid2(bits):.6f}" in text      # 0.618976, as a credence
+
+
+def test_the_cheat_sheet_keeps_the_house_style():
+    """Outward-facing, so Alex's policy applies: no em dashes, no prose
+    semicolons. Enforced the way the tutorial's is."""
+    text = CHEAT_SHEET.read_text()
+    assert "—" not in text, "em dash in the cheat sheet"
+    prose, fenced = [], False
+    for line in text.split("\n"):
+        if line.startswith("```"):
+            fenced = not fenced
+            continue
+        if not fenced:
+            prose.append(line)
+    assert ";" not in "\n".join(prose), "semicolon in the cheat sheet's prose"
