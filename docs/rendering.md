@@ -1,9 +1,8 @@
 # Drawing a causal graph
 
-**Status: the visual language below is APPROVED (Alex, 2026-10-12) and
-`probability_flow/viz.py` implements it.** Written by the `render` seat against
-issue #11. Everything here is a keyword argument to `graph.render()`; the
-defaults are the approved settings, so the shortest correct call is
+**The visual language below is what `probability_flow/viz.py` implements.**
+Everything here is a keyword argument to `graph.render()`, and the defaults are
+the settled ones, so the shortest correct call is
 `graph.render()`.
 
 `to_text()` is the other renderer and it has no dependencies. `render()` needs
