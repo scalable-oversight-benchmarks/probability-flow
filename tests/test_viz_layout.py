@@ -20,6 +20,26 @@ def _agg():
     return matplotlib
 
 
+@pytest.fixture(autouse=True)
+def _close_figures():
+    """Close every figure a test opened.
+
+    `render` builds its own figure through pyplot, and pyplot RETAINS figures
+    until something closes them -- so a test that renders in a loop leaks one
+    per call and matplotlib eventually says so. Suppressing that warning would
+    be the wrong fix twice over: the memory is really held, and a warning that
+    is always present stops being read, which costs more than the leak does.
+
+    Autouse rather than per-test, so a test added later cannot forget.
+    """
+    yield
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return
+    plt.close("all")
+
+
 def gated():
     """Two causes, one of which is gated by a third, plus virtual evidence."""
     g = CausalGraph("gated")
