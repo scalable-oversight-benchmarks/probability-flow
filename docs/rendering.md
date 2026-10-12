@@ -100,14 +100,9 @@ attaches to the leading face, one that runs mostly across it attaches radially,
 and everything between interpolates. A hard switch at some angle produced
 spaghetti at the boundary.
 
-**Nothing made of text sets the figure's size.** The drawing sets the width;
-the legend wraps to it, and so does the title. Both had the bug once in opposite
-directions — the legend widened the figure to fit itself (a six-entry legend
-made speeding-camera twice as wide as its own drawing), and the title ran off
-both sides and was clipped, which is silent because text is drawn in points and
-no part of the layout notices. A graph's `name` is the default heading and names
-are sentences, so this is the common case, not the corner one. The one thing
-that can still widen the figure is a single word too long to wrap.
+**Nothing made of text sets the figure's geometry.** The drawing sets it; the
+legend wraps to it and so does the title. Both got that wrong once, in opposite
+directions — see §7, which is the hazard behind it.
 
 A **gated edge is the one exception to curving.** Its final leg is straight,
 because the switch is built along that leg — the pole, both contacts and both
@@ -197,7 +192,37 @@ Recorded in issue #33, and none of them is a correctness problem:
 
 ---
 
-## 7. Testing a drawing
+## 7. One hazard, which has produced three bugs
+
+**Every length in this module is in inches. Text is drawn in points.** Nothing
+in a layout computed in inches ever notices what text actually did, so when the
+two disagree the drawing does not look broken — it looks deliberate. That is the
+shared root of three separate bugs, and it is worth knowing as a class rather
+than as three fixes:
+
+- **A caller's `ax=` stretched the drawing 7.6× vertically.** The axes keeps
+  aspect `auto` and matplotlib scales each direction independently to fill
+  whatever cell it was given. The boxes distorted; the text stayed upright, so
+  the result read as a style. Fixed by `ax.set_aspect("equal", adjustable="box")`
+  — without which "one data unit is one inch in both directions" is false for
+  exactly the callers who compose figures.
+- **The legend set the figure's width.** With six entries on, speeding-camera
+  came out about twice as wide as its own drawing, which then sat in the left
+  half of a sea of white.
+- **The title ran off both sides and was clipped.** Silent in the worst way: an
+  oversized figure announces itself, but clipped text looks like a title that
+  was always short, and a reader has no way to know a sentence was there.
+
+The rule that falls out of all three: **nothing made of text sets the figure's
+geometry.** The drawing sets it, and text wraps to fit. The single exception is
+a word too long to wrap, where clipping would be worse.
+
+When adding anything that draws text — a new annotation, a caption, a key —
+measure it with `text_width` and decide what gives way. Do not assume it fits.
+
+---
+
+## 8. Testing a drawing
 
 Geometry tests read `viz.DRAWN_SWITCHES`, `viz.DRAWN_MARKS` and
 `viz.DRAWN_NODES` — records of what
