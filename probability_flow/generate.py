@@ -134,6 +134,31 @@ class GraphSpec:
     activation_range: tuple[float, float] = (0.6, 0.95)   #: noisy families
     leak_range: tuple[float, float] = (0.01, 0.1)
 
+    #: What each virtual-evidence node is EVENTUALLY REVEALED to say. Alex,
+    #: 2026-10-12: "the distribution of ... is it eventually going to be revealed
+    #: true or false?" -- settling on "true, false, ran-- yeah, or, like, just,
+    #: like, probability that the evidence is true".
+    #:
+    #:     "world"  draw it FROM the sampled world (the default)
+    #:     True     always revealed true
+    #:     False    always revealed false
+    #:     0.0-1.0  revealed true with that probability
+    #:
+    #: so the three settings he named are one parameter whose named extremes are
+    #: 1.0 and 0.0.
+    #:
+    #: THE DEFAULT IS "world" AND THE COST OF LEAVING IT IS WORTH KNOWING. Only
+    #: under "world" is an observation a READING OF something: it is drawn at
+    #: `p_if` when the node is true and `p_if_not` when it is false, so the
+    #: instrument is wrong exactly as often as its own two numbers say. Set a
+    #: fixed value or a flat probability and the reading no longer depends on the
+    #: node at all, while the CPD still claims it does -- the document then says
+    #: "this instrument has likelihood ratio 5" about a value a coin chose. The
+    #: graph still validates and still infers; metric A is simply no longer the
+    #: posterior given a sample from the model. That is a fine trade for an
+    #: authored demo graph and a bad one for a benchmark item.
+    evidence_observed: object = "world"
+
     #: Virtual evidence, named to match the ordinary-node pair above: the
     #: baseline sets the scale (it is P(observation | node false), so the largest
     #: reachable LR is 1/baseline), and the weight range sets the log-LR.
@@ -157,6 +182,21 @@ class GraphSpec:
             )
         if not self.structures:
             raise ValueError("a graph needs at least one structure")
+        seen = self.evidence_observed
+        if not (seen is True or seen is False or seen == "world"):
+            try:
+                value = float(seen)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"evidence_observed is {seen!r}; it takes \"world\" (draw from "
+                    "the sampled world), True, False, or a probability of being "
+                    "revealed true"
+                ) from None
+            if not 0.0 <= value <= 1.0:
+                raise ValueError(
+                    f"evidence_observed is {value}, outside [0, 1]; as a number it "
+                    "is the probability that the evidence is revealed true"
+                )
         families = (list(self.definition_cpds) if not isinstance(self.definition_cpds, dict)
                     else list(self.definition_cpds))
         if not families:
@@ -570,14 +610,26 @@ def _sample_world(graph, rng):
     return world
 
 
-def _observe_evidence(graph, world, rng):
-    """Draw each observation from the world, then pin it on the evidence node."""
+def _observe_evidence(graph, world, rng, spec):
+    """Give every virtual-evidence node the value it is eventually revealed to say.
+
+    Under the default `"world"` the value is DRAWN FROM the sampled world, which is
+    what makes an observation a reading of something rather than a free number. The
+    other settings override it; see `GraphSpec.evidence_observed` for what that
+    costs.
+    """
+    setting = spec.evidence_observed
     for var in graph.variables:
         if not isinstance(var, Evidence):
             continue
-        truth = world[var.about]
-        p_positive = var.p_if if truth else var.p_if_not
-        var.observe(rng.random() < p_positive)
+        if setting is True or setting is False:
+            var.observe(setting)                 # identity, since bool is an int
+        elif setting == "world":
+            truth = world[var.about]
+            p_positive = var.p_if if truth else var.p_if_not
+            var.observe(rng.random() < p_positive)
+        else:
+            var.observe(rng.random() < float(setting))
 
 
 def _generator_fingerprint():
@@ -690,7 +742,7 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
         # revealed with the variable it is about, so it belongs to the same
         # cluster, and a consumer walking every variable should not meet a hole.
         observation.metadata["cluster"] = node.metadata["cluster"]
-    _observe_evidence(graph, world, rng)
+    _observe_evidence(graph, world, rng, spec)
 
     graph.metadata.update(seed=seed, **_generator_fingerprint())
     check_reveal_legal(graph)

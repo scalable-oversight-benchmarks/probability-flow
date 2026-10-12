@@ -778,6 +778,52 @@ but in the context of our debate games it is **not what we want**, because it
 reduces to a simple piece of evidence. The exclusion is a choice about the game,
 not a claim about the modelling.
 
+### 7.3.2 What the evidence is eventually revealed to say
+
+*Alex, 2026-10-12, routed via `manager`.* `evidence_observed` controls the value a
+virtual-evidence node eventually reveals:
+
+    "world"   drawn FROM the sampled world   (the default)
+    True      always revealed true
+    False     always revealed false
+    0.0-1.0   revealed true with that probability
+
+His three settings are **one parameter whose named extremes are 1.0 and 0.0** —
+*"true, false, ran— yeah, or, like, just, like, probability that the evidence is
+true"*.
+
+**The reported problem is not a bug in the draw, and that matters for the default.**
+Chatrik reported that generated graphs come up `observed=False`. Measured over 300
+graphs, observations are **71.7% false and 28.3% true** — and the first shipped
+generator (`373b477`) gave 71.5% / 28.5%, so no version ever produced all-false.
+What does happen is that a *small* graph often comes out all-false by chance:
+
+    structure size  4    28.2% of whole graphs have every observation False
+    structure size  6    19.8%
+    structure size  8     7.8%
+    structure size 12     1.8%
+    structure size 20     0.0%
+
+So looking at one size-4 graph and seeing nothing but `False` is roughly a one-in-
+four event. The skew itself is downstream of priors (0.1–0.6) and baselines
+(0.02–0.3) making nodes mostly false, and a false node reading positive only at its
+false-positive rate, which averages 0.19. The knob is therefore a **control**, not
+a repair.
+
+**The default stays `"world"`, and the cost of changing it is the point.** Only
+under `"world"` is an observation a *reading of* something: drawn at `p_if` when the
+node is true and `p_if_not` when it is false, so an instrument is wrong exactly as
+often as its own numbers say. Any other setting severs that — the value no longer
+depends on the node, while the CPD still claims it does, so the document says *"this
+instrument has likelihood ratio 5"* about a value a coin chose. The graph still
+validates and still infers; metric **A** is simply no longer the posterior given a
+sample from the model. **A fine trade for an authored demo graph, a bad one for a
+benchmark item.**
+
+**It does not fight `p_evidence_against`.** They are separate axes and compose:
+with `evidence_observed=True` and `p_evidence_against=0.5`, every instrument reads
+true while 51% of them argue *against* their parent.
+
 ### 7.4 The ground-truth world, and why it is not in the document
 
 *Q1 answered YES by Alex 2026-10-06 — there IS a sampled world. He then asked, on
