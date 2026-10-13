@@ -662,7 +662,7 @@ def _generator_fingerprint():
     """
     from . import __version__
 
-    fingerprint = {"generator": "probability_flow.generate",
+    fingerprint = {"generator": "probability_flow.generation",
                    "generator_version": __version__}
     try:
         import subprocess

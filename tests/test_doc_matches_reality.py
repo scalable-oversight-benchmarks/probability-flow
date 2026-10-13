@@ -542,19 +542,30 @@ def test_the_leak_figures_quoted_in_prose_are_what_the_formula_gives(path):
 CHEAT_SHEET = ROOT / "docs" / "cheat-sheet.md"
 
 
-def test_the_cheat_sheets_code_actually_runs():
-    """Executed rather than eyeballed. Running the draft is what found the two
-    API errors in it, and neither was visible by reading."""
-    blocks = re.findall(r"^```python\n(.*?)^```", CHEAT_SHEET.read_text(),
-                        re.S | re.M)
-    assert blocks, "the cheat sheet has no python blocks, so this test is vacuous"
-    namespace = {}
+#: Public pages whose python blocks are executed. The cheat sheet was the only
+#: one for a while, and that was an accident of which page I wrote first: renaming
+#: a module broke four import lines on the generation page and nothing failed,
+#: because nothing ran them. Any public page with a python block belongs here.
+RUNNABLE_PAGES = ["docs/cheat-sheet.md", "docs/generating-graphs.md"]
+
+
+@pytest.mark.parametrize("rel", RUNNABLE_PAGES)
+def test_a_public_pages_code_actually_runs(rel):
+    """Executed rather than eyeballed. Running the cheat sheet is what found two
+    API errors in it that were not visible by reading, and a module rename is the
+    case that makes this general: every import line on a page goes stale at once
+    and the page still looks fine.
+    """
+    page = ROOT / rel
+    blocks = re.findall(r"^```python\n(.*?)^```", page.read_text(), re.S | re.M)
+    assert blocks, f"{rel} has no python blocks, so this test is vacuous"
+    namespace = {"json": __import__("json")}
     for i, block in enumerate(blocks):
         try:
-            exec(compile(block, f"<cheat-sheet block {i}>", "exec"), namespace)
+            exec(compile(block, f"<{rel} block {i}>", "exec"), namespace)
         except Exception as e:
             raise AssertionError(
-                f"cheat-sheet block {i} raised {type(e).__name__}: {e}\n\n{block}"
+                f"{rel} block {i} raised {type(e).__name__}: {e}\n\n{block}"
             ) from None
 
 

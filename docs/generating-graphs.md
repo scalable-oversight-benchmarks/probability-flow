@@ -1,11 +1,11 @@
 # Generating graphs
 
-`probability_flow.generate` builds causal graphs at random with stated
+`probability_flow.generation` builds causal graphs at random with stated
 properties. It exists because a benchmark needs many graphs that differ in ways
 somebody chose, rather than a handful somebody wrote.
 
 ```python
-from probability_flow.generate import GraphSpec, StructureSpec, generate
+from probability_flow.generation import GraphSpec, StructureSpec, generate
 
 spec = GraphSpec(
     structures=(StructureSpec(n=2, m=1, size=5),),
@@ -73,7 +73,7 @@ strengthen it, or reverse its sign.
 ## What a generated graph guarantees
 
 ```python
-from probability_flow.generate import check_reveal_legal
+from probability_flow.generation import check_reveal_legal
 check_reveal_legal(g)      # raises if the graph could not be used in a reveal game
 ```
 
@@ -91,14 +91,14 @@ to decide what an observation says, and that world is not written into the file.
 the answer would raise rather than ship.
 
 ```python
-from probability_flow.generate import leaks_ground_truth
+from probability_flow.generation import leaks_ground_truth
 leaks_ground_truth(json.loads(g.to_json()))      # []
 ```
 
 ## Many at once
 
 ```python
-from probability_flow.generate import generate_batch
+from probability_flow.generation import generate_batch
 graphs = generate_batch(spec, n=100)
 ```
 

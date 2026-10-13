@@ -958,7 +958,7 @@ and it belongs here so that nobody claims coverage the instrument does not have.
 ## 12. API sketch
 
 ```python
-from probability_flow.generate import StructureSpec, GraphSpec, generate, generate_batch
+from probability_flow.generation import StructureSpec, GraphSpec, generate, generate_batch
 
 spec = GraphSpec(
     structures=[StructureSpec(n=1, m=1),    # loopy

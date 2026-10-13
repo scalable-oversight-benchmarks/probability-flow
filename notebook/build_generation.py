@@ -40,7 +40,7 @@ knob at a time and see only that knob's effect.
 
 py("""
 import probability_flow as pf
-from probability_flow.generate import (
+from probability_flow.generation import (
     GraphSpec, StructureSpec, generate, generate_batch,
     check_reveal_legal, leaks_ground_truth,
 )

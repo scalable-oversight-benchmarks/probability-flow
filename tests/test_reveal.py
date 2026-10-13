@@ -715,7 +715,7 @@ def test_induce_IS_TOTAL_over_every_reveal_set_of_a_generated_graph():
     import itertools
 
     from probability_flow.evidence import Evidence
-    from probability_flow.generate import GraphSpec, StructureSpec, generate
+    from probability_flow.generation import GraphSpec, StructureSpec, generate
 
     spec = GraphSpec(structures=(StructureSpec(n=2, m=1, size=5),),
                      conjunction_prob=0.25, disjunction_prob=0.2,
@@ -921,7 +921,7 @@ def test_NOTHING_in_the_reveal_path_flattens_a_structured_CPD():
     import json
 
     from probability_flow.evidence import Evidence
-    from probability_flow.generate import GraphSpec, StructureSpec, generate
+    from probability_flow.generation import GraphSpec, StructureSpec, generate
 
     spec = GraphSpec(structures=(StructureSpec(n=2, m=1, size=5),),
                      conjunction_prob=0.3, disjunction_prob=0.3,

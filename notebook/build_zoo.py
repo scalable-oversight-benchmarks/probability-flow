@@ -15,7 +15,7 @@ matplotlib.use("Agg")                 # before pyplot, or the backend is fixed a
 import matplotlib.pyplot as plt  # noqa: E402  (must follow matplotlib.use)
 
 import probability_flow as pf  # noqa: E402
-from probability_flow.generate import GraphSpec, StructureSpec, generate  # noqa: E402
+from probability_flow.generation import GraphSpec, StructureSpec, generate  # noqa: E402
 
 S = StructureSpec
 
