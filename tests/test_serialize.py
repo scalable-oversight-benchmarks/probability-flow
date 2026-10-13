@@ -1104,3 +1104,89 @@ def test_decorating_one_edge_LEAVES_THE_OTHERS_ALONE():
     kept = {(e.source.name, e.target.name): e.description for e in back.edges()}
     assert kept[("A", "H")] == "A supports H"
     assert kept[("U", "H")] == "U removes A's support"
+
+
+# -- an evidence node's name is free text ------------------------------------
+
+def _agreed_schema_document(name="An observation of the SED"):
+    """The convention Alex and Chatrik settled: `n<number>ve` ids, and a VE
+    node's `name` recording the observation in words rather than carrying a
+    suffix."""
+    return json.dumps({
+        "format": "probability-flow/causal-graph",
+        "version": probability_flow.VERSION,
+        "name": "agreed schema", "hypothesis": "n0",
+        "variables": [
+            {"id": "n0", "name": "The spectral energy distribution is thermal"},
+            {"id": "n0ve", "name": name, "evidence_for": "n0", "label": "evidence"},
+        ],
+        "edges": [{"source": "n0", "target": "n0ve", "kind": "causal"}],
+        "cpds": [
+            {"variable": "n0", "cpd": {"type": "table", "parents": [], "rows": [0.6, 0.4]}},
+            {"variable": "n0ve", "cpd": {"type": "table", "parents": ["n0"],
+                                         "rows": [[0.8, 0.2], [0.15, 0.85]]}},
+        ],
+    })
+
+
+def test_an_evidence_node_may_be_NAMED_ANYTHING():
+    """The reader used to REFUSE any evidence-node name that was not exactly
+    `<parent name>:<label>`, which blocked the agreed schema outright.
+
+    The rule was redundancy that could disagree with itself. An evidence node's
+    parent is carried structurally by `evidence_for`, which is what consumers
+    use, and nothing parses the suffix back out of the name. So it enforced a
+    format on the one field a reader reads, to encode something the document
+    already states.
+    """
+    g = CausalGraph.from_json(_agreed_schema_document())
+    ev = g.by_id("n0ve")
+    assert ev.name == "An observation of the SED"
+    assert g.by_name("An observation of the SED") is ev
+    assert ev.about is g.by_id("n0")                    # the link is structural
+    assert g.by_id("n0").evidence is ev                 # and `.evidence` finds it
+
+
+def test_a_freely_named_evidence_node_ROUND_TRIPS():
+    text = _agreed_schema_document()
+    once = CausalGraph.from_json(text).to_json()
+    assert json.loads(once)["variables"][1]["name"] == "An observation of the SED"
+    assert CausalGraph.from_json(once).to_json() == once
+
+
+def test_a_freely_named_evidence_node_still_CARRIES_ITS_EVIDENCE():
+    """The name is display only, so observing it has to work exactly as before."""
+    g = CausalGraph.from_json(_agreed_schema_document())
+    claim, ev = g.by_id("n0"), g.by_id("n0ve")
+    assert float(claim.posterior()) == pytest.approx(0.4)
+    assert float(claim.posterior({ev: True})) == pytest.approx(0.73913, abs=1e-5)
+
+
+@pytest.mark.parametrize("label,mutate,expect", [
+    ("evidence_for names a ghost",
+     lambda d: d["variables"][1].__setitem__("evidence_for", "nope"),
+     "no variable with id"),
+    ("an evidence node with no CPD",
+     lambda d: d["cpds"].pop(1),
+     "has no CPD in this document"),
+    ("a constitutive edge into an observation",
+     lambda d: d["edges"][0].__setitem__("kind", "constitutive"),
+     "an observation is caused by what it observes"),
+])
+def test_RELAXING_THE_NAME_did_not_relax_the_integrity_checks(label, mutate, expect):
+    """What must still hold, asserted so that the relaxation cannot be widened by
+    accident later. The name was redundant; these are not."""
+    doc = json.loads(_agreed_schema_document())
+    mutate(doc)
+    with pytest.raises((ValueError, KeyError), match=expect):
+        CausalGraph.from_json(json.dumps(doc))
+
+
+def test_add_evidence_STILL_GENERATES_the_suffixed_name():
+    """What the library produces by default and what the reader accepts are
+    separate questions. Only the second one changed."""
+    g = CausalGraph("gen")
+    a = g.add_variable("It rained")
+    a.set_prior(0.3)
+    ev = a.add_evidence("forecast", p_if=0.8, p_if_not=0.2)
+    assert ev.name == "It rained:forecast"

@@ -530,11 +530,26 @@ def from_json(text: str):
         g._reassign_id(node, vid)
         node.description = spec.get("description")
         node.metadata = _copy(spec.get("metadata", {}))
+        # THE DOCUMENT'S NAME WINS. This used to REFUSE any evidence-node name
+        # that was not exactly `<parent name>:<label>`, which is the shape
+        # `add_evidence` generates.
+        #
+        # The rule was redundancy that could disagree with itself. An evidence
+        # node's parent is carried STRUCTURALLY by `evidence_for`, which is what
+        # consumers actually use, and nothing anywhere parses the suffix back out
+        # of the name: `add_evidence` writes it and `Variable.evidence` finds the
+        # node by scanning for the type, not by matching a string. So the
+        # constraint was enforcing a format on the one field a reader reads in
+        # order to encode something the document already says twice over.
+        #
+        # It also forced a sixty-character proposition plus a suffix into that
+        # field, which a reader of generated documents complained about twice.
+        #
+        # `add_evidence` still GENERATES `parent:label`, because what the library
+        # produces by default and what a reader accepts are separate questions.
+        # Renaming goes through the graph so the name index moves with it.
         if spec.get("name") and node.name != spec["name"]:
-            raise ValueError(
-                f"evidence node name {spec['name']!r} does not match "
-                f"{parent.name}:{spec.get('label', 'evidence')}"
-            )
+            node.name = spec["name"]
         by_id[vid] = node
 
     seen_into_evidence = set()

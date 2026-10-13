@@ -431,8 +431,13 @@ A variable carries **at most one**, and that is a modelling constraint rather
 than a namespacing convenience: virtual evidence models the uncertainty of
 *observing* a variable, not additional facts about it. Two eyewitnesses are two
 explicitly modelled eyewitness variables, each with its own channel — what you
-know is that they *said* they witnessed it. The node name is
-`"{parent}:{label}"`.
+know is that they *said* they witnessed it.
+
+**The node's `name` is free text.** `add_evidence` generates
+`"{parent}:{label}"` when it makes one, and the reader accepts whatever a document
+says, because the parent is carried structurally in `evidence_for` and nothing
+parses it back out of the name. A producer is free to put the observation in
+words there, which is the one field a reader actually reads.
 
 ## Edges
 
@@ -1048,13 +1053,18 @@ decoration — the consumer's main operation — invalidated every reference.
 Identity is now a stable opaque `id`. Recorded because the reasoning is the
 reason the field exists.
 
-### The evidence node name still encodes a relationship
+### The evidence node name no longer encodes a relationship
 
-An evidence node is named `"{parent}:{label}"` while its parent is *also* stored
-in `evidence_for` — two sources of truth for one fact. References use ids, so
-this is now cosmetic rather than structural, but a variable whose own name
-contains `:` still makes the name undecomposable, and a parent rename leaves the
-child's name stale.
+RESOLVED. The reader used to REFUSE a name that was not `"{parent}:{label}"`,
+which made it two sources of truth for one fact: the parent is also in
+`evidence_for`. The reader now accepts any name. `add_evidence` still generates
+the suffixed form, because what the library produces by default and what a reader
+accepts are separate questions.
+
+The reasons it had to go, beyond the redundancy. A variable whose own name
+contains `:` made the name undecomposable, a parent rename left the child's name
+stale, and the rule forced a proposition-length name plus a suffix into the one
+field a reader reads. Nothing ever parsed the suffix back out.
 
 ### Document size grows exponentially with fan-in
 

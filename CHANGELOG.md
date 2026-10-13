@@ -21,6 +21,20 @@
 
 ## Unreleased
 
+### Fixed
+
+- **An evidence node's `name` is free text.** The reader used to refuse any name
+  that was not exactly `"{parent}:{label}"`, so a document naming its
+  virtual-evidence nodes after the observation was rejected outright. The parent
+  is carried structurally in `evidence_for`, which is what consumers use, and
+  nothing parses the suffix back out of the name, so the rule enforced a format
+  on the one field a reader reads in order to encode something the document
+  already states. `add_evidence` still generates the suffixed form: what the
+  library produces and what the reader accepts are separate questions. The
+  integrity checks are untouched, so `evidence_for` must still name a real
+  variable, an evidence node must still have a CPD, and it is still at most one
+  per variable and never a constitutive target.
+
 ### Changed
 
 - **`reveal.induce` now preserves `metadata`, on nodes and on edges.** It used to
