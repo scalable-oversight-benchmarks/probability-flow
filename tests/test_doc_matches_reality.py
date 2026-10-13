@@ -623,3 +623,64 @@ def test_the_drawing_page_quotes_the_REAL_defaults():
         "docs/drawing.md names these keywords and does not quote their actual "
         f"default: {wrong}"
     )
+
+
+def test_every_keyword_the_drawing_page_PRINTS_is_one_render_ACCEPTS():
+    """The third property, and the one the first two could not see.
+
+    The page's premise is that everything in its tables is a keyword to
+    `render`. Presence is held by one test and the default's accuracy by
+    another, and NEITHER can tell that the NAME does not work. On the first pass
+    seventeen of thirty-five rows named something a reader could not pass:
+    eleven `Style` fields were not reachable as keywords at all, and six more
+    answered only to a different public spelling than the field name the table
+    printed.
+
+    So this one copies what a reader would copy. It reads the keyword out of each
+    table row and passes it, which is the only way to check a name rather than a
+    string.
+    """
+    import dataclasses
+
+    pytest.importorskip("matplotlib")
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from probability_flow import CausalGraph, render, viz
+
+    printed = re.findall(r"^\|\s*`(\w+)`\s*\|", DRAWING.read_text(), re.M)
+    assert len(printed) > 30, (
+        f"only {len(printed)} keyword rows found, so the parse is wrong rather "
+        "than the page being short")
+
+    defaults = {f.name: (f.default if not isinstance(f.default, dataclasses.Field)
+                         else None)
+                for f in dataclasses.fields(viz.Style)}
+
+    g = CausalGraph("two")
+    a, b = g.add_variable("A"), g.add_variable("B")
+    a.set_prior(0.3)
+    a.causes(b, p_if=0.9, p_if_not=0.1)
+
+    refused = []
+    try:
+        for name in sorted(set(printed)):
+            if name not in defaults:
+                refused.append(f"{name}: the page names it and Style has no such field")
+                continue
+            try:
+                render(g, **{name: defaults[name]})
+            except TypeError as e:
+                refused.append(f"{name}: {e}")
+            except Exception:
+                pass            # a value error is this test's business, not a name
+            finally:
+                plt.close("all")
+    finally:
+        plt.close("all")
+
+    assert not refused, (
+        "docs/drawing.md prints keywords `render` will not take, so a reader who "
+        "copies a row gets a TypeError:\n  " + "\n  ".join(refused)
+    )
