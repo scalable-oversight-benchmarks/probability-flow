@@ -26,32 +26,41 @@ def py(code):
 md("""
 # probability-flow: a tutorial
 
-Build a causal graph, ask it questions, save it, and load it again.
+Build a causal graph, ask it questions, draw it, save it, and load it again.
 
 Run the cells in order. Each one depends on the ones above it.
+
+The first cell installs the package if you are on Colab, and uses your checkout
+if you are in one.
 """)
 
 py("""
 import pathlib
+import subprocess
 import sys
 from math import log2
 
+# RUNS IN COLAB AND IN A CHECKOUT. In a checkout the local source wins, so the
+# notebook always exercises the code sitting next to it. Anywhere else it
+# installs the published package. `[viz]` is the drawing extra, which is the
+# only thing here that needs matplotlib.
 root = next((p for p in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]
              if (p / "probability_flow" / "__init__.py").exists()), None)
-if root is None:
-    raise RuntimeError("run this notebook from inside the probability-flow checkout")
-sys.path.insert(0, str(root))
-
-already = sys.modules.get("probability_flow")
-if already is not None and not already.__file__.startswith(str(root)):
-    raise RuntimeError(
-        "probability_flow is already imported from "
-        f"{already.__file__}, which is not this checkout ({root}). "
-        "Restart the kernel and run this cell first."
-    )
+if root is not None:
+    already = sys.modules.get("probability_flow")
+    if already is not None and not already.__file__.startswith(str(root)):
+        raise RuntimeError(
+            "probability_flow is already imported from "
+            f"{already.__file__}, which is not this checkout ({root}). "
+            "Restart the kernel and run this cell first."
+        )
+    sys.path.insert(0, str(root))
+else:
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q",
+                    "probability-flow[viz]"], check=True)
 
 import probability_flow as pf
-print("using", pf.__file__)
+print("probability-flow", pf.__version__, "from", pf.__file__)
 """)
 
 md("""
@@ -194,6 +203,26 @@ Naming the causes is what makes that safe. The table is permuted into the
 graph's own parent order on the way in, so you do not have to know which order
 the edges happened to be added in.
 
+## Drawing it
+
+`pf.render(g)` draws the graph. Causes sit above effects, each node carries a
+bar for what it is currently worth, and an observed node is outlined in amber so
+that what you were told is distinguishable from what was inferred.
+
+It needs matplotlib, which is the `viz` extra and the only optional dependency
+the library has. `pf.to_text(g)` needs nothing at all and prints the same
+information as words, which is what to reach for when you are showing a graph
+to an agent rather than to a person.
+""")
+
+py("""
+import matplotlib.pyplot as plt
+
+pf.render(g)
+plt.show()
+""")
+
+md("""
 ## 4. Explaining away
 
 Two causes, one effect. Learning that one of them happened makes the other less
@@ -217,6 +246,18 @@ You can record an observation on the graph instead of passing it each time.
 py("""
 sidewalk.observe(True)
 print("recorded:", round(float(sprinkler.posterior()), 4))
+""")
+
+md("""
+Drawn, that observation is the amber node, and every bar above it has moved:
+""")
+
+py("""
+pf.render(g)
+plt.show()
+""")
+
+py("""
 sidewalk.observe(None)
 print("cleared: ", round(float(sprinkler.posterior()), 4))
 """)
@@ -551,6 +592,16 @@ py("""
 for state in (True, False):
     p = float(speed.posterior({reading: True, calibrated: state}))
     print(f"camera fired, calibrated={str(state):5} -> P(speeding) = {p:.4f}")
+""")
+
+md("""
+And the gate is what a drawing shows better than any amount of prose. It is not
+an arrow into the node. It is a switch sitting on the edge it modulates:
+""")
+
+py("""
+pf.render(s)
+plt.show()
 """)
 
 md("""
