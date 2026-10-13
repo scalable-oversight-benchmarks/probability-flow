@@ -35,9 +35,10 @@ definitional node, and a definitional node's incoming edges are all constitutive
 
 **Gating is not a third kind.** A gate changes how much another parent's edge
 carries, and it lives inside the child's CPD as a `gates` entry naming the source
-and which parent's edge it modulates. The gate source still needs its own ordinary
-causal edge into the child, drawn like any other, or the graph does not record that
-the two are connected at all.
+and which parent's edge it modulates. The gate source does become a parent of the
+child, because the arithmetic needs it, and declaring the gate is what draws that
+edge. In a drawing it is not an arrow: a gate source carrying no weight of its own
+appears as a switch on the edge it modulates.
 
 ## Four CPD families
 

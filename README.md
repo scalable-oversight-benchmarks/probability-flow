@@ -435,10 +435,14 @@ keys of `weights` plus any gate source, and a gate source joins the CPD's input
 list automatically at **weight `0.0` bits**, which is what "contributes no evidence
 of its own, gating only" means.
 
-**You still have to draw the edge yourself.** `gate_source.causes(child)` is
-required, and omitting it is a `ValueError` naming the two sets. The automatic part
-is the CPD's input list, not the graph's edges, and the sentence above used to
-read as though it were both.
+**You do not have to draw the edge.** Declaring the gate is enough: naming the
+source in a `Gate` is a statement that it bears on this node, so the edge it
+implies is drawn for you. Drawing it by hand first also works and is not
+duplicated.
+
+The edge is there for the arithmetic rather than for the picture. A gate source
+carrying no weight of its own gets no arrow in a rendering at all. It gets a
+switch wired into the edge it modulates.
 
 **These are not `logical` with a leak.** A `logical` is deterministic over a
 predicate on a count, and these are probabilistic over per-input activations.

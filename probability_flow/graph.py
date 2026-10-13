@@ -303,6 +303,26 @@ class CausalGraph:
         - a ready-made `CPD` (a compact parameterised form, say).
         """
         self._require(variable)
+
+        # A GATE NAMES ITS SOURCE, so the edge it implies is drawn here rather
+        # than left to the author.
+        #
+        # THIS IS NOT A PARAMETERS CALL INVENTING STRUCTURE, which is the
+        # objection it looks like. `Gate(u, modulates=a)` states that u bears on
+        # this node; the edge is that statement's mechanical consequence, not a
+        # relationship nobody mentioned. Structure before parameters still holds
+        # for everything a CPD does NOT name.
+        #
+        # Declaring a gate and stopping used to raise, and the refusal told the
+        # author to draw an edge the renderer then HIDES: a gate that carries no
+        # weight of its own gets no arrow to the child, it gets a switch wired
+        # into the edge it modulates. So the author was being asked to write a
+        # line whose only visible effect was to stop an error.
+        for gate in getattr(cpd_or_rows, "gates", ()) or ():
+            if not any(p is gate.source
+                       for p in self._parent_list[id(variable)]):
+                self.add_edge(gate.source, variable)
+
         parents = tuple(self._parent_list[id(variable)])
         if isinstance(cpd_or_rows, CPT):
             cpd = cpd_or_rows.build(variable, parents)

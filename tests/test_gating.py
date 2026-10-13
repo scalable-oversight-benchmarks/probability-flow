@@ -8,7 +8,9 @@ from math import log2
 
 import pytest
 
-from probability_flow import CausalGraph
+import probability_flow
+from probability_flow import CausalGraph, Gate, IndependentEvidence
+from probability_flow.cpd import Table
 
 # -- the relaxation: one gate per EDGE, not per node -------------------------
 
@@ -186,42 +188,93 @@ def test_the_usable_range_is_float64_wide():
     assert false_branch > 0.0
 
 
-def test_the_refusal_NAMES_THE_FIX_when_a_gate_source_has_no_edge():
-    """Error messages are the interface, and this is the first one a blind author
-    hits.
+def test_DECLARING_A_GATE_DRAWS_THE_EDGE_IT_IMPLIES():
+    """The authoring papercut, removed. Alex's ruling.
 
-    Declaring `gates=[...]` puts the source in the CPD's input list and does NOT
-    draw its edge, because a CPD is parameters and an edge is structure. The
-    refusal used to state the two sets and stop, leaving the reader to work out
-    which call closes the gap. It now says which edge is missing.
+    Declaring a gate and stopping used to raise, and the refusal told the author
+    to draw an edge the renderer then HIDES: a gate source carrying no weight of
+    its own gets no arrow to the child, it gets a switch wired into the edge it
+    modulates. So the author was being asked to write a line whose only visible
+    effect was to stop an error.
 
-    NOT SPELLED AS PASTEABLE CODE, deliberately. A node's name is a proposition
-    with spaces in it, so `A supports H.causes(H)` would look like something you
-    could paste and would not be. The message names the edge and the two calls
-    that draw one.
+    This is not a parameters call inventing structure, which is the objection it
+    looks like and the one I raised. `Gate(u, modulates=a)` states that u bears on
+    this node, so the edge is that statement's consequence rather than a
+    relationship nobody mentioned. Structure before parameters still holds for
+    everything a CPD does not name.
     """
-    from probability_flow import CausalGraph, Gate, IndependentEvidence
-    from probability_flow.cpd import Table
-
     g = CausalGraph("undercut")
     a = g.add_variable("A supports H")
     u = g.add_variable("U undercuts A")
     h = g.add_variable("H")
     for v in (a, u):
         v.set_cpd(Table(v, (), {(): 0.5}))
-    a.causes(h)                               # the supporting edge only
+    a.causes(h)                                   # the supporting edge only
 
-    with pytest.raises(ValueError) as caught:
-        h.set_cpd(IndependentEvidence(
-            0.1, {a: 3.0},
-            gates=[Gate(u, modulates=a, weight_when_gated=0.0)]))
+    h.set_cpd(IndependentEvidence(                # declare the gate and stop
+        0.1, {a: log2(8.0)},
+        gates=[Gate(u, modulates=a, weight_when_gated=0.0)]))
+    g.check()
 
-    message = str(caught.value)
-    assert "'U undercuts A' has to cause 'H'" in message
-    assert "causes()" in message and "add_edge()" in message
-    assert "a CPD is parameters and an edge is structure" in message
-    # and it must not look like code a reader can paste
-    assert "A.causes(" not in message
+    assert [p.name for p in h.parents] == ["A supports H", "U undercuts A"]
+    gate, = h.cpd.gates
+    assert gate.source is u and gate.modulates is a
+    assert h.cpd.weight(u) == 0.0, "a gate source joins at no weight of its own"
+
+    rows = dict(h.cpd.rows())
+    assert rows[(1, 0)][1] == pytest.approx(0.4706, abs=1e-4)   # gate open
+    assert rows[(1, 1)][1] == pytest.approx(0.10, abs=1e-12)    # gated to baseline
+
+
+def test_an_edge_the_author_ALREADY_DREW_is_not_duplicated():
+    """The other order has to work too, since the README has shown the explicit
+    form for as long as it has existed."""
+    g = CausalGraph("explicit")
+    a, u, h = (g.add_variable(n) for n in ("A", "U", "H"))
+    for v in (a, u):
+        v.set_cpd(Table(v, (), {(): 0.5}))
+    a.causes(h)
+    u.causes(h)                                   # drawn by hand, as before
+    h.set_cpd(IndependentEvidence(
+        0.1, {a: log2(8.0)},
+        gates=[Gate(u, modulates=a, weight_when_gated=0.0)]))
+    g.check()
+    assert len([e for e in g.edges() if e.target is h]) == 2
+
+
+def test_a_DOCUMENT_whose_gate_source_has_no_edge_is_COMPLETED_not_refused():
+    """A consequence of the above that reaches the reader, so it is asserted
+    rather than discovered.
+
+    Such a document used to be refused, because the CPD conditioned on something
+    the edge list did not contain. It is now completed: the implied edge is drawn
+    on load and emitted on write, at a weight of 0.0 so it contributes nothing of
+    its own. It stabilises in one pass, which is the property that matters, since
+    reading a document and writing it back has to reach a fixed point.
+    """
+    import json
+
+    doc = {
+        "format": "probability-flow/causal-graph",
+        "version": probability_flow.VERSION, "name": "implied",
+        "variables": [{"id": "v0", "name": "A"}, {"id": "v1", "name": "U"},
+                      {"id": "v2", "name": "H"}],
+        "edges": [{"source": "v0", "target": "v2", "kind": "causal"}],
+        "cpds": [
+            {"variable": "v0", "cpd": {"type": "table", "parents": [], "rows": [0.5, 0.5]}},
+            {"variable": "v1", "cpd": {"type": "table", "parents": [], "rows": [0.5, 0.5]}},
+            {"variable": "v2", "cpd": {"type": "independent_evidence",
+                                       "parents": ["v0"], "baseline": 0.1,
+                                       "weights": {"v0": 3.0},
+                                       "gates": [{"source": "v1", "modulates": "v0",
+                                                  "weight_when_gated": 0.0}]}},
+        ],
+    }
+    g = CausalGraph.from_json(json.dumps(doc))
+    once = g.to_json()
+    emitted = {(e["source"], e["target"]) for e in json.loads(once)["edges"]}
+    assert ("v1", "v2") in emitted, "the implied edge was not completed"
+    assert CausalGraph.from_json(once).to_json() == once, "it has to reach a fixed point"
 
 
 def test_a_plain_missing_input_gets_a_different_sentence():
