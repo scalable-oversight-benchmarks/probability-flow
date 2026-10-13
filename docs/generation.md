@@ -1,7 +1,7 @@
 # Generating synthetic causal graphs
 
 **Status: the generative model is APPROVED (Alex, 2026-10-06), and
-`probability_flow/generate.py` implements it.** Written 2026-09-30 by the `generation` seat to the spec Alex gave at the
+`probability_flow/generation.py` implements it.** Written 2026-09-30 by the `generation` seat to the spec Alex gave at the
 2026-09-25 meeting, refined with him 2026-09-29 to 10-06. Eleven of twelve open
 questions are settled; §13 records each with its answer and who gave it.
 
@@ -851,7 +851,7 @@ when you want it", not as a capability that has gone.
 the code is pinned too — `generate(seed=N)` yields a different world whenever this
 module changes, and it changed four times in the five days to 2026-10-12. So
 `graph.metadata` carries `generator_version`, a `generator_commit` when the package
-runs from a checkout, and `generator_dirty` when `generate.py` is uncommitted, since
+runs from a checkout, and `generator_dirty` when `generation.py` is uncommitted, since
 a sha alone would be a lie mid-edit. The **spec** is still the caller's and is not
 stored, so full recovery needs the caller to have kept it.
 
