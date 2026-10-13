@@ -5,6 +5,8 @@ that UNOBSERVED is not a synonym for observed-False, so most of these tests are
 about keeping those two apart.
 """
 
+import json
+
 import pytest
 
 from probability_flow import CausalGraph, Evidence
@@ -302,3 +304,69 @@ def test_outcomes_can_be_anything_else_including_numbers():
     assert x.posterior().p_true < 0.5
     dial.observe(30)
     assert x.posterior().p_true > 0.5
+
+
+def test_add_evidence_TAKES_AN_ID_for_a_producer_with_its_own_convention():
+    """An id is read-only once a variable is in a graph, by design, because the
+    format references it. So it has to be given at construction or not at all.
+
+    The alternative a producer is left with is rewriting ids in an emitted
+    document, which means mirroring every id-valued field of the format: edges,
+    `cpds.variable`, `cpd.parents`, the KEYS of `weights`, and both ends of a
+    gate. That mirror breaks silently the day the format grows another such
+    field, so the parameter belongs here.
+
+    `Evidence` already accepted `id`; `add_evidence` simply did not pass one.
+    """
+    g = CausalGraph("ids")
+    claim = g.add_variable("A claim")
+    claim.set_prior(0.3)
+    g._reassign_id(claim, "n0")
+
+    ev = claim.add_evidence("observation", p_if=0.8, p_if_not=0.2, id="n0-ve")
+    assert ev.id == "n0-ve"
+    # THE NAME IS UNTOUCHED. What the library generates and what a reader accepts
+    # are separate questions, and only the id was asked for.
+    assert ev.name == "A claim:observation"
+
+    doc = g.to_json()
+    assert [v["id"] for v in json.loads(doc)["variables"]] == ["n0", "n0-ve"]
+    assert CausalGraph.from_json(doc).to_json() == doc
+    back = CausalGraph.from_json(doc)
+    assert back.by_id("n0-ve").about is back.by_id("n0")
+
+
+def test_a_categorical_channel_takes_an_id_too():
+    g = CausalGraph("cat")
+    v = g.add_variable("C")
+    v.set_prior(0.4)
+    ev = v.add_evidence("assay", outcomes=("neg", "inc", "pos"),
+                        table=[(0.8, 0.15, 0.05), (0.2, 0.25, 0.55)],
+                        id="n9-ve")
+    assert ev.id == "n9-ve"
+    assert ev.states == ("neg", "inc", "pos")
+
+
+def test_a_DUPLICATE_id_is_refused_and_leaves_no_orphan():
+    """Everything that can fail has to precede the first mutation, or a failure
+    leaves a node and an edge behind with `has_evidence` already true, and there
+    is no removal API to undo it."""
+    g = CausalGraph("dup")
+    a, b = g.add_variable("A"), g.add_variable("B")
+    for v in (a, b):
+        v.set_prior(0.3)
+    a.add_evidence("obs", p_if=0.8, p_if_not=0.2, id="shared")
+
+    before = len(g.variables)
+    with pytest.raises(ValueError, match="already here"):
+        b.add_evidence("obs", p_if=0.8, p_if_not=0.2, id="shared")
+    assert len(g.variables) == before, "a failed call left an orphan behind"
+    # and B is still able to take one, so nothing was half-registered
+    assert b.add_evidence("obs", p_if=0.8, p_if_not=0.2).about is b
+
+
+def test_omitting_the_id_still_auto_assigns():
+    g = CausalGraph("auto")
+    v = g.add_variable("C")
+    v.set_prior(0.4)
+    assert v.add_evidence("obs", p_if=0.8, p_if_not=0.2).id is not None

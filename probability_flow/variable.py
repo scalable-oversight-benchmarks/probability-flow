@@ -17,6 +17,8 @@ work as well as the graph-level ones.  A variable belongs to at most one graph.
 
 from __future__ import annotations
 
+import builtins
+
 #: The states of a binary variable are Python's own booleans.  There is no
 #: reason to spell them "true"/"false" when `True`/`False` exist and are what
 #: every caller would reach for first.
@@ -300,7 +302,8 @@ class Variable:
         return effect
 
     def add_evidence(self, label: str = "evidence", *, p_if: float = None,
-                     p_if_not: float = None, outcomes=None, table=None):
+                     p_if_not: float = None, outcomes=None, table=None,
+                     id: str = None):
         """Declare that an observation of this variable is possible.
 
         This is Pearl's VIRTUAL EVIDENCE. The word is not in the method name,
@@ -325,6 +328,15 @@ class Variable:
 
         `label` only names the node, for display and for addressing it as
         `graph.by_name(f"{this.name}:{label}")`. It is not how you reach it.
+
+        `id` sets the node's stable id, for a producer that has an id convention
+        of its own. An id is read-only once a variable is in a graph, by
+        construction, so it has to be given here or not at all: the alternative
+        is rewriting ids in an emitted document, which means mirroring every
+        id-valued field of the format, edges and `cpds.variable` and
+        `cpd.parents` and the KEYS of `weights` and both ends of a gate. That
+        mirror breaks silently the day the format grows another such field, so it
+        belongs here rather than in a caller.
         """
         from .evidence import Evidence
 
@@ -375,14 +387,15 @@ class Variable:
                     f"states {self.states}. Give outcomes and a table with one "
                     f"distribution per state of {short(self.name)!r}."
                 )
-            node = Evidence(self, label, name)
+            node = Evidence(self, label, name, id=id)
         else:
             if outcomes is None or table is None:
                 raise ValueError(
                     f"{short(self.name)!r}.add_evidence({label!r}): a categorical "
                     "observation needs both outcomes and table"
                 )
-            node = Evidence(self, label, name, states=tuple(outcomes))
+            node = Evidence(self, label, name, states=tuple(outcomes),
+                            id=id)
 
         # Build and validate the CPD BEFORE touching the graph. Everything above
         # is checks; everything below is mutation. A failure between the two used
@@ -396,7 +409,12 @@ class Variable:
 
         graph._insert(node)
         graph.add_edge(self, node)
-        graph._cpds[id(node)] = cpd
+        # `builtins.id`, because the parameter named `id` shadows it here. The
+        # parameter keeps that name to match `Variable(name, id=...)` and
+        # `Evidence(..., id=...)`, which is the spelling the rest of the public
+        # surface uses, so the disambiguation belongs at this one call rather
+        # than in the signature.
+        graph._cpds[builtins.id(node)] = cpd
         return node
 
     @property

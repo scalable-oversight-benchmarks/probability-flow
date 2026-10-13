@@ -29,8 +29,8 @@ from . import logical, noisy
 from .edges import Causal, Constitutive
 from .evidence import Evidence
 from .graph import CausalGraph
-from .variable import Definition, Variable
 from .independent import Gate, IndependentEvidence
+from .variable import Definition, Variable
 
 __all__ = ["StructureSpec", "GraphSpec", "generate", "generate_batch",
            "check_reveal_legal", "GenerationError"]
