@@ -4,6 +4,12 @@
 
 ### Added
 
+- **The documentation site is published**, at
+  <http://probabilityflow.com/docs/>, one directory per release with a version
+  selector and a banner on any version that is not the newest. It replaces a
+  hand-written page that described a version of the library which no longer
+  existed. Until Netlify issues a certificate for the domain, that link is
+  http and not https.
 - **An API reference**, at `docs/api.md` and on the documentation site. Grouped by
   what you are doing rather than by which module a name lives in, with a section
   for the things you receive rather than construct, because ten exported names

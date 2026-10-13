@@ -23,6 +23,18 @@ third one:
   4. build from the TAG, via `git archive <tag> | tar -x`, not from the working
      tree, so the artifact is provably the tag's content.
   5. `twine check` both artifacts.
+  6. DEPLOY THE DOCUMENTATION, which lives in a different repository and so does
+     not move when this one does. From this checkout:
+
+       git remote add site https://github.com/alexr314/probability-flow-site.git
+       uv run --group docs mike deploy --remote site --branch main \\
+           --deploy-prefix docs --alias-type copy --update-aliases --push \\
+           <major.minor> latest
+
+     Directories are named MAJOR.MINOR, matching the compatibility rule, so a
+     patch updates the existing one in place rather than stranding readers on a
+     version directory nobody links to. `--alias-type copy` because a static host
+     serves a symlink as a text file containing a path.
 
 
 Four files carry the version and a test pins them together. That was not enough.
@@ -43,14 +55,20 @@ Skipped rather than failed when there is no such tag, which is the normal state
 between releases, and when git is unavailable.
 """
 
+import json
 import pathlib
+import ssl
 import subprocess
+import urllib.error
+import urllib.request
 
 import pytest
 
 import probability_flow
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+VERSIONS_JSON = "https://probabilityflow.com/docs/versions.json"
 
 
 def _git(*args):
@@ -96,3 +114,63 @@ def test_the_working_tree_is_clean_enough_to_identify_what_a_tag_means():
     if dirty:
         pytest.skip("package files are modified, so a tag does not describe this "
                     "tree:\n  " + "\n  ".join(dirty))
+
+
+@pytest.mark.release
+def test_the_documentation_for_THIS_VERSION_is_PUBLISHED():
+    """The sixth place the version has to agree, and the only one outside this
+    repository.
+
+    The documentation site is a different repository on a different host, so
+    nothing here moves when a release lands. Every other version check in this
+    project compares two things in the same tree and therefore cannot see the
+    one failure that a reader sees: the site describing the release before this
+    one, with no sign that it is doing so.
+
+    `mike` writes a banner on any version that is not the newest, which is what
+    tells a reader they are on an old page. It cannot tell them a newer page
+    exists if nobody deployed it.
+
+    Asserts over HTTPS DELIBERATELY. The site's TLS certificate is the thing
+    `[project.urls]` will hand to every reader of the PyPI page, so a handshake
+    failure here is a release defect and not an environment problem, and this
+    test says so rather than skipping past it.
+    """
+    series = ".".join(probability_flow.__version__.split(".")[:2])
+    try:
+        with urllib.request.urlopen(VERSIONS_JSON, timeout=20) as response:
+            published = json.loads(response.read())
+    except urllib.error.URLError as error:
+        if isinstance(error.reason, ssl.SSLError):
+            pytest.fail(
+                f"{VERSIONS_JSON} does not present a valid certificate: "
+                f"{error.reason}.\n"
+                "The documentation site is served by Netlify and the custom "
+                "domain has no certificate of its own, so https:// on it shows "
+                "a browser warning. Fix it in Netlify under Domain management, "
+                "HTTPS, before the PyPI page links to this host."
+            )
+        pytest.skip(f"cannot reach {VERSIONS_JSON}: {error.reason}")
+
+    names = [entry["version"] for entry in published]
+    assert series in names, (
+        f"this tree is version {probability_flow.__version__}, and the site "
+        f"publishes {names}. A reader installing {series} gets documentation "
+        f"for something else, with no banner, because the banner only appears "
+        "on a version the site knows about.\n"
+        "  Deploy it: see step 6 of the procedure at the top of this file."
+    )
+
+    newest = max(names, key=lambda name: tuple(int(n) for n in name.split(".")))
+    if series != newest:
+        return
+    aliases = next(e for e in published if e["version"] == series).get("aliases", [])
+    assert "latest" in aliases, (
+        f"{series} is the newest version the site publishes but does not carry "
+        f"the `latest` alias, which is what /docs/ redirects to, so the front "
+        f"door of the documentation serves an older release. Its aliases are "
+        f"{aliases}.\n"
+        "  Fix it: add --update-aliases to the deploy, or "
+        "`mike alias --remote site --branch main --deploy-prefix docs "
+        f"--alias-type copy --update-aliases --push {series} latest`."
+    )
