@@ -155,6 +155,26 @@ class _NoisyCPD(CPD):
     def reorder(self, parents):
         return self._clone(parents, self._permutation(parents))
 
+    def _in_family_over(self, parents, order):
+        """A noisy CPD restricted to ALL of its parents is still noisy.
+
+        Nothing is averaged, so the restriction is the identity, and flattening
+        it to a table would keep every probability while losing the per-input
+        activations a consumer needs to word the node.
+
+        `activations` IS REKEYED, which `_clone` does not do and does not need to:
+        `reorder` reorders the SAME objects, so `id(parent)` still finds them.
+        Here the parents may be another graph's, so every key would miss and
+        `activation()` would raise a bare KeyError on an object address. Found by
+        running it rather than by reading it.
+        """
+        out = self._clone(parents, order)
+        out.activations = {
+            id(new): self.activations[id(self.parents[order[i]])]
+            for i, new in enumerate(parents)
+        }
+        return out
+
     def __repr__(self) -> str:
         who = ", ".join(f"{p.name}={self.activation(p)}" for p in self.parents)
         name = self.child.name if self.child is not None else "?"

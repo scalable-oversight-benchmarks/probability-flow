@@ -800,3 +800,148 @@ def test_induce_CARRIES_AN_EDGE_DESCRIPTION_but_not_its_metadata():
     assert carried[("A", "A:report")] == "The report reads A, imperfectly"
     assert all(not e.metadata for e in revealed_graph.edges())
     assert all(not v.metadata for v in revealed_graph.variables)
+
+
+# -- the structure has to survive, not only the numbers ----------------------
+#
+# The format document already states the principle, about the EMITTER: "type:
+# table means AUTHORED as a table, never COMPILED to one... flattening preserves
+# every probability exactly while destroying the structure, so nothing checking
+# numbers would notice." The same principle binds `induce`, and the two were not
+# connected until a consumer needed a node's operator.
+#
+# These tests assert the TYPE TAG. Every numeric test in this file passed while
+# `induce` was flattening three logical CPDs on the real decorated graph, which
+# is exactly the blindness the paragraph above predicts.
+
+def _definition_over(n, operator, **kw):
+    """A definitional node over `n` constituents, carrying `operator`."""
+    from probability_flow import logical
+    from probability_flow.cpd import Table
+    from probability_flow.edges import Constitutive
+
+    g = CausalGraph("defn")
+    parts = [g.add_variable(f"C{i}") for i in range(n)]
+    for v in parts:
+        v.set_cpd(Table(v, (), {(): 0.5}))
+    d = g.add_definition("D")
+    for v in parts:
+        g.add_edge(v, d, Constitutive)
+    d.set_cpd(getattr(logical, operator)(over=parts, **kw))
+    return g, parts, d
+
+
+def test_a_FULLY_REVEALED_definition_stays_logical_with_its_operator():
+    """Nothing hidden means nothing to average, so the restriction is the
+    identity and a table is pure loss.
+
+    This is not an edge case. A full reveal is the state a reveal game ENDS in,
+    and a consumer needing the operator to put the node into English needs it
+    most there. A definitional node has no per-edge strength, so the operator and
+    the constituent count are the entire content of a sentence about a
+    constitutive edge.
+    """
+    from probability_flow.logical import Logical
+
+    g, parts, d = _definition_over(3, "Exactly", k=2)
+    revealed_graph = reveal.induce(g, revealed={d, *parts})
+    cpd = revealed_graph.by_id(d.id).cpd
+    assert isinstance(cpd, Logical), f"came back as {type(cpd).__name__}"
+    assert cpd.operator == "exactly"
+    assert cpd.k == 2
+    assert len(cpd.parents) == 3
+
+
+def test_a_PARTIALLY_revealed_definition_is_NOT_a_predicate_any_more():
+    """The other half, and the reason the fix is conditional.
+
+    `And` over three with two shown and the third at q = 0.5 is 0.5 on the row
+    where both shown constituents hold, where an `And` over the two would be 1.0.
+    Tagging that `logical` would misdescribe the numbers, which is the rule this
+    library replaced.
+    """
+    g, parts, d = _definition_over(3, "And")
+    revealed_graph = reveal.induce(g, revealed={d, parts[0], parts[1]})
+    cpd = revealed_graph.by_id(d.id).cpd
+    assert type(cpd).__name__ == "Table"
+    assert cpd.distribution((1, 1))[1] == pytest.approx(0.5)
+
+
+def test_a_FULLY_REVEALED_noisy_node_stays_noisy():
+    """Same principle, and the activations have to be rekeyed to get here: they
+    are stored against `id(parent)`, and a revealed subgraph holds different
+    objects, so a plain clone raises a bare KeyError on an object address."""
+    from probability_flow import noisy
+    from probability_flow.cpd import Table
+
+    g = CausalGraph("noisy")
+    a, b = (g.add_variable(n) for n in "AB")
+    for v in (a, b):
+        v.set_cpd(Table(v, (), {(): 0.5}))
+    h = g.add_variable("H")
+    a.causes(h)
+    b.causes(h)
+    h.set_cpd(noisy.Or({a: 0.8, b: 0.6}, leak=0.01))
+
+    revealed_graph = reveal.induce(g, revealed={a, b, h})
+    cpd = revealed_graph.by_id(h.id).cpd
+    assert type(cpd).__name__ == "Or"
+    assert cpd.activation(revealed_graph.by_id(a.id)) == pytest.approx(0.8)
+    assert cpd.activation(revealed_graph.by_id(b.id)) == pytest.approx(0.6)
+    assert float(revealed_graph.by_id(h.id).posterior()) == pytest.approx(
+        float(h.posterior()))
+
+
+def test_preserving_the_family_CHANGES_NO_NUMBER():
+    """The whole hazard is that it would not. Asserted so that a future change
+    to the shortcut cannot alter an answer while these type assertions still
+    pass."""
+    for args, kw in ((("Exactly",), {"k": 2}), (("And",), {}), (("Or",), {})):
+        g, parts, d = _definition_over(3, *args, **kw)
+        revealed_graph = reveal.induce(g, revealed={d, *parts})
+        before = g.by_id(d.id).cpd
+        after = revealed_graph.by_id(d.id).cpd
+        for i in (0, 1):
+            for j in (0, 1):
+                for k in (0, 1):
+                    assert after.distribution((i, j, k))[1] == pytest.approx(
+                        before.distribution((i, j, k))[1], abs=1e-15), (args, i, j, k)
+
+
+def test_NOTHING_in_the_reveal_path_flattens_a_structured_CPD():
+    """The general form, because the specific cases above only cover what I
+    thought to write down.
+
+    Asked for after the logical case was found: does anything ELSE compile a
+    structured CPD to a table on the way through? At full reveal every tag must
+    survive, because at full reveal every restriction is the identity. Swept over
+    generated graphs carrying conjunctions, disjunctions, gates and definitions.
+    """
+    import collections
+    import json
+
+    from probability_flow.evidence import Evidence
+    from probability_flow.generate import GraphSpec, StructureSpec, generate
+
+    spec = GraphSpec(structures=(StructureSpec(n=2, m=1, size=5),),
+                     conjunction_prob=0.3, disjunction_prob=0.3,
+                     gate_prob=0.3, definitional_prob=0.4)
+    lost, graphs = collections.Counter(), 0
+    for seed in range(8):
+        g = generate(spec, seed=seed)
+        source = collections.Counter(
+            c["cpd"]["type"] for c in json.loads(g.to_json())["cpds"])
+        ordinary = [v for v in g.variables if not isinstance(v, Evidence)]
+        full = reveal.induce(g, revealed={v.id for v in ordinary})
+        got = collections.Counter(
+            c["cpd"]["type"] for c in json.loads(full.to_json())["cpds"])
+        graphs += 1
+        for tag, n in source.items():
+            if got[tag] < n:
+                lost[tag] += n - got[tag]
+    assert graphs >= 5, "the sweep generated too few graphs to mean anything"
+    assert not lost, (
+        f"inducing at FULL reveal lost these CPD types: {dict(lost)}. Every "
+        "restriction is the identity there, so a lost tag is structure destroyed "
+        "while every probability stayed correct, which no numeric test can see."
+    )

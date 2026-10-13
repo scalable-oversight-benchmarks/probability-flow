@@ -292,6 +292,34 @@ class Logical(CPD):
                     "would silently restrict to the wrong states. See issue #22."
                 )
 
+        # NOTHING HIDDEN MEANS NOTHING TO AVERAGE, so the restriction is the
+        # IDENTITY and flattening here is pure loss. A table preserves every
+        # probability exactly while destroying the operator and the constituent
+        # count, which is the failure the format document already names about the
+        # emitter: "nothing checking numbers would notice". The same principle
+        # binds this method, and the two were not connected until a consumer
+        # needed the operator to put a node into English.
+        #
+        # A definitional node has NO per-edge strength, so the operator and the
+        # count ARE the whole content of a sentence about a constitutive edge.
+        # Losing them leaves a consumer reaching back into the source document
+        # for structure, which is one careless line from reaching for something
+        # that leaks.
+        #
+        # ONLY WHEN NOTHING IS HIDDEN. A partial reveal is NOT a predicate any
+        # more and must not claim to be one: `And` over three with two shown and
+        # the third at q = 0.5 is 0.5 on the row where both hold, where an `And`
+        # over the two would be 1.0. Tagging that `logical` would misdescribe the
+        # numbers, which is the rule this library replaced.
+        if not hidden:
+            holder = self.child if child is None else child
+            # `_respun` and not `reorder`: reorder matches parents by IDENTITY,
+            # and `wanted` holds the CALLER's objects, which in a revealed
+            # subgraph are different objects with the same names. `revealed_at`
+            # was already derived by stable id above, which is the mapping that
+            # crosses graphs.
+            return self._respun(list(wanted), revealed_at).for_child(holder)
+
         rows = {}
         for shown in _assignments(list(wanted)):
             total = 0.0

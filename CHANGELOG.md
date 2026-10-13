@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A fully revealed CPD came back as a table, losing its structure.** Nothing is
+  hidden at a full reveal, so the restriction is the identity and flattening is
+  pure loss: it preserves every probability exactly while destroying the operator,
+  the constituent count and the per-input activations. On a real decorated graph
+  that turned three `logical` CPDs into tables with every posterior still correct.
+  A definitional node has no per-edge strength, so the operator and the count are
+  the whole content of a sentence about a constitutive edge, and a consumer that
+  lost them had to reach back into the source document for structure. `logical`
+  and the noisy families now stay in family when nothing is hidden.
+
+  A **partial** reveal still returns a table, and that is not an oversight: `and`
+  over three constituents with two shown and the third at `q = 0.5` is `0.5` on
+  the row where both hold, where an `and` over the two would be `1.0`. Tagging
+  that `logical` would misdescribe the numbers.
+
 ## 1.4.2 (2026-10-12)
 
 ### Added

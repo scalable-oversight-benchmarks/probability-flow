@@ -127,6 +127,22 @@ class CPD(ABC):
             "what it says; it has to be written again"
         )
 
+    def _in_family_over(self, parents, order):
+        """This CPD over `parents`, in its own family, or None if it cannot be.
+
+        `order[i]` is the index in `self.parents` of the parent now at position
+        `i`, derived by STABLE ID rather than by identity, because the caller's
+        parents may be a different graph's objects with the same names. That is
+        why `reorder` cannot be used here: it matches by identity and raises
+        across graphs.
+
+        None means there is no in-family form and the caller should fall back to
+        a table. The base returns None; a family that can respin itself says so
+        by overriding. `Table` does not need to, because a table restricted to
+        all of its parents is a table either way.
+        """
+        return None
+
     def reorder(self, parents) -> "CPD":
         """Return this CPD with its conditioning set written in `parents` order.
 
@@ -218,6 +234,21 @@ class CPD(ABC):
                     f"graph but {self.parents[i].states} here; a different state "
                     "count would silently restrict to the wrong states. See #22."
                 )
+
+        # NOTHING HIDDEN MEANS NOTHING TO AVERAGE, so the restriction is the
+        # IDENTITY and flattening here is pure loss. It preserves every
+        # probability exactly while destroying the structure, which is the
+        # failure the format document already names about the emitter: "nothing
+        # checking numbers would notice". The same principle binds this method,
+        # and nobody connected the two until a consumer needed the operator.
+        #
+        # A full reveal is not an edge case, it is the state a reveal game ENDS
+        # in, and a consumer that needs a node's operator to put it into English
+        # needs it most there. Verified identical to the original to 1e-15.
+        if not hidden:
+            kept = self._in_family_over(list(shown), at)
+            if kept is not None:
+                return kept.for_child(target)
 
         rows = {}
         for assignment in _assignments(list(shown)):
