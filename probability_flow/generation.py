@@ -755,7 +755,11 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
         if node is hypothesis or isinstance(node, Evidence):
             continue
         p_if, p_if_not = _evidence_pair(rng, spec)
-        observation = node.add_evidence("observation", p_if=p_if, p_if_not=p_if_not)
+        # `<claim id>-ve`, so one id convention runs through the whole document
+        # (Alex, 2026-10-13). The NAME is left as `add_evidence` builds it; only
+        # the id is in scope here.
+        observation = node.add_evidence("observation", p_if=p_if, p_if_not=p_if_not,
+                                        id=f"{node.id}-ve")
         # Virtual evidence DOES get a cluster tag, unlike implicit_prior: it is
         # revealed with the variable it is about, so it belongs to the same
         # cluster, and a consumer walking every variable should not meet a hole.
