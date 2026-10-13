@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- **An API reference**, at `docs/api.md` and on the documentation site. Grouped by
+  what you are doing rather than by which module a name lives in, with a section
+  for the things you receive rather than construct, because ten exported names
+  are returned to you and never called by anybody.
+
 ### Fixed
 
 - **A fully revealed CPD came back as a table, losing its structure.** Nothing is

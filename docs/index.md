@@ -62,6 +62,9 @@ dependencies at all.
 **[Generating graphs](generating-graphs.md)** covers making them at random with
 stated properties, for benchmarks and tests.
 
+**[The API reference](api.md)** is everything a consumer calls, grouped by what
+you are doing rather than by which module it lives in.
+
 ## Working on this with Claude
 
 The library is designed to be used with a coding agent, and the thing that makes

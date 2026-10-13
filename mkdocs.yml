@@ -92,3 +92,4 @@ nav:
   - Tutorial: tutorial.ipynb
   - Drawing a graph: drawing.md
   - Generating graphs: generating-graphs.md
+  - API reference: api.md

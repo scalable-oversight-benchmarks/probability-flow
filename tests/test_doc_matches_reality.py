@@ -546,7 +546,8 @@ CHEAT_SHEET = ROOT / "docs" / "cheat-sheet.md"
 #: one for a while, and that was an accident of which page I wrote first: renaming
 #: a module broke four import lines on the generation page and nothing failed,
 #: because nothing ran them. Any public page with a python block belongs here.
-RUNNABLE_PAGES = ["docs/cheat-sheet.md", "docs/generating-graphs.md"]
+RUNNABLE_PAGES = ["docs/cheat-sheet.md", "docs/generating-graphs.md",
+                  "docs/api.md"]
 
 
 @pytest.mark.parametrize("rel", RUNNABLE_PAGES)
@@ -731,3 +732,90 @@ def test_every_keyword_the_drawing_page_PRINTS_is_one_render_ACCEPTS():
         "docs/drawing.md prints keywords `render` will not take, so a reader who "
         "copies a row gets a TypeError:\n  " + "\n  ".join(refused)
     )
+
+
+# -- the API reference is held complete and accurate by the code -------------
+
+API = ROOT / "docs" / "api.md"
+
+
+def test_every_PUBLIC_NAME_appears_on_the_api_page():
+    """`__all__` is the promise, so the page has to cover all of it.
+
+    Curated means grouped by what a reader is doing and honest about which names
+    you receive rather than call. It does not mean a name can be left out: an
+    exported name a reader cannot find documented is a name they have to read the
+    source for.
+    """
+    import probability_flow
+    from probability_flow import reveal
+
+    text = API.read_text()
+    missing = [n for n in probability_flow.__all__ if f"`{n}`" not in text
+               and f"`pf.{n}`" not in text and f"pf.{n}(" not in text]
+    missing += [f"reveal.{n}" for n in reveal.__all__
+                if f"reveal.{n}" not in text and f"`{n}`" not in text]
+    assert not missing, (
+        f"these public names are undocumented on docs/api.md: {missing}. "
+        "Every name in `__all__` is something a reader can import, so each one "
+        "needs to appear, even if only in the list of things you receive rather "
+        "than construct."
+    )
+
+
+def test_every_SIGNATURE_quoted_on_the_api_page_is_the_real_one():
+    """A documented signature that has drifted is worse than an absent one: a
+    reader writes the call, it raises TypeError, and the page is where they got
+    it. Parsed out of the page and compared against `inspect`.
+    """
+    import inspect
+
+    import probability_flow as pf
+    from probability_flow import logical, noisy, reveal
+    from probability_flow.variable import Variable
+
+    owners = {
+        "": pf, "pf.": pf, "logical.": logical, "noisy.": noisy,
+        "reveal.": reveal, "graph.": pf.CausalGraph, "variable.": Variable,
+        "cause.": Variable, "part.": Variable,
+    }
+    quoted = re.findall(r"`((?:pf\.|logical\.|noisy\.|reveal\.|graph\.|variable\.|"
+                        r"cause\.|part\.)?\w+)\(([^`]*)\)`", API.read_text())
+    assert len(quoted) > 20, f"only {len(quoted)} signatures parsed, so the parse is wrong"
+
+    wrong = []
+    for full, args in quoted:
+        prefix, _, name = full.rpartition(".")
+        prefix = prefix + "." if prefix else ""
+        owner = owners.get(prefix)
+        if owner is None or not hasattr(owner, name):
+            continue                      # not a call this test can resolve
+        try:
+            real = inspect.signature(getattr(owner, name))
+        except (TypeError, ValueError):
+            continue
+        real_params = [p for p in real.parameters if p != "self"]
+        # SPLIT AT DEPTH ZERO. A default can itself contain a comma:
+        # `states=(False, True)` is one parameter and naive splitting read it as
+        # two, which failed the page for the parser's reason rather than the
+        # page's.
+        parts, depth, buf = [], 0, ""
+        for ch in args:
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            if ch == "," and depth == 0:
+                parts.append(buf)
+                buf = ""
+            else:
+                buf += ch
+        parts.append(buf)
+        shown = [a.split("=")[0].strip().lstrip("*").strip() for a in parts
+                 if a.strip() and a.strip() != "*"]
+        shown = [s for s in shown if s and not s.startswith("...")]
+        if shown and shown != real_params[:len(shown)]:
+            wrong.append(f"{full}({args}) but the real parameters are "
+                         f"{real_params}")
+    assert not wrong, "docs/api.md quotes signatures that do not match:\n  " + \
+        "\n  ".join(wrong)
