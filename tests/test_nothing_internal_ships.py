@@ -34,7 +34,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 #: Faces a reader. Must be clean.
 PUBLIC = ["README.md", "CHANGELOG.md", "docs/index.md", "docs/cheat-sheet.md",
           "docs/generating-graphs.md", "docs/drawing.md",
-          "docs/api.md"]
+          "docs/api/index.md", "docs/api/graphs.md", "docs/api/inference.md",
+          "docs/api/serialization.md", "docs/api/reveal.md"]
 
 #: Working documents. Must not ship, and are not held to the PUBLIC standard
 #: until somebody rewrites them for a reader.

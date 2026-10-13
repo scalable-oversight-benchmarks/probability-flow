@@ -1,0 +1,84 @@
+# Graphs and CPDs
+
+Building a graph and giving it numbers. Weights are in **bits** throughout, and
+states are referenced by value, never by position.
+
+```python
+import probability_flow as pf
+from probability_flow import logical, noisy
+```
+
+## Build a graph
+
+| Call | What it does |
+| --- | --- |
+| `pf.CausalGraph(name=None)` | A new graph. The name is display only. |
+| `graph.add_variable(name, states=(False, True))` | Add a variable and return it. |
+| `graph.add_definition(name, states=(False, True))` | Add a variable its parents **constitute** rather than cause. |
+| `cause.causes(effect, p_if=None, p_if_not=None)` | Draw a causal edge. With both numbers, writes the CPD too, which only works for a single cause. |
+| `part.constitutes(node)` | Draw a constitutive edge into a definitional node. |
+| `graph.add_edge(cause, effect, kind=Causal)` | The graph-level spelling of the same thing. |
+| `variable.add_evidence(label="evidence", *, p_if=None, p_if_not=None, outcomes=None, table=None, id=None)` | Hang a virtual-evidence node off this variable and return it. |
+| `graph.by_id(id)` / `graph.by_name(name)` | Look a variable back up. The id is the key that survives a rename. |
+| `graph.check()` | Raise if the graph is not ready to answer questions. |
+
+Structure before parameters, with one exception: declaring a gate draws the edge
+it implies, because naming the source in a `Gate` is already a statement that it
+bears on the node.
+
+A variable's own parents and children are properties rather than graph methods:
+`variable.parents`, `variable.children`, `variable.evidence`.
+
+## Give it numbers
+
+A prior is the zero-parent CPD, so there is no separate prior concept and a caused
+variable cannot carry one.
+
+| Call | What it does |
+| --- | --- |
+| `variable.set_prior(value)` | For a parentless variable. One number for a binary, a full distribution otherwise. |
+| `variable.set_cpd(spec)` | Any of the forms below, a dict keyed by state tuples, or a list of `(conditions, value)` pairs. |
+| `pf.CPT(causes=None, table=None)` | An explicit table. `.when({...}, p)` names one row, `.otherwise(p)` fills the rest. |
+| `pf.IndependentEvidence(baseline, weights, gates=())` | Additive in log-odds. `baseline` is a probability, `weights` are in bits and signed, so a negative weight argues **against** the child. |
+| `pf.Gate(source, modulates, weight_when_gated=0.0)` | Replaces another edge's weight rather than scaling it, so it can weaken, strengthen or reverse. Undercutting is the `0.0` case. |
+| `logical.And(over=(), leak=0.0)` | Every constituent. |
+| `logical.Or(over=(), leak=0.0)` | Any constituent. |
+| `logical.AtLeast(k, over, leak=0.0)`, `Exactly`, `AtMost` | A predicate on the count. Each `k` counts against a particular number of inputs. |
+| `noisy.Or(activations, leak=0.0)` | Each input has a chance of doing its job when satisfied. |
+| `noisy.And(activations)` | No leak, because the only leak a conjunction can carry without losing necessity is a downward one. |
+
+`And` and `Or` extend when a constituent is added later. A counted predicate is
+cleared instead, with a warning, because `k` would otherwise be re-read against a
+new denominator.
+
+Gates are declared on the child's CPD and only `IndependentEvidence` reads them.
+That is a fact about the implementation rather than about gating, and
+[issue 34](https://github.com/scalable-oversight-benchmarks/probability-flow/issues/34)
+is where a tabular gate would go.
+
+## All three kinds of edge, in one graph
+
+![Causal arrows, constitutive double lines and a gate](../figures/edge-kinds.svg)
+
+Black arrows are causes. The green double lines are constitutive, running into
+the `∧` definitional node. The purple dashed line is a gate: it lands **on the
+edge it modulates**, not on the node, because that is what it does.
+
+## Things you receive rather than construct
+
+These are in the public surface because you get them back, not because you call
+them. No consumer in this project constructs any of them directly.
+
+| Name | Where it comes from |
+| --- | --- |
+| `pf.Distribution` | What `posterior()` returns. `float()` works on a binary one, `.p_true`, `.p(state)`, and `.is_exact` travels with it so an approximate answer cannot be mistaken for ground truth. |
+| `pf.Variable`, `pf.Definition` | What `add_variable` and `add_definition` return. |
+| `pf.Evidence` | What `add_evidence` returns, also reachable as `variable.evidence`. |
+| `pf.Edge`, `pf.Causal`, `pf.Constitutive` | What `add_edge` returns, and the `kind` argument it takes. |
+| `pf.CPD`, `pf.Logical`, `pf.Table` | Base classes, for an `isinstance` check on `variable.cpd`. |
+| `pf.BINARY` | The default states, `(False, True)`. |
+
+A CPD you are handed answers `.rows()`, `.distribution(assignment)` and
+`.as_table()`, and an additive one also answers `.weight(parent)`. Every
+parameterised form can write itself out in full, which is what keeps the compact
+forms inspectable.

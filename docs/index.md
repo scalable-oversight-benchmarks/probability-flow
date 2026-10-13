@@ -35,11 +35,22 @@ float(sprinkler.posterior({wet: True}))                 # 0.765
 float(sprinkler.posterior({wet: True, rain: True}))     # 0.4231
 ```
 
-Read the last two together. A wet sidewalk makes the sprinkler likely, and then
-learning that it rained makes the sprinkler much less likely again, because the
-rain already accounts for the water. Nothing connects the two causes directly.
-That is explaining away, and getting it for free is the reason to keep a graph
-rather than a list of numbers.
+That is the graph:
+
+![Three variables and two causal edges, before anything is observed](figures/sidewalk.svg)
+
+And this is the same graph once the sidewalk is observed wet, with the amber
+outline marking what was observed rather than inferred:
+
+![The same graph with the sidewalk observed wet](figures/sidewalk-wet.svg)
+
+Read the last two numbers together. A wet sidewalk makes the sprinkler likely,
+and then learning that it rained makes the sprinkler much less likely again,
+because the rain already accounts for the water. Nothing connects the two causes
+directly. That is explaining away, and getting it for free is the reason to keep
+a graph rather than a list of numbers.
+
+![And with the rain known too, which pulls the sprinkler back down](figures/sidewalk-wet-and-rained.svg)
 
 Nothing here is approximate. Three engines, all exact, and you do not normally
 choose between them.
@@ -47,25 +58,21 @@ choose between them.
 ## Where to go next
 
 **[The formalism](cheat-sheet.md)** is the short version of what the pieces mean:
-CPD families, weights in bits, gating, definitional nodes, virtual evidence, and
-the reveal game. Start here if you are going to read or write a graph that
-somebody else built.
+the three kinds of edge, the four CPD families, weights in bits, definitional
+nodes and virtual evidence. Start here if you are going to read or write a graph
+that somebody else built.
 
-**[The tutorial](tutorial.ipynb)** builds one from nothing and asks it questions.
-Every cell on that page is output the notebook actually produced, not a
-transcription, so the numbers are what the library gave.
+**[The tutorial, in Colab](https://colab.research.google.com/drive/1emXPQFtADzHQE9mSbkU6qwW-YoYRc-wO?usp=sharing)**
+builds one from nothing and asks it questions, in a notebook you can run and
+edit rather than only read.
 
-**[Drawing a graph](drawing.md)** covers the figures and the text renderer. A
-drawing is the usual way into a graph somebody else built, and `to_text` needs no
-dependencies at all.
+**[The API reference](api/index.md)** is everything a consumer calls, grouped by
+what you are doing rather than by which module it lives in:
+[graphs and CPDs](api/graphs.md), [asking questions](api/inference.md),
+[saving and loading](api/serialization.md), [drawing](drawing.md),
+[generating](generating-graphs.md), and [the reveal game](api/reveal.md).
 
-**[Generating graphs](generating-graphs.md)** covers making them at random with
-stated properties, for benchmarks and tests.
-
-**[The API reference](api.md)** is everything a consumer calls, grouped by what
-you are doing rather than by which module it lives in.
-
-## Working on this with Claude
+## Agents
 
 The library is designed to be used with a coding agent, and the thing that makes
 that work is that it refuses rather than guesses. An ambiguous CPD, a prior on a

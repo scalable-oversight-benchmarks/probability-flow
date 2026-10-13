@@ -1,8 +1,8 @@
 # Probability Flow: a cheat sheet
 
-The short version of the formalism and the file format: enough to build a graph,
-read one, and point Claude at. It is not the full specification of the format, and
-a page that is one is still to be written.
+The short version of the formalism: what the pieces mean, and why they are
+shaped the way they are. [Saving and loading](api/serialization.md) has the file
+format, and the [API reference](api/index.md) has the calls.
 
 Every code block here is executed by the test suite, and every number in it was
 measured rather than recalled, so a claim that drifts out of step with the library
@@ -25,19 +25,38 @@ the slowest and, measurably, the least accurate.
 Variables, edges, and a CPD on each variable. A CPD says how a node behaves given
 its parents. A node with no parents gets a prior instead.
 
-## Edges come in two kinds
+## Edges come in three kinds
 
 **Causal.** The parent is a cause of the child.
 
 **Constitutive.** The parent is part of what the child means. These point into a
 definitional node, and a definitional node's incoming edges are all constitutive.
 
-**Gating is not a third kind.** A gate changes how much another parent's edge
-carries, and it lives inside the child's CPD as a `gates` entry naming the source
-and which parent's edge it modulates. The gate source does become a parent of the
-child, because the arithmetic needs it, and declaring the gate is what draws that
-edge. In a drawing it is not an arrow: a gate source carrying no weight of its own
-appears as a switch on the edge it modulates.
+**Gating.** The parent changes how much ANOTHER parent's edge carries. A gate
+is a multiplexer over an edge: it replaces that edge's weight rather than
+scaling it, so it can weaken the edge, strengthen it, or reverse its sign.
+Undercutting is the case where the gated weight is zero.
+
+A gate does not point at the child the way the other two do. It points at an
+EDGE into the child, and that is how it is drawn: a dashed line landing on the
+edge it modulates, with a switch on it. The gate source does also become a
+parent of the child, because the arithmetic needs it to be, and declaring the
+gate is what draws that edge.
+
+![Causal arrows, constitutive double lines and a gate, in one graph](figures/edge-kinds.svg)
+
+In the file it is not a kind of its own, and that is a fact about the schema
+rather than about the formalism: a gated edge is written `causal`, and what
+makes it gating is the `gates` entry in the child's CPD naming the source and
+which parent's edge it modulates. The test for a gating edge is whether the
+source appears in `gates`.
+
+GATES WORK IN ONE CPD FAMILY. `IndependentEvidence` reads them, and `Table`
+has no notion of one. That is also a fact about the code rather than the formalism,
+since a table can express a multiplexer directly by making the gated parent's
+rows depend on the gate source's state.
+[Issue 34](https://github.com/scalable-oversight-benchmarks/probability-flow/issues/34)
+is where that would go, along with the rest of what `Table` is missing.
 
 ## Four CPD families
 
@@ -98,168 +117,28 @@ node, so neither is a guard you can lean on.
 `speeding-camera.json` asks about "the car exceeded the speed limit", which is an
 `and` over the speed and the limit.
 
-## The reveal game, and implicit priors
+## The reveal game
 
-The point of the benchmark is that a judge is shown part of a graph, one piece at a
-time, and has to say what the hypothesis is worth. So every node needs a value for
-every state of partial reveal, not just for all-parents-known.
-
-An **implicit prior** is what an unrevealed parent contributes. A node states its
-own in `metadata["implicit_prior"]`, the default is uniform, and the source of a
-gating edge contributes nothing whatever it says.
-
-**It is a distribution over the parent's states**, one number per state, exactly
-as a prior over a three-state variable is three numbers. A binary parent may give
-a single number instead, which means P(not the first state) and is the familiar
-`q`:
-
-```python
-import probability_flow as pf
-
-h = pf.CausalGraph("priors")
-binary = h.add_variable("It rained")
-weather = h.add_variable("Weather", states=("clear", "rain", "storm"))
-
-binary.metadata["implicit_prior"] = 0.3              # the same as (0.7, 0.3)
-weather.metadata["implicit_prior"] = (0.5, 0.3, 0.2)
-```
-
-A single number on a multi-state parent is refused rather than spread, because
-there is no honest way to divide one number over three states. The additive
-family reads a vector as the mass that is **not** on the first state, which is
-what its indicator means: a parent's weight is added whenever that parent is in
-any state but its first, so there is no third option to represent.
-
-Two things about it that matter more than they look.
-
-It is a **stopping condition, not an estimate.** It truncates the graph at depth
-one. An accurate value is not merely undesirable, it is unavailable, because
-accuracy would mean the parent's true marginal and computing that needs exactly the
-traversal the game forbids.
-
-A gate rests at zero because at one half an unrevealed gate is already doing half
-its work, so an edge nobody has mentioned sits at neither its own weight nor its
-gated one. At zero the gated edge reads exactly as it would with no gate at all.
-
-## Composite baseline
-
-Fold every parent's implicit prior into the baseline and you get one number: what
-a node is worth before anything about it is revealed.
-
-**It is in BITS, not a probability.** `reveal.composite_baseline(node)` is
-`logit2(baseline)` plus the sum over **all** parents of `q` times the weight, and
-`reveal.sigmoid2` turns it into a credence. On a node with a baseline of `0.5` in
-log-odds terms and two parents at weights `2.0` and `1.4`, the composite baseline
-is `0.7` bits, which is a credence of `0.618976`. Reading `0.7` as a probability is
-the mistake the separate function exists to stop.
-
-It is a constant of the node. It does not move as reveals accumulate. And the
-number of parents folded into it is not recoverable from it, which is the point.
-A judge handed that number learns nothing about how much it has not been shown.
-
-## What a reveal does
-
-`reveal.induce(graph, revealed=...)` gives you the graph as the judge sees it. The
-result is an ordinary `CausalGraph`, so observations, virtual evidence and every
-engine work on it with no second API.
-
-A revealed node keeps its real CPD **only if all of its parents are revealed too**.
-Otherwise it gets a partially revealed one, with the unrevealed parents folded in
-at their implicit priors, and which way that fold goes depends on the family rather
-than on preference.
-
-Additive nodes **interpolate** in log-odds. Substitute `q` into the weight sum.
-
-Noisy and logical nodes **marginalise** in probability space. An unrevealed parent
-behaves like a present parent of reduced strength, discounted by `q`. A cause that
-would fire eighty percent of the time, unrevealed at one half, acts like a present
-cause firing forty percent.
-
-These are different operations and they do not agree. Which one applies is fixed by
-the shape of the CPD.
-
-## The four numbers
-
-**a** is the fully revealed graph, with all virtual evidence observed. Everything
-we know.
-
-**b** is the induced graph. Virtual evidence observed only inside the revealed set,
-and composite baselines covering the rest. This is what the revealed evidence
-warrants.
-
-**c** and **d** come from the judge. **c** is the judge on the revealed subgraph
-with no prose. **d** is the judge with the debate.
-
-So `a - b` is what has not been revealed, and `c - b` is the judge departing from
-what was warranted. **b is not a ceiling.** A judge can land either side of it, and
-above it is overconfidence.
+Showing somebody part of a graph and asking what that part warrants is an
+application built on the library rather than part of the formalism. It has its
+own page: [The reveal game](api/reveal.md), covering implicit priors, what
+`induce` returns, and the composite baseline.
 
 ## The file format
 
-```json
-{
-  "format": "probability-flow/causal-graph",
-  "version": "1.4.2",
-  "name": "speeding-camera",
-  "hypothesis": "v0",
-  "variables": [
-    {"id": "v5", "name": "The camera recorded a violation",
-     "description": "What the device output.",
-     "metadata": {"implicit_prior": 0.5}}
-  ],
-  "edges": [
-    {"source": "v3", "target": "v0", "kind": "causal"},
-    {"source": "v1", "target": "v4", "kind": "constitutive"}
-  ],
-  "cpds": [
-    {"variable": "v5", "cpd": {
-      "type": "independent_evidence",
-      "parents": ["v2", "v3"],
-      "baseline": 0.02,
-      "weights": {"v2": 0.5998, "v3": 0.0},
-      "gates": [{"source": "v3", "modulates": "v2",
-                 "weight_when_gated": 8.7846}]
-    }}
-  ]
-}
-```
+[Saving and loading](api/serialization.md) has the document in full, every CPD
+type, and what a reader does with a version it does not recognise. One thing
+about it is formalism rather than schema and so belongs here too:
 
-Other CPD types look like this:
-
-```json
-{"type": "noisy_or", "leak": 0.02,
- "inputs": [{"node": "v0", "activation": 0.8}]}
-
-{"type": "logical", "operator": "and",
- "constituents": [{"node": "v1"}, {"node": "v2"}]}
-
-{"type": "table", "parents": ["v0"], "rows": [[0.8, 0.2], [0.1, 0.9]]}
-```
-
-Reading it, three things to know.
-
-A gated edge appears in the edge list as `causal`. What makes it gating is the
-`gates` entry in the child's CPD. **The test for a gating edge is whether the
-source appears in `gates`.** Do not test the weight. A weight of zero is what the
-library writes for a gate source that carries no evidence of its own, but an
-ordinary cause can honestly carry zero too.
-
-`metadata` is where implicit priors live, and where decoration can carry several
-wordings of the same edge with one promoted into `description`. The induced
-subgraph **carries it across**, so a consumer can induce once and render the same
-subgraph more than one way. Nothing inside `metadata` is validated, which is what
-makes it useful and what makes it the wrong place to put something a reader must
-not see.
-
-Variables carry a `name` that is a full proposition and a `description` that says
-what the node is. Both are for a human or a decorator to read, and neither affects
-the numbers.
+**A gated edge is written `causal`, and the test for a gating edge is whether
+the source appears in the child's `gates`.** Do not test the weight. A weight of
+zero is what the library writes for a gate source carrying no evidence of its
+own, but an ordinary cause can honestly carry zero too.
 
 ## The API, briefly
 
 ```python
 import probability_flow as pf
-from probability_flow import reveal
 
 g = pf.CausalGraph("example")
 rain = g.add_variable("It rained last night")
@@ -279,7 +158,6 @@ back = pf.from_json(text)                   # round-trips exactly
 assert pf.to_json(back) == text
 
 print(pf.to_text(g))                        # the graph in words, no dependencies
-revealed_graph = reveal.induce(g, revealed={wet})
 ```
 
 `add_evidence` hands the node back, which is how you hold on to it. A variable
@@ -294,12 +172,18 @@ leaving the rest. That is the cheapest way to ask what one witness was worth.
 
 ## Where to look next
 
-[The tutorial](tutorial.ipynb) builds a graph from nothing and asks it questions.
+[Graphs and CPDs](api/graphs.md) is the calls that build one.
+[Asking questions](api/inference.md) is posteriors, observations and the engines.
 [Drawing a graph](drawing.md) covers the figures and the text renderer.
-[Generating graphs](generating-graphs.md) covers making them at random with stated
-properties.
+[Generating graphs](generating-graphs.md) covers making them at random with
+stated properties.
 
-Two worked documents ship with the source distribution. The speeding-camera graph
-is the short one for a definition and a gate, and a 51-variable version of Twelve
-Angry Men is the long one, with latent common causes for facts that travel
-together and gates running in both directions.
+**[Run the tutorial in Colab](https://colab.research.google.com/drive/1emXPQFtADzHQE9mSbkU6qwW-YoYRc-wO?usp=sharing)**
+builds a graph from nothing and asks it questions, in a notebook you can edit.
+
+Two worked documents ship with the source distribution, and the site serves
+them: [speeding-camera.json](examples/speeding-camera.json) is the short one for
+a definition and a gate, and
+[twelve-angry-men.json](examples/twelve-angry-men.json) is a 51-variable version
+of Twelve Angry Men, with latent common causes for facts that travel together
+and gates running in both directions.

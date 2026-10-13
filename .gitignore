@@ -16,16 +16,19 @@ _previews/
 # kept ON DISK and out of the repo -- removal from disk is Alex's call.
 exam.py
 exam2.ipynb
-figures/
+# ROOT-ANCHORED ON PURPOSE. An unanchored `figures/` matches a directory of that
+# name at ANY depth, and it silently swallowed `docs/figures/`, which is
+# COMMITTED output the site embeds. The generator for those lives in
+# `illustrations/`.
+/figures/
 
 # Written by notebook/tutorial.ipynb when it runs, as the save-and-load
 # section requires an actual file on disk. An artifact of executing the
 # notebook, not an input to it.
 notebook/sidewalk.json
 
-# Staged into docs/ at site-build time by hooks/stage_notebooks.py. The one copy
-# that is not generated lives in notebook/, beside the builder that makes it.
-docs/tutorial.ipynb
+# Staged into docs/ at site-build time by hooks/stage_examples.py. The one copy
+# that is not generated lives in examples/, beside the script that writes it.
 docs/examples/
 
 # mkdocs output

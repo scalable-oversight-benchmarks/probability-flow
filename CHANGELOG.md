@@ -10,10 +10,30 @@
   hand-written page that described a version of the library which no longer
   existed. Until Netlify issues a certificate for the domain, that link is
   http and not https.
-- **An API reference**, at `docs/api.md` and on the documentation site. Grouped by
+- **Figures.** The pages that describe a graph now draw one. `illustrations/build.py`
+  writes them from the library into `docs/figures/`, so a figure cannot depict a
+  graph the library would not produce, and three tests keep the embeds and the
+  files in step.
+- **An API reference**, at `docs/api/` and on the documentation site. Grouped by
   what you are doing rather than by which module a name lives in, with a section
   for the things you receive rather than construct, because ten exported names
   are returned to you and never called by anybody.
+
+### Changed
+
+- **The API reference is five pages** rather than one, indented under one
+  section: graphs and CPDs, asking questions, saving and loading, drawing,
+  generating, and the reveal game.
+- **The reveal game has its own page**, and the formalism page no longer
+  mentions it. It is an application built on the library rather than part of
+  the formalism, and the benchmark's own vocabulary has been taken off the site
+  entirely.
+- **The formalism page says edges come in three kinds.** Gating used to be
+  described as "not a third kind" on the grounds that the schema writes it
+  `causal`. That is a fact about the schema. A gate is an edge with its own
+  rules, and the page now says so and draws one.
+- **The tutorial is on Colab** rather than rendered as a static page, so a
+  reader can run it. `mkdocs-jupyter` is no longer a documentation dependency.
 
 ### Fixed
 
@@ -54,7 +74,7 @@
   strip it. The guarantee that nothing in `metadata` reached a reader has been
   given up deliberately, because decoration lives there: several wordings of one
   edge at different levels of precision, with one promoted into `description`. A
-  strip forced a consumer to choose a wording before inducing; carrying it across
+  strip forced a consumer to choose a wording before inducing, and carrying it across
   lets them induce once and render the same subgraph more than one way.
 
   **The boundary moves rather than disappearing.** A reader never saw the document
@@ -83,7 +103,7 @@
 ### Fixed
 
 - **An unknown key on an edge was accepted and silently dropped.** The document
-  and each variable were checked against a key set; edges were checked for an
+  and each variable were checked against a key set, while edges were checked for an
   unknown `kind` and never for unknown keys, and the writer rebuilt each edge
   from a three-key literal. So an extra field survived a read, vanished on the
   next write, and raised nothing. A generator shipping worded edge strengths lost

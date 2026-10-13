@@ -547,7 +547,9 @@ CHEAT_SHEET = ROOT / "docs" / "cheat-sheet.md"
 #: a module broke four import lines on the generation page and nothing failed,
 #: because nothing ran them. Any public page with a python block belongs here.
 RUNNABLE_PAGES = ["docs/cheat-sheet.md", "docs/generating-graphs.md",
-                  "docs/api.md"]
+                  "docs/api/index.md", "docs/api/graphs.md",
+                  "docs/api/inference.md", "docs/api/serialization.md",
+                  "docs/api/reveal.md"]
 
 
 @pytest.mark.parametrize("rel", RUNNABLE_PAGES)
@@ -573,12 +575,11 @@ def test_a_public_pages_code_actually_runs(rel):
 def test_the_cheat_sheet_quotes_numbers_the_library_gives():
     """Every number in its prose is measured, so each one is a claim that can rot.
 
-    These are the ones a reader would act on: the posterior before and after an
-    observation, and the composite baseline in bits next to the same quantity as a
-    probability, which is the pairing the draft got wrong.
+    The ones a reader would act on: the posterior before and after an
+    observation. The composite baseline moved to the reveal page along with the
+    rest of the reveal game, and it is checked there.
     """
     import probability_flow as pf
-    from probability_flow import reveal
 
     text = CHEAT_SHEET.read_text()
 
@@ -593,6 +594,19 @@ def test_the_cheat_sheet_quotes_numbers_the_library_gives():
                    f"{float(wet.posterior({forecast: True})):.6f}"):
         assert quoted in text, f"the cheat sheet does not quote {quoted}"
 
+
+def test_the_reveal_page_quotes_the_composite_baseline_the_library_gives():
+    """The pairing the draft got wrong: a number in BITS printed next to the same
+    quantity as a probability. Both are measured here, so writing one of them by
+    hand fails rather than reading plausibly.
+
+    It lives on the reveal page rather than the cheat sheet because the reveal
+    game is an application built on the library, not part of the formalism.
+    """
+    import probability_flow as pf
+    from probability_flow import reveal
+
+    text = (ROOT / "docs" / "api" / "reveal.md").read_text()
     h = pf.CausalGraph("bits")
     p, q = h.add_variable("P"), h.add_variable("Q")
     p.set_prior(0.5)
@@ -606,11 +620,28 @@ def test_the_cheat_sheet_quotes_numbers_the_library_gives():
     assert f"{reveal.sigmoid2(bits):.6f}" in text      # 0.618976, as a credence
 
 
-def test_the_cheat_sheet_keeps_the_house_style():
+#: Every markdown document a reader outside this project can see. Kept here and
+#: in `tests/test_nothing_internal_ships.py` because the two tests ask different
+#: questions of the same list: that one does not leak, that this one reads right.
+OUTWARD_PAGES = ["README.md", "CHANGELOG.md", "docs/index.md",
+                 "docs/cheat-sheet.md", "docs/drawing.md",
+                 "docs/generating-graphs.md", "docs/api/index.md",
+                 "docs/api/graphs.md", "docs/api/inference.md",
+                 "docs/api/serialization.md", "docs/api/reveal.md"]
+
+
+@pytest.mark.parametrize("rel", OUTWARD_PAGES)
+def test_a_public_page_keeps_the_house_style(rel):
     """Outward-facing, so Alex's policy applies: no em dashes, no prose
-    semicolons. Enforced the way the tutorial's is."""
-    text = CHEAT_SHEET.read_text()
-    assert "—" not in text, "em dash in the cheat sheet"
+    semicolons.
+
+    EVERY PUBLIC PAGE, not just the cheat sheet. It guarded one page for a
+    while, which was an accident of which page I wrote first, and the first
+    thing splitting the API reference into five did was put a semicolon on a
+    page nothing was watching.
+    """
+    text = (ROOT / rel).read_text()
+    assert "—" not in text, f"em dash in {rel}"
     prose, fenced = [], False
     for line in text.split("\n"):
         if line.startswith("```"):
@@ -618,7 +649,8 @@ def test_the_cheat_sheet_keeps_the_house_style():
             continue
         if not fenced:
             prose.append(line)
-    assert ";" not in "\n".join(prose), "semicolon in the cheat sheet's prose"
+    offenders = [line for line in prose if ";" in line]
+    assert not offenders, f"semicolon in {rel}:\n  " + "\n  ".join(offenders)
 
 
 # -- the renderer's page is held complete by the code -----------------------
@@ -736,7 +768,29 @@ def test_every_keyword_the_drawing_page_PRINTS_is_one_render_ACCEPTS():
 
 # -- the API reference is held complete and accurate by the code -------------
 
-API = ROOT / "docs" / "api.md"
+#: THE API REFERENCE IS SEVERAL PAGES, and these guards read all of them as one
+#: document. It was a single page until Alex asked for it broken out by part,
+#: and the risk the split introduces is precisely that a name moves to a page
+#: nothing checks. Joining them means a name counts wherever it landed, and
+#: dropping a page from this list is the only way to stop watching one.
+API_PAGES = ["docs/api/index.md", "docs/api/graphs.md",
+             "docs/api/inference.md", "docs/api/serialization.md",
+             "docs/api/reveal.md", "docs/drawing.md",
+             "docs/generating-graphs.md"]
+
+
+#: The subset that quotes SIGNATURES, verbatim from `inspect`. `drawing.md` and
+#: `generating-graphs.md` are not in it: they document keywords and knobs, and
+#: their prose contains illustrative calls like `render(g)` that are not
+#: signatures at all. Checking those as signatures fails the page for writing a
+#: readable example. Both have completeness guards of their own.
+SIGNATURE_PAGES = ["docs/api/index.md", "docs/api/graphs.md",
+                   "docs/api/inference.md", "docs/api/serialization.md",
+                   "docs/api/reveal.md"]
+
+
+def _api_text(pages=None):
+    return "\n".join((ROOT / rel).read_text() for rel in (pages or API_PAGES))
 
 
 def test_every_PUBLIC_NAME_appears_on_the_api_page():
@@ -750,13 +804,14 @@ def test_every_PUBLIC_NAME_appears_on_the_api_page():
     import probability_flow
     from probability_flow import reveal
 
-    text = API.read_text()
+    text = _api_text()
     missing = [n for n in probability_flow.__all__ if f"`{n}`" not in text
                and f"`pf.{n}`" not in text and f"pf.{n}(" not in text]
     missing += [f"reveal.{n}" for n in reveal.__all__
                 if f"reveal.{n}" not in text and f"`{n}`" not in text]
     assert not missing, (
-        f"these public names are undocumented on docs/api.md: {missing}. "
+        f"these public names are undocumented anywhere in {API_PAGES}: "
+        f"{missing}. "
         "Every name in `__all__` is something a reader can import, so each one "
         "needs to appear, even if only in the list of things you receive rather "
         "than construct."
@@ -780,7 +835,7 @@ def test_every_SIGNATURE_quoted_on_the_api_page_is_the_real_one():
         "cause.": Variable, "part.": Variable,
     }
     quoted = re.findall(r"`((?:pf\.|logical\.|noisy\.|reveal\.|graph\.|variable\.|"
-                        r"cause\.|part\.)?\w+)\(([^`]*)\)`", API.read_text())
+                        r"cause\.|part\.)?\w+)\(([^`]*)\)`", _api_text(SIGNATURE_PAGES))
     assert len(quoted) > 20, f"only {len(quoted)} signatures parsed, so the parse is wrong"
 
     wrong = []
@@ -817,5 +872,5 @@ def test_every_SIGNATURE_quoted_on_the_api_page_is_the_real_one():
         if shown and shown != real_params[:len(shown)]:
             wrong.append(f"{full}({args}) but the real parameters are "
                          f"{real_params}")
-    assert not wrong, "docs/api.md quotes signatures that do not match:\n  " + \
+    assert not wrong, "the API reference quotes signatures that do not match:\n  " + \
         "\n  ".join(wrong)

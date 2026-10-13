@@ -46,6 +46,9 @@ exclude_docs: |
 theme:
   name: material
   features:
+    # The section's own landing page, so "API reference" in the sidebar is a
+    # link to `api/index.md` rather than a heading that does nothing.
+    - navigation.indexes
     - navigation.sections
     - navigation.top
     - content.code.copy
@@ -66,8 +69,13 @@ theme:
         icon: material/weather-sunny
         name: Light
 
+# The one stylesheet, which exists for the figures. See the file for why they
+# are drawn on white rather than on nothing.
+extra_css:
+  - stylesheets/figures.css
+
 hooks:
-  - hooks/stage_notebooks.py
+  - hooks/stage_examples.py
 
 extra:
   # THE VERSION SELECTOR. `mike` writes a `versions.json` next to the version
@@ -81,15 +89,6 @@ extra:
 
 plugins:
   - search
-  # RENDERED, NOT RE-EXECUTED. `execute: false` is the point: the committed
-  # notebook already holds the outputs it was run with, and re-executing at build
-  # time updates what the notebook COMPUTED without touching what its prose
-  # CLAIMS, which is how a page ends up with correct numbers under a false
-  # sentence. The suite is what keeps the two in step.
-  - mkdocs-jupyter:
-      execute: false
-      include_source: true
-      ignore_h1_titles: true
 
 markdown_extensions:
   - admonition
@@ -107,7 +106,11 @@ markdown_extensions:
 nav:
   - What this is: index.md
   - The formalism: cheat-sheet.md
-  - Tutorial: tutorial.ipynb
-  - Drawing a graph: drawing.md
-  - Generating graphs: generating-graphs.md
-  - API reference: api.md
+  - API reference:
+      - api/index.md
+      - Graphs and CPDs: api/graphs.md
+      - Asking questions: api/inference.md
+      - Saving and loading: api/serialization.md
+      - Drawing a graph: drawing.md
+      - Generating graphs: generating-graphs.md
+      - The reveal game: api/reveal.md

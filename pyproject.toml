@@ -113,7 +113,6 @@ docs = [
     # --group docs` reproducible rather than a bet on upstream.
     "mkdocs<2",
     "mkdocs-material",
-    "mkdocs-jupyter",
     # The version selector and the per-version directories on the site.
     "mike",
 ]
