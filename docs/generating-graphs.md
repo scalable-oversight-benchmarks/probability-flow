@@ -37,8 +37,12 @@ to the call that produced it:
 ```python
 g.metadata
 # {'seed': 7, 'generator': 'probability_flow.generate',
-#  'generator_version': '1.4.0', 'generator_commit': '811311c'}
+#  'generator_version': '1.4.2', 'generator_commit': '...'}
 ```
+
+The version and the commit are whichever produced the document, so a graph found
+later can be regenerated with the library that made it rather than with whatever
+is installed now.
 
 ## The shape knobs
 
@@ -102,9 +106,8 @@ Some specifications cannot be satisfied for some seeds, and `on_failure`
 decides what happens then. The default skips, so a batch of 100 may come back
 shorter, and the alternative raises so you find out which seed and why.
 
-## What this page does not cover
+## What the defaults are for
 
-Why each default is the value it is. Those were settled against measurements on
-the generator's own output, and the reasoning is longer than a reference page
-should be. The short version is that the defaults produce a small legible graph,
-and every knob above moves one property without moving the others.
+They produce a small, legible graph. Every knob above moves one property of the
+result without moving the others, so a specification can be changed one dial at a
+time and the effect read off.

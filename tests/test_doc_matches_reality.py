@@ -288,6 +288,42 @@ def test_the_doc_tells_a_reader_it_may_not_IGNORE_gates(shipped):
     )
 
 
+def test_NO_PUBLIC_PAGE_quotes_a_stale_version():
+    """The generalisation of the test below, which only ever looked at one file.
+
+    The format document's snippets were checked and nothing checked the other
+    pages, so the generation page sat quoting `generator_version: '1.4.0'` two
+    releases later. A reader comparing that against what they get concludes
+    something is wrong with their install.
+
+    Any version-shaped string on a public page has to be the current one. A page
+    that wants to talk about an OLD version says so in prose rather than quoting
+    it as output.
+    """
+    import probability_flow
+
+    here = probability_flow.__version__
+    stale = []
+    for rel in ["README.md", "docs/cheat-sheet.md", "docs/index.md",
+                "docs/generating-graphs.md", "docs/drawing.md"]:
+        path = ROOT / rel
+        if not path.exists():
+            continue
+        # INSIDE A FENCE ONLY. A version in a code block is output or document
+        # content, and a reader copies it: the cheat sheet carried
+        # `"version": "1.3.0"` in a JSON snippet two releases later, which the
+        # current reader REFUSES outright. Prose is different and is left alone,
+        # because "if you installed this before 1.4.0" is a true sentence about a
+        # historical boundary and will stay true.
+        for fence in re.findall(r"^```[a-z]*\n(.*?)^```", path.read_text(),
+                                re.S | re.M):
+            for quoted in sorted(set(re.findall(r"\b1\.\d+\.\d+\b", fence))):
+                if quoted != here:
+                    stale.append(f"{rel} quotes {quoted} in a code block, "
+                                 f"this is {here}")
+    assert not stale, "\n  ".join([""] + stale)
+
+
 def test_every_version_in_a_SNIPPET_is_one_this_reader_would_accept():
     """A snippet showing an out-of-series version is a document that will not load.
 

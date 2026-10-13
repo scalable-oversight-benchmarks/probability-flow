@@ -1,9 +1,8 @@
 # Probability Flow: a cheat sheet
 
 The short version of the formalism and the file format: enough to build a graph,
-read one, and point Claude at. Not the spec. The full format reference lives in the repository as
-`docs/causal-graph-format.md`, and a reader's version of it is still to be
-written.
+read one, and point Claude at. It is not the full specification of the format, and
+a page that is one is still to be written.
 
 Every code block here is executed by the test suite, and every number in it was
 measured rather than recalled, so a claim that drifts out of step with the library
@@ -178,7 +177,7 @@ above it is overconfidence.
 ```json
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.3.0",
+  "version": "1.4.2",
   "name": "speeding-camera",
   "hypothesis": "v0",
   "variables": [
@@ -269,12 +268,12 @@ leaving the rest. That is the cheapest way to ask what one witness was worth.
 
 ## Where to look next
 
-`docs/causal-graph-format.md` in the repository for the format in full.
-`notebook/tutorial.ipynb` for a worked build. `examples/speeding-camera.json` is
-the canonical document for a definition and a gate, and
-`examples/twelve-angry-men.json` is the real-world one at scale, with latent
-common causes and gates running both directions.
+[The tutorial](tutorial.ipynb) builds a graph from nothing and asks it questions.
+[Drawing a graph](drawing.md) covers the figures and the text renderer.
+[Generating graphs](generating-graphs.md) covers making them at random with stated
+properties.
 
-The reveal model notes, which live beside the paper rather than here, cover why
-the implicit prior is shaped the way it is and which parts of the formalism are
-still open.
+Two worked documents ship with the source distribution. The speeding-camera graph
+is the short one for a definition and a gate, and a 51-variable version of Twelve
+Angry Men is the long one, with latent common causes for facts that travel
+together and gates running in both directions.
