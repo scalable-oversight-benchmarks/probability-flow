@@ -945,3 +945,110 @@ def test_NOTHING_in_the_reveal_path_flattens_a_structured_CPD():
         "restriction is the identity there, so a lost tag is structure destroyed "
         "while every probability stayed correct, which no numeric test can see."
     )
+
+
+# -- an implicit prior is a distribution, not a number -----------------------
+
+def _weather_definition(implicit=None):
+    """D is satisfied when the weather is rain or storm AND B holds.
+
+    A three-state constituent with a satisfying SET, which is the shape that
+    makes a single `q` meaningless.
+    """
+    from probability_flow import logical
+    from probability_flow.edges import Constitutive
+
+    g = CausalGraph("weather")
+    w = g.add_variable("Weather", states=("clear", "rain", "storm"))
+    w.set_prior((0.5, 0.3, 0.2))
+    if implicit is not None:
+        w.metadata["implicit_prior"] = implicit
+    b = g.add_variable("B")
+    b.set_prior(0.4)
+    d = g.add_definition("D")
+    for v in (w, b):
+        g.add_edge(v, d, Constitutive)
+    d.set_cpd(logical.And(over=[(w, {"rain", "storm"}), b]))
+    return g, w, b, d
+
+
+def test_a_MULTI_STATE_constituent_folds_over_EVERY_state():
+    """The defect this replaced, and it was worse than the comment admitted.
+
+    The fold iterated `(0, 1)` for each hidden constituent, so a three-state one
+    was folded over two of its three states and the third was never considered.
+    On this definition that meant hiding the weather gave the mass of `rain`
+    alone, with `storm` dropped, while the comment claimed the parent was "taken
+    as uniform". It was not even that.
+    """
+    g, w, b, d = _weather_definition(implicit=(1 / 3, 1 / 3, 1 / 3))
+    revealed_graph = reveal.induce(g, revealed={d, b})
+    shown = revealed_graph.by_id(b.id)
+    # uniform over three states, satisfied by two of them
+    assert float(revealed_graph.by_id(d.id).posterior({shown: True})) == (
+        pytest.approx(2 / 3))
+
+
+def test_a_STATED_vector_is_used_rather_than_uniform():
+    """And it has to move the answer, or the vector is decoration."""
+    g, w, b, d = _weather_definition(implicit=(0.5, 0.3, 0.2))
+    rg = reveal.induce(g, revealed={d, b})
+    assert float(rg.by_id(d.id).posterior({rg.by_id(b.id): True})) == (
+        pytest.approx(0.5))                      # P(rain) + P(storm)
+
+    g2, w2, b2, d2 = _weather_definition(implicit=(0.9, 0.05, 0.05))
+    rg2 = reveal.induce(g2, revealed={d2, b2})
+    assert float(rg2.by_id(d2.id).posterior({rg2.by_id(b2.id): True})) == (
+        pytest.approx(0.1))                      # a drier prior, a weaker claim
+
+
+def test_a_SINGLE_NUMBER_on_a_multi_state_parent_is_refused():
+    """There is no honest way to spread one number over three states, so it is
+    refused rather than divided."""
+    g, w, b, d = _weather_definition(implicit=0.5)
+    with pytest.raises(ValueError, match="needs 3 numbers"):
+        reveal.induce(g, revealed={d, b})
+
+
+@pytest.mark.parametrize("bad,why", [
+    ((0.5, 0.5), "wrong length"),
+    ((0.5, 0.3, 0.3), "does not sum to one"),
+    ((0.5, -0.1, 0.6), "negative entry"),
+])
+def test_a_MALFORMED_vector_is_refused(bad, why):
+    g, w, b, d = _weather_definition(implicit=bad)
+    with pytest.raises(ValueError):
+        reveal.induce(g, revealed={d, b})
+
+
+def test_a_BINARY_parent_still_takes_one_number_and_keeps_it_EXACTLY():
+    """The compatible path, and the exactness matters.
+
+    Deriving the scalar as `1 - dist[0]` returns 0.30000000000000004 for a stated
+    0.3, which is a number nobody wrote. A stated number goes straight back.
+    """
+    g, a, b, h = two_parents()
+    for q in (0.3, 0.7, 0.1, 0.42):
+        a.metadata["implicit_prior"] = q
+        assert reveal.implicit_prior(a) == q
+        assert reveal.implicit_distribution(a) == pytest.approx((1 - q, q))
+
+
+def test_the_additive_fold_reads_a_vector_as_the_mass_OFF_the_first_state():
+    """What this family's indicator means: a weight is added whenever the parent
+    is in any state but its first, so there is no third option to represent."""
+    g, a, b, h = two_parents()
+    a.metadata["implicit_prior"] = (0.25, 0.75)
+    assert reveal.implicit_prior(a) == pytest.approx(0.75)
+    folded = reveal.induce(g, revealed={h})
+    assert float(folded.by_id(h.id).posterior()) == pytest.approx(
+        reveal.sigmoid2(reveal.composite_baseline(h)))
+
+
+def test_a_gate_source_puts_ALL_the_mass_on_its_first_state():
+    """`q = 0` generalised: the distribution form of "no gating until somebody
+    shows the gate"."""
+    g = CausalGraph("g")
+    w = g.add_variable("W", states=("a", "b", "c"))
+    assert reveal.implicit_distribution(w, is_gate_source=True) == (1.0, 0.0, 0.0)
+    assert reveal.implicit_prior(w, is_gate_source=True) == 0.0

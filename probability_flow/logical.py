@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import itertools
 
-from .cpd import CPD
+from .cpd import CPD, as_implicit_distribution
 from .variable import short
 
 _REQUIRED = object()
@@ -272,7 +272,17 @@ class Logical(CPD):
                 "marginalised rather than dropped; `reveal` reads them from "
                 "metadata and passes them here."
             )
-        qs = [unrevealed_q[self._key(self.parents[i])] for i in hidden]
+        # A DISTRIBUTION PER HIDDEN CONSTITUENT, one entry per state.
+        #
+        # This used to be one number each and the fold below iterated (0, 1) per
+        # hidden constituent, so a three-state constituent was folded over two of
+        # its three states and the third was never considered at all. The comment
+        # claimed it was "taken as uniform"; it was not even that. On a
+        # definition satisfied by rain OR storm, hiding a three-state weather
+        # gave the mass of `rain` alone.
+        qs = [as_implicit_distribution(
+                  unrevealed_q[self._key(self.parents[i])], self.parents[i])
+              for i in hidden]
 
         # The Table is over the CALLER'S objects, not mine. A revealed subgraph is
         # a different graph holding different Variable objects -- that is why the
@@ -323,10 +333,11 @@ class Logical(CPD):
         rows = {}
         for shown in _assignments(list(wanted)):
             total = 0.0
-            for combo in itertools.product(*((0, 1) for _ in hidden)):
+            for combo in itertools.product(
+                    *(range(len(self.parents[i].states)) for i in hidden)):
                 weight = 1.0
-                for q, bit in zip(qs, combo):
-                    weight *= q if bit else (1.0 - q)
+                for dist, index in zip(qs, combo):
+                    weight *= dist[index]
                 if weight == 0.0:
                     continue
                 full = [0] * len(self.parents)

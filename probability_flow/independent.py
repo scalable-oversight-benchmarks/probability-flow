@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import math
 
-from .cpd import CPD
+from .cpd import CPD, as_implicit_distribution
 from .variable import short
 
 #: One conversion, defined once. Weights are authored and stored in BITS and the
@@ -325,7 +325,18 @@ class IndependentEvidence(CPD):
                     f"no implicit prior given for the unrevealed parent "
                     f"{parent.name!r}; every unrevealed parent needs one."
                 )
-            return float(unrevealed_q[key])
+            stated = unrevealed_q[key]
+            if isinstance(stated, (int, float)) and not isinstance(stated, bool):
+                # A stated number goes straight through rather than round-tripping
+                # through a distribution, because `1 - (1 - 0.3)` is not 0.3.
+                as_implicit_distribution(stated, parent)
+                return float(stated)
+            # THE MASS NOT ON THE FIRST STATE, which is what this family's
+            # indicator means: a parent's weight is added whenever the parent is
+            # in any state but its first. A multi-state parent arrives as a
+            # distribution and this is the projection the fold needs, because a
+            # weight is added or not and there is no third option.
+            return 1.0 - as_implicit_distribution(stated, parent)[0]
 
         # Which gate applies to which edge, by stable key.
         gate_for = {_stable_key(g.modulates): g for g in self.gates}

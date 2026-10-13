@@ -257,14 +257,14 @@ class CPD(ABC):
                 weight = 1.0
                 for i, index in zip(hidden, combo):
                     parent = self.parents[i]
-                    q = unrevealed_q[_stable_key(parent)]
-                    if len(parent.states) == 2:
-                        weight *= q if index == 1 else (1.0 - q)
-                    else:
-                        # The model prescribes q for a BINARY parent only; a
-                        # multi-state one is taken as uniform, which is a stand-in
-                        # and is recorded as an open gap in reveal/latex/main.tex.
-                        weight *= 1.0 / len(parent.states)
+                    # ONE PATH FOR EVERY ARITY. A multi-state parent used to be
+                    # taken as uniform here, which was a stand-in rather than a
+                    # derivation. Its implicit prior is now a distribution over
+                    # its states, exactly as a prior over a three-state variable
+                    # is three numbers, and the binary case is the two-entry
+                    # instance of the same thing.
+                    weight *= as_implicit_distribution(
+                        unrevealed_q[_stable_key(parent)], parent)[index]
                 if weight == 0.0:
                     continue
                 full = [0] * len(self.parents)
@@ -291,6 +291,70 @@ class CPD(ABC):
         # value-lookup path only worked while a position was an accepted input.
         return Table(self.child, self.parents, dict(self.rows()),
                      _keys_are_indices=True)
+
+
+def as_implicit_distribution(value, parent):
+    """An implicit prior as a DISTRIBUTION over `parent`'s states.
+
+    `value` may be either form, because both are useful and one is ambiguous:
+
+      a number          P(the parent is not in its FIRST state), which is what a
+                        binary `q` has always meant, so `0.3` gives `(0.7, 0.3)`.
+                        REFUSED for a multi-state parent, because there is no
+                        honest way to spread one number over three states.
+      a sequence        one entry per state, in `parent.states` order, summing to
+                        one. This is the general form and the only one a
+                        multi-state parent can use.
+
+    The vector is what a non-binary parent needs, exactly as a prior over a
+    three-state variable needs three numbers. Before it existed, a multi-state
+    unrevealed parent was taken as UNIFORM, which is a stand-in rather than a
+    derivation and was recorded as an open gap.
+
+    Validated here rather than where it is stored, because `metadata` is a
+    container this library does not inspect and this is the first thing that
+    looks at the value.
+    """
+    n = len(parent.states)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if n != 2:
+            raise ValueError(
+                f"{parent.name!r} has {n} states, so its implicit prior needs "
+                f"{n} numbers, one per state in {parent.states!r}, and a single "
+                f"number was given ({value!r}). One number means P(not the first "
+                "state), which says nothing about how the rest divides."
+            )
+        q = float(value)
+        if not 0.0 <= q <= 1.0:
+            raise ValueError(
+                f"{parent.name!r} has an implicit prior of {value!r}, which is "
+                "not a probability."
+            )
+        return (1.0 - q, q)
+
+    try:
+        dist = tuple(float(x) for x in value)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"{parent.name!r} has an implicit prior of {value!r}, which is "
+            "neither a number nor a sequence of them."
+        ) from None
+    if len(dist) != n:
+        raise ValueError(
+            f"{parent.name!r} has {n} states {parent.states!r} and its implicit "
+            f"prior gives {len(dist)} numbers. It needs one per state, in that "
+            "order, exactly as a prior does."
+        )
+    if any(x < 0.0 for x in dist):
+        raise ValueError(
+            f"{parent.name!r} has a negative entry in its implicit prior: {dist}"
+        )
+    if abs(sum(dist) - 1.0) > 1e-9:
+        raise ValueError(
+            f"{parent.name!r} has an implicit prior summing to {sum(dist)!r} "
+            "rather than 1. It is a distribution over the parent's states."
+        )
+    return dist
 
 
 def _stable_key(variable):

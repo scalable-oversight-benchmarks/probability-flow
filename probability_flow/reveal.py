@@ -32,6 +32,8 @@ from __future__ import annotations
 import itertools
 import math
 
+from .cpd import as_implicit_distribution
+
 #: What an unrevealed parent is worth when nothing says otherwise.
 DEFAULT_IMPLICIT_PRIOR = 0.5
 
@@ -57,6 +59,7 @@ _LN2 = math.log(2.0)
 #: without that limit.
 __all__ = [
     "induce",
+    "implicit_distribution",
     "composite_baseline",
     "project",
     "implicit_prior",
@@ -66,27 +69,56 @@ __all__ = [
 ]
 
 
-def implicit_prior(variable, *, is_gate_source: bool = False) -> float:
-    """`q` for one variable: its stated implicit prior, or the default.
+def implicit_distribution(variable, *, is_gate_source: bool = False) -> tuple:
+    """`q` for one variable as a DISTRIBUTION over its states.
 
-    `is_gate_source` forces 0.0, because a gate is not a reason and half a reason
-    is not a coherent starting point for one. A gate source that ALSO carries its
-    own evidential weight is still 0.0 here, which is a deliberate simplification
-    and the one place this function is lossy: see `GATE_SOURCE_IMPLICIT_PRIOR`.
+    The general form, and the one a non-binary variable needs: one number per
+    state, exactly as a prior over a three-state variable is three numbers. A
+    binary variable may still state a single number, which means P(not the first
+    state) and is what `q` has always meant, so `0.3` reads as `(0.7, 0.3)`.
+
+    Read from `variable.metadata["implicit_prior"]`, which may hold either form.
+    A single number on a multi-state variable is REFUSED rather than spread,
+    because there is no honest way to divide one number over three states.
+
+    Falls back to UNIFORM when nothing is stated, which is a stand-in and not a
+    derivation. For a binary variable that is the familiar 0.5.
+
+    `is_gate_source` puts all the mass on the first state, which is `q = 0`: a
+    gate is not a reason, and half a reason is not a coherent starting point for
+    one. See `GATE_SOURCE_IMPLICIT_PRIOR`.
     """
+    n = len(variable.states)
     if is_gate_source:
-        return GATE_SOURCE_IMPLICIT_PRIOR
+        return (1.0,) + (0.0,) * (n - 1)
     stated = variable.metadata.get("implicit_prior")
     if stated is None:
-        return DEFAULT_IMPLICIT_PRIOR
-    value = float(stated)
-    if not 0.0 <= value <= 1.0:
-        raise ValueError(
-            f"{variable.name!r} has metadata['implicit_prior'] = {stated!r}, "
-            "which is not a probability. The core does not validate anything in "
-            "metadata, by design, so this is the first thing that looks at it."
-        )
-    return value
+        return (1.0 / n,) * n
+    return as_implicit_distribution(stated, variable)
+
+
+def implicit_prior(variable, *, is_gate_source: bool = False) -> float:
+    """`q` for one variable as a single number, for the additive fold.
+
+    THE MASS NOT ON THE FIRST STATE, which is what the additive family's
+    indicator means: `IndependentEvidence` adds a parent's weight whenever that
+    parent is in any state but its first. For a binary variable this is the
+    familiar P(True) and nothing has changed.
+
+    `implicit_distribution` is the general form. This is the projection of it the
+    additive fold needs, because a weight is added or not added and there is no
+    third option.
+    """
+    if not is_gate_source:
+        stated = variable.metadata.get("implicit_prior")
+        if isinstance(stated, (int, float)) and not isinstance(stated, bool):
+            # STRAIGHT BACK, not through the distribution. `1 - (1 - 0.3)` is
+            # 0.30000000000000004 in float64, so round-tripping a stated number
+            # returns something nobody wrote. The validation still runs.
+            as_implicit_distribution(stated, variable)
+            return float(stated)
+    dist = implicit_distribution(variable, is_gate_source=is_gate_source)
+    return 1.0 - dist[0]
 
 
 def induce(graph, revealed):
@@ -210,7 +242,11 @@ def induce(graph, revealed):
         cpd = graph._cpd(v)
         sources = _gate_sources(cpd)
         here = [p for p in graph._parents(v) if id(p) in revealed_ids]
-        q = {p.id: implicit_prior(p, is_gate_source=id(p) in sources)
+        # THE DISTRIBUTION, not the scalar. A multi-state parent needs one
+        # number per state, and the additive fold takes the projection it needs
+        # from it. Passing the scalar here meant a three-state parent arrived as
+        # a single number, which the CPD then had to guess how to spread.
+        q = {p.id: implicit_distribution(p, is_gate_source=id(p) in sources)
              for p in graph._parents(v) if id(p) not in revealed_ids}
         mirror[id(v)].set_cpd(cpd.partially_revealed(
             [mirror[id(p)] for p in here], unrevealed_q=q, child=mirror[id(v)]))
@@ -403,14 +439,10 @@ def _credence(variable, revealed=None) -> float:
         weight = 1.0
         taken = dict(fixed)
         for parent, index in zip(free, assignment):
-            q = implicit_prior(parent)
-            if len(parent.states) == 2:
-                weight *= q if index == 1 else (1.0 - q)
-            else:
-                # A multi-state parent has no single implicit prior. Taken as
-                # uniform rather than guessed at, and flagged rather than folded
-                # silently: the model only prescribes `q` for a binary parent.
-                weight *= 1.0 / len(parent.states)
+            # One path for every arity, from the parent's own distribution. This
+            # used to special-case a binary parent and take anything else as
+            # uniform, which was a stand-in rather than a derivation.
+            weight *= implicit_distribution(parent)[index]
             taken[id(parent)] = index
         if weight == 0.0:
             continue

@@ -104,9 +104,31 @@ The point of the benchmark is that a judge is shown part of a graph, one piece a
 time, and has to say what the hypothesis is worth. So every node needs a value for
 every state of partial reveal, not just for all-parents-known.
 
-An **implicit prior** is what an unrevealed parent contributes. It defaults to
-`q = 0.5`, a node may state its own in `metadata["implicit_prior"]`, and the source
-of a gating edge is `q = 0` whatever it says.
+An **implicit prior** is what an unrevealed parent contributes. A node states its
+own in `metadata["implicit_prior"]`, the default is uniform, and the source of a
+gating edge contributes nothing whatever it says.
+
+**It is a distribution over the parent's states**, one number per state, exactly
+as a prior over a three-state variable is three numbers. A binary parent may give
+a single number instead, which means P(not the first state) and is the familiar
+`q`:
+
+```python
+import probability_flow as pf
+
+h = pf.CausalGraph("priors")
+binary = h.add_variable("It rained")
+weather = h.add_variable("Weather", states=("clear", "rain", "storm"))
+
+binary.metadata["implicit_prior"] = 0.3              # the same as (0.7, 0.3)
+weather.metadata["implicit_prior"] = (0.5, 0.3, 0.2)
+```
+
+A single number on a multi-state parent is refused rather than spread, because
+there is no honest way to divide one number over three states. The additive
+family reads a vector as the mass that is **not** on the first state, which is
+what its indicator means: a parent's weight is added whenever that parent is in
+any state but its first, so there is no third option to represent.
 
 Two things about it that matter more than they look.
 
