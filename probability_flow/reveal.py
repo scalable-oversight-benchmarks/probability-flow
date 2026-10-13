@@ -167,12 +167,30 @@ def induce(graph, revealed):
     modeller's belief instead, and the A-B gap would stop being the information
     gap it names.
 
-    METADATA IS NOT COPIED, and that is a guard rather than an omission.
-    `metadata` is where `q` lives and also where a generator records what it
-    knows, so copying it would leak ground truth into the very artifact the judge
-    reasons over. An EDGE'S `description` IS copied, and the two facts are one
-    decision: decoration a reader is meant to see has to be first-class, because
-    anything kept in `metadata` is removed exactly when it is wanted.
+    METADATA IS COPIED, on nodes and on edges, and that REVERSES an earlier
+    guarantee. It used to be stripped, on the reasoning that `metadata` is where a
+    generator recorded the sampled world, so copying it would carry the answer
+    into the artifact a reader reasons over.
+
+    Alex's call, 2026-10-13, and the reason is that decoration lives there.
+    Per-edge wording at several levels of precision is kept in `metadata` with one
+    of them promoted into `description`, and nothing inside `metadata` is
+    enforced, deliberately. With a strip in place a consumer has to choose which
+    wording it wants BEFORE inducing; with the metadata preserved it can induce
+    once and render the same subgraph several ways.
+
+    SO THE LEAK BOUNDARY MOVES RATHER THAN DISAPPEARING, and it moves somewhere
+    better. A reader never sees the document: they see text somebody produced from
+    it. The boundary is therefore what a verbaliser puts in front of them, not
+    what this function leaves in a graph. That is a weaker guarantee in a more
+    honest place, because the old one was easy to check and was never the thing
+    that actually protected anybody.
+
+    What made the reversal safe to make rather than merely requested: the
+    generator no longer writes the sampled world at all, `generate` refuses to
+    return a document that carries it, and the two documents that still had it
+    have been cleaned. `generation.leaks_ground_truth` is the check that fires if
+    it comes back.
 
     DEPTH ONE. An unrevealed parent contributes its `q` and nothing else -- no
     CPD, no parents of its own, no virtual evidence. Walking further up is the
@@ -218,6 +236,7 @@ def induce(graph, revealed):
                         and any(id(p) in revealed_ids for p in graph._parents(v)))
         maker = Definition if definitional else Variable
         copy = maker(v.name, v.states, id=v.id, description=v.description)
+        copy.metadata = dict(v.metadata)
         out.add(copy)
         mirror[id(v)] = copy
         pairs.append((v, copy))
@@ -228,13 +247,8 @@ def induce(graph, revealed):
     for e in graph.edges():
         if id(e.source) in revealed_ids and id(e.target) in revealed_ids:
             drawn = out.add_edge(mirror[id(e.source)], mirror[id(e.target)], type(e))
-            # THE DESCRIPTION CROSSES AND THE METADATA DOES NOT, and that split is
-            # the whole reason an edge's description is first-class rather than a
-            # key inside `metadata`. The text is what a reader is MEANT to see;
-            # `metadata` is where an implicit prior and a generator's sampled
-            # world live, so it is stripped. Decoration kept in `metadata` would
-            # be removed exactly when it was wanted.
             drawn.description = e.description
+            drawn.metadata = dict(e.metadata)
 
     # The CPDs, after the edges, because a CPD is validated against its node's
     # parents and they have to exist first.
@@ -263,7 +277,10 @@ def induce(graph, revealed):
                         id=ev.id, description=ev.description)
         out._insert(copy)
         rider = out.add_edge(mirror[id(v)], copy, type(graph.edge(v, ev)))
-        rider.description = graph.edge(v, ev).description
+        source_edge = graph.edge(v, ev)
+        rider.description = source_edge.description
+        rider.metadata = dict(source_edge.metadata)
+        copy.metadata = dict(ev.metadata)
         out._cpds[id(copy)] = graph._cpd(ev).partially_revealed(
             [mirror[id(v)]], unrevealed_q={}, child=copy)
         mirror[id(ev)] = copy

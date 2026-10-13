@@ -457,11 +457,13 @@ An edge takes two optional fields, mirroring a variable's:
 `description` is decorator-written content about the **relation** rather than
 about either end: why this parent bears on this child, how strongly, in words.
 **It is a field and not a key inside `metadata`, and that is load-bearing.** The
-reveal game strips `metadata` when it builds the graph a reader is shown, because
-that is where an implicit prior and a generator's sampled world live. Decoration
-kept there would be removed exactly when it was wanted, so an edge's
-`description` is first-class and crosses into the revealed subgraph while its
-`metadata` does not.
+reveal game **carries `metadata` across** when it builds the graph a reader is
+shown, as of 1.4.3, because decoration lives there: several wordings of one edge,
+with one promoted into `description`. It used to be stripped, and the guarantee
+that nothing in `metadata` reached a reader has been deliberately given up. The
+boundary is now what a verbaliser puts in front of a reader rather than what the
+graph holds, which is a weaker promise in a more honest place: a reader never saw
+the document to begin with.
 
 **Unknown edge keys are rejected**, as at the document and variable levels. That
 was not always so, and the gap is worth stating because it was expensive: edges

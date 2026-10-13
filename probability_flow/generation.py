@@ -846,7 +846,7 @@ def check_reveal_legal(graph: CausalGraph) -> None:
     if leaked:
         raise GenerationError(
             f"the ground-truth world reached the document on {leaked}. It used to "
-            "live in node metadata and survive only because the reveal game strips "
+            "live in node metadata, and the reveal game no longer strips "
             "metadata -- one undocumented line in another repo. It is now simply "
             "not written, so this is a generator bug rather than a leak"
         )
@@ -885,14 +885,11 @@ def leaks_ground_truth(doc: dict) -> list[str]:
     more, so this returns empty for anything this module produces. It stays
     because the day somebody puts it back is the day this fires.
 
-    Two things in its old wording are no longer true and are worth correcting
-    rather than deleting. It said the world "lives in per-node metadata", which
-    stopped being so when the write was removed. And it said the strip that kept
-    it from the judge was "one undocumented line in another repo", which was
-    accurate while the revealed-subgraph builder lived in `eval`. That builder is
-    retired: `reveal.induce` strips metadata here, says why in its docstring, and
-    `test_induce_STRIPS_METADATA_because_it_is_where_ground_truth_lives` holds it
-    in place.
+    THE STRIP IT USED TO RELY ON IS GONE. `reveal.induce` carried metadata from
+    1.4.3 onward, so "it survives only because the reveal game strips metadata" is
+    no longer true and this check is the whole protection rather than the second
+    layer. That is the reason it stays: the write was removed, and this is what
+    fires if it returns.
     """
     return [v.get("name", v.get("id")) for v in doc.get("variables", [])
             if "ground_truth" in (v.get("metadata") or {})]

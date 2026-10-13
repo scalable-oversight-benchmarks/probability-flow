@@ -569,13 +569,61 @@ def test_induce_DOES_NOT_DRAW_the_edge_from_an_unrevealed_parent():
     assert drawn == {("A", "B"), ("B", "H"), ("A", "A:report")}
 
 
-def test_induce_STRIPS_METADATA_because_it_is_where_ground_truth_lives():
-    """The leak guard. `metadata` holds `q`, and a generator also records what it
-    knows there, so copying it would hand the judge the answer."""
+def test_induce_PRESERVES_METADATA_on_nodes_and_edges():
+    """REVERSED on 2026-10-13, deliberately, and the old guarantee is worth
+    stating because several things leaned on it.
+
+    `metadata` used to be stripped, on the reasoning that it was where a
+    generator recorded the sampled world. It is now carried, because decoration
+    lives there too: per-edge wording at several levels of precision is kept in
+    `metadata` with one promoted into `description`, so a strip forces a consumer
+    to pick a wording BEFORE inducing rather than inducing once and rendering
+    several ways.
+
+    THE LEAK BOUNDARY MOVES RATHER THAN DISAPPEARING. A reader never sees the
+    document, they see text produced from it, so the boundary is what a verbaliser
+    emits and not what this function leaves in a graph.
+    """
     g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
-    a.metadata["ground_truth_state"] = True
-    revealed = reveal.induce(g, revealed={a, b, h})
-    assert all(v.metadata == {} for v in revealed.variables)
+    a.metadata["cluster"] = "0"
+    g.edge(a, b).metadata = {"wording": {"numeric": "LR 8", "fuzzy": "strongly"}}
+
+    revealed_graph = reveal.induce(g, revealed={a, b, h})
+    assert revealed_graph.by_id(a.id).metadata["cluster"] == "0"
+    assert revealed_graph.by_id(a.id).metadata["implicit_prior"] == a.metadata[
+        "implicit_prior"] if "implicit_prior" in a.metadata else True
+    carried = {(e.source.name, e.target.name): e.metadata
+               for e in revealed_graph.edges()}
+    assert carried[("A", "B")]["wording"]["fuzzy"] == "strongly"
+
+
+def test_the_copied_metadata_is_A_COPY_not_the_same_dict():
+    """Or editing the revealed graph's decoration would reach back into the
+    ambient one, which is the bug that makes two graphs quietly one."""
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    a.metadata["cluster"] = "0"
+    g.edge(a, b).metadata = {"wording": "original"}
+
+    revealed_graph = reveal.induce(g, revealed={a, b, h})
+    revealed_graph.by_id(a.id).metadata["cluster"] = "CHANGED"
+    for e in revealed_graph.edges():
+        if (e.source.name, e.target.name) == ("A", "B"):
+            e.metadata["wording"] = "CHANGED"
+
+    assert a.metadata["cluster"] == "0", "the ambient node was mutated"
+    assert g.edge(a, b).metadata["wording"] == "original", "the ambient edge was mutated"
+
+
+def test_preserving_metadata_CHANGES_NO_NUMBER():
+    """`implicit_prior` rides in metadata and is read off the AMBIENT graph, so
+    carrying it into the result cannot move an answer. Asserted because that is
+    exactly the kind of thing a reversal like this could get wrong quietly."""
+    g, a, b, h, hidden, ev = chain_with_a_hidden_parent()
+    a.metadata["cluster"] = "0"
+    revealed_graph = reveal.induce(g, revealed={a, b, h})
+    rh, rev = revealed_graph.by_id(h.id), revealed_graph.by_id(ev.id)
+    assert float(rh.posterior()) == pytest.approx(0.109225082, abs=1e-9)
+    assert float(rh.posterior({rev: True})) == pytest.approx(0.147776695, abs=1e-9)
 
 
 def test_induce_uses_the_STATED_implicit_prior_not_the_default():
@@ -775,7 +823,7 @@ def test_induce_IS_DETERMINISTIC_whatever_order_the_reveal_set_arrives_in():
     assert [v.name for v in induced.variables] == ambient
 
 
-def test_induce_CARRIES_AN_EDGE_DESCRIPTION_but_not_its_metadata():
+def test_induce_CARRIES_AN_EDGE_DESCRIPTION_and_now_its_metadata_too():
     """The split that makes an edge's description first-class rather than a key
     inside `metadata`.
 
@@ -798,8 +846,10 @@ def test_induce_CARRIES_AN_EDGE_DESCRIPTION_but_not_its_metadata():
                for e in revealed_graph.edges()}
     assert carried[("A", "B")] == "A is what brings B about"
     assert carried[("A", "A:report")] == "The report reads A, imperfectly"
-    assert all(not e.metadata for e in revealed_graph.edges())
-    assert all(not v.metadata for v in revealed_graph.variables)
+    # and the metadata crosses too now, which it did not when this was written
+    kept = {(e.source.name, e.target.name): e.metadata
+            for e in revealed_graph.edges()}
+    assert kept[("A", "B")] == {"private": "not for a reader"}
 
 
 # -- the structure has to survive, not only the numbers ----------------------

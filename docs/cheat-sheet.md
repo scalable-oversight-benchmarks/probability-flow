@@ -244,8 +244,12 @@ source appears in `gates`.** Do not test the weight. A weight of zero is what th
 library writes for a gate source that carries no evidence of its own, but an
 ordinary cause can honestly carry zero too.
 
-`metadata` is where implicit priors live, and it never reaches the judge. The
-induced subgraph strips it.
+`metadata` is where implicit priors live, and where decoration can carry several
+wordings of the same edge with one promoted into `description`. The induced
+subgraph **carries it across**, so a consumer can induce once and render the same
+subgraph more than one way. Nothing inside `metadata` is validated, which is what
+makes it useful and what makes it the wrong place to put something a reader must
+not see.
 
 Variables carry a `name` that is a full proposition and a `description` that says
 what the node is. Both are for a human or a decorator to read, and neither affects

@@ -19,6 +19,26 @@
   the row where both hold, where an `and` over the two would be `1.0`. Tagging
   that `logical` would misdescribe the numbers.
 
+## Unreleased
+
+### Changed
+
+- **`reveal.induce` now preserves `metadata`, on nodes and on edges.** It used to
+  strip it. The guarantee that nothing in `metadata` reached a reader has been
+  given up deliberately, because decoration lives there: several wordings of one
+  edge at different levels of precision, with one promoted into `description`. A
+  strip forced a consumer to choose a wording before inducing; carrying it across
+  lets them induce once and render the same subgraph more than one way.
+
+  **The boundary moves rather than disappearing.** A reader never saw the document
+  in the first place, only text produced from it, so what protects them is what a
+  verbaliser emits. That is a weaker promise in a more honest place.
+
+  Nothing inside `metadata` is validated, which is what makes it useful and what
+  makes it the wrong place for anything a reader must not see. No number changes:
+  an implicit prior is read off the source graph, so carrying it into the result
+  cannot move an answer, and this is asserted rather than assumed.
+
 ## 1.4.2 (2026-10-12)
 
 ### Added
