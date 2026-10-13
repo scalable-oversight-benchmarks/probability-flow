@@ -29,6 +29,7 @@ from . import logical, noisy
 from .edges import Causal, Constitutive
 from .evidence import Evidence
 from .graph import CausalGraph
+from .variable import Definition, Variable
 from .independent import Gate, IndependentEvidence
 
 __all__ = ["StructureSpec", "GraphSpec", "generate", "generate_batch",
@@ -702,9 +703,14 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
     # assembly: now, and only now, can a Variable be created with its type
     graph = CausalGraph(f"generated/{seed}")
     var: dict = {}
-    for name, tag in plan.items():
-        var[name] = (graph.add_definition(name) if name in definitional
-                     else graph.add_variable(name))
+    # ids are n-based by convention (Alex, 2026-10-13). The library would assign
+    # `v0, v1, ...` on insert, so the id has to be supplied BEFORE the variable
+    # joins the graph -- afterwards it is read-only, deliberately, since the
+    # document format references it.
+    for index, (name, tag) in enumerate(plan.items()):
+        node = (Definition(name, id=f"n{index}") if name in definitional
+                else Variable(name, id=f"n{index}"))
+        var[name] = graph.add(node)
     hypothesis = var[spec.hypothesis_name]
     for source, target in edges:
         kind = Constitutive if target in definitional else Causal
