@@ -90,8 +90,7 @@ boxes wider and shorter, which packs a deep graph into fewer levels of height. A
 not.
 
 `rank_gap` is clear air between levels, and the default leaves less of it than a
-node box is tall. That is deliberate, because the common complaint about this
-drawing was gaps rather than crowding. Raise it when you have turned
+node box is tall, which keeps a deep graph compact. Raise it when you have turned
 `annotations` on and the numbers between two levels are colliding, which is the
 one case that reliably needs the room.
 
@@ -124,9 +123,9 @@ absolute value would throw away the one thing colour is best placed to show.
 `weight_scale` is the number of bits at which an edge reaches full colour.
 Everything past it draws the same, so the question is what the strongest edge in
 your graph is actually worth. Generated graphs rarely exceed 4 bits, which is why
-4 is the default, but hand-authored arguments go further. A single worked example
-in this repository has a gated edge at 8.8 bits, and at the default that edge and
-every 4-bit edge beside it are the same blue.
+4 is the default, but a hand-authored argument readily goes further. A gated edge
+at 8.8 bits is not unusual, and at the default that edge and every 4-bit edge
+beside it draw the same blue.
 
 Raise it when you have authored weights beyond 4 bits and want them to stand
 apart. Lower it when every edge in a graph is weak and they are all washing out
@@ -227,7 +226,9 @@ nearly every node does and a bubble on all of them is clutter that says nothing.
 The coloured edges running into an additive node already imply it. Only a node
 that combines its parents some other way is genuinely ambiguous, so a conjunctive
 one gets a circled **and**, a disjunctive one a circled **or**, and a counted one
-its own threshold.
+its own threshold. The graph still knows an additive node is additive. What a node
+**is** and what gets **drawn** are separate questions, and only the second one
+this keyword touches.
 
 A badge is virtual evidence folded onto the node it is about. Node family and
 definitional-ness are separate channels, because they are independent axes: a
@@ -276,8 +277,8 @@ and the legend would repeat on every one.
 
 ## How big a graph can this draw
 
-Bigger than the 20 to 30 it was aimed at. The 51-variable worked document in this
-repository renders in about a fifth of a second, and every box in it is legible.
+Bigger than you would expect. A 51-variable argument renders in about a fifth of
+a second, and every box in it stays legible.
 
 **Node count is the wrong measure.** A figure's size is set by the busiest level,
 not by how many nodes there are in total. A 23-variable argument with a ten-parent
