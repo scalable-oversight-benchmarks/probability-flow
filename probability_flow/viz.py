@@ -28,6 +28,7 @@ metadata -- see `render`.
 
 from __future__ import annotations
 
+import difflib
 import math
 from dataclasses import dataclass, field
 
@@ -174,6 +175,10 @@ CONSTIT_GREEN = "#1b7f4f"
 #: Round dots, deliberately not the gate's long dash: both say "this line is
 #: special", and they have to say different specials.
 CONSTIT_DOTS = (0, (0.1, 1.9))
+#: Half the separation the strands started with. The pair has to read as ONE
+#: special line rather than as two lines that happen to be parallel, and at the
+#: old spacing a reader resolved them as two.
+CONSTIT_GAP = 0.015
 GATE       = "#6b3fa0"   # purple: the weight ramp took green->red
 TRUE_C     = "#3b4cc0"   # coolwarm_r at +1: blue is "true", with less
 FALSE_C    = "#b40426"   # valence attached to it than green had
@@ -319,7 +324,7 @@ class Style:
                                    # | arrow | diamond | brace
     #: Its HUE, as a separate channel so the two can be combined: "neutral"
     #: (slate, the shape carries everything) or "green", or any colour name.
-    constitutive_colour: str = "neutral"
+    constitutive_colour: str = "green"
     gate_glyph: str = "switch"     # "switch" (pole and two throws) | "valve" | "tee" | "tap"
     switch_angle: float = 15.0     # degrees between the two throws
     switch_arm: float = 0.35       # pole to contact, in INCHES -- a fixed size
@@ -1082,6 +1087,26 @@ def _draw_path(ax, path, colour, lw, alpha, arrow=True, dashed=False, zorder=1.5
                 solid_capstyle="round")
 
 
+def _arrowhead(ax, tip, direction, size, color, alpha=1.0, zorder=1.55):
+    """A filled triangle at `tip`, pointing along `direction`, and NOTHING else.
+
+    matplotlib's arrow patches draw a shaft as well as a point. Where the line
+    into the tip is already being drawn by something else, that shaft lands on
+    top of it, which is how a pair of fine parallel strands ended up with a
+    single thick line running into their arrowhead.
+    """
+    Circle, FancyArrowPatch, FancyBboxPatch, Polygon, Rectangle = _patches()
+    ux, uy = direction
+    n = math.hypot(ux, uy) or 1.0
+    ux, uy = ux / n, uy / n
+    px, py = -uy, ux
+    ax.add_patch(Polygon(
+        [tip,
+         (tip[0] - ux * size + px * size * 0.42, tip[1] - uy * size + py * size * 0.42),
+         (tip[0] - ux * size - px * size * 0.42, tip[1] - uy * size - py * size * 0.42)],
+        closed=True, facecolor=color, edgecolor="none", alpha=alpha, zorder=zorder))
+
+
 def _diamond(ax, tip, direction, size, color, filled=False):
     Circle, FancyArrowPatch, FancyBboxPatch, Polygon, Rectangle = _patches()
     ux, uy = direction
@@ -1456,7 +1481,10 @@ def _badge(ax, bx, by, b, style, alpha=1.0):
         r = 0.115
         ax.add_patch(Circle((bx - r, by), r, facecolor="white", edgecolor=colour,
                             linewidth=1.1, zorder=6, alpha=alpha))
-        frac = min(1.0, abs(b.get("bits") or 0.0) / 8.0)
+        # saturates where the RAMP saturates. It was a hard-coded 8 while the
+        # ramp and the legend used weight_scale, so a dial and the edge colour
+        # beside it described the same quantity on two different scales.
+        frac = min(1.0, abs(b.get("bits") or 0.0) / max(style.weight_scale, 1e-9))
         th = [math.pi / 2 - 2 * math.pi * frac * k / 24 for k in range(25)]
         ax.plot([bx - r + r * 0.62 * math.cos(a) for a in th],
                 [by + r * 0.62 * math.sin(a) for a in th],
@@ -1517,16 +1545,27 @@ _VALUES = {("idle_badge", "weights"): "number"}
 
 
 def _style_from(style, kwargs):
-    """Turn keyword arguments into a Style, so callers never see the dataclass."""
+    """Turn keyword arguments into a Style, so callers never see the dataclass.
+
+    EVERY `Style` FIELD IS REACHABLE UNDER ITS OWN NAME. Only the names in
+    `_ARGUMENTS` used to be, which left eleven of the thirty-five settable in a
+    dataclass the docs tell you not to touch and in no other way, and six more
+    answering to a keyword spelled differently from the field. Whatever you can
+    read off `Style`, you can pass. `_ARGUMENTS` is now a set of extra friendly
+    spellings on top of that rather than the only way in, so the failure where
+    a field and its keyword drift apart cannot recur: the field name always
+    works.
+    """
     import dataclasses
     fields = dataclasses.asdict(style or Style())
     for name, value in kwargs.items():
-        if name not in _ARGUMENTS:
-            public = {v: k for k, v in _ARGUMENTS.items()}.get(name)
-            hint = (f"; the drawing calls that {public!r}" if public else "")
+        field = _ARGUMENTS.get(name, name if name in fields else None)
+        if field is None:
+            near = difflib.get_close_matches(
+                name, list(fields) + list(_ARGUMENTS), n=1)
+            hint = f"; did you mean {near[0]!r}?" if near else ""
             raise TypeError(
                 f"render() got an unexpected keyword argument {name!r}{hint}")
-        field = _ARGUMENTS[name]
         fields[field] = _VALUES.get((field, value), value)
     return Style(**fields)
 
@@ -1733,16 +1772,18 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                 # replacement, because the two are independent questions.
                 offs, dots = _STRANDS[style.constitutive]
                 for s in offs:
-                    strand = _offset(path, 0.030 * s)
+                    strand = _offset(path, CONSTIT_GAP * s)
                     ax.plot([p[0] for p in strand], [p[1] for p in strand],
-                            color=col, linewidth=0.85 if len(offs) > 1 else 1.2,
+                            color=col, linewidth=0.60 if len(offs) > 1 else 1.0,
                             alpha=al, zorder=1.5, solid_capstyle="round",
                             linestyle=CONSTIT_DOTS if dots else "solid",
                             dash_capstyle="round")
-                ax.add_patch(FancyArrowPatch(path[-2], b, arrowstyle="-|>",
-                                             mutation_scale=10, color=col,
-                                             linewidth=0.9, alpha=al,
-                                             shrinkA=0, shrinkB=0, zorder=1.55))
+                # A BARE HEAD, NO SHAFT. FancyArrowPatch draws the segment as
+                # well as the point, and that single line ran down the middle
+                # of the strands into the tip, which is exactly the "two lines"
+                # reading the pair is trying not to have.
+                _arrowhead(ax, b, (b[0] - path[-2][0], b[1] - path[-2][1]),
+                           0.105, col, al, zorder=1.55)
             elif style.constitutive == "brace":
                 for lw, aa, z in ((3.2, al * 0.35, 1.4), (1.0, al, 1.5)):
                     ax.plot([p[0] for p in path], [p[1] for p in path], color=col,
@@ -2011,16 +2052,28 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                 # a stray character in the label. Rounded hard enough that a
                 # single glyph is a circle and a threshold like ">=2" is a pill.
                 gcol2 = "#6c767f" if pres == "revealed" else GHOST
-                gs2 = style.fontsize - 1.4
-                gw = max(text_width(glyph, gs2) + 0.12, 0.20)
-                gh = 0.20
+                gs2 = style.fontsize - 2.2
+                gh = 0.17
+                gw = max(text_width(glyph, gs2) + 0.10, gh)
                 cx2 = x - w / 2 + 0.03 + gw / 2
-                cy2 = y + h / 2 - 0.02
-                ax.add_patch(FancyBboxPatch(
-                    (cx2 - gw / 2, cy2 - gh / 2), gw, gh,
-                    boxstyle="round,pad=0.0,rounding_size=0.10",
-                    facecolor="white", edgecolor=gcol2, linewidth=0.9,
-                    alpha=al, zorder=4.5))
+                # LEVEL WITH THE BADGE. The badge sits 0.02 OUTSIDE the border
+                # and this sat 0.02 inside it, so the two markers on one node
+                # were 0.04in apart vertically and read as misaligned, which
+                # they were.
+                cy2 = y + h / 2 + 0.02
+                if gw <= gh + 1e-9:
+                    # one glyph is a CIRCLE, not a rounded square. A threshold
+                    # like ">=2" still needs a pill, and that is the only
+                    # reason the rounded box remains.
+                    ax.add_patch(Circle((cx2, cy2), gh / 2, facecolor="white",
+                                        edgecolor=gcol2, linewidth=0.9,
+                                        alpha=al, zorder=4.5))
+                else:
+                    ax.add_patch(FancyBboxPatch(
+                        (cx2 - gw / 2, cy2 - gh / 2), gw, gh,
+                        boxstyle="round,pad=0.0,rounding_size=%f" % (gh / 2),
+                        facecolor="white", edgecolor=gcol2, linewidth=0.9,
+                        alpha=al, zorder=4.5))
                 ax.text(cx2, cy2, glyph, fontsize=gs2, color=gcol2,
                         ha="center", va="center", alpha=al, zorder=4.6)
                 DRAWN_MARKS.append(("bubble", v.name, cx2 - gw / 2, cy2, gw, gh))

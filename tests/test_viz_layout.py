@@ -605,12 +605,15 @@ def test_constitutive_shape_and_colour_are_independent_channels():
         for colour in ("neutral", "green"):
             g.render(constitutive=shape, constitutive_colour=colour)
 
-    assert viz._constit_colour(viz.Style()) == viz.CONSTIT
-    assert viz._constit_colour(viz.Style(constitutive_colour="green")) \
-        == viz.CONSTIT_GREEN
+    assert viz._constit_colour(viz.Style()) == viz.CONSTIT_GREEN
+    assert viz._constit_colour(viz.Style(constitutive_colour="neutral")) == viz.CONSTIT
     # any colour, not only the two names
     assert viz._constit_colour(viz.Style(constitutive_colour="#123456")) == "#123456"
 
     # the dots must not be the gate's dash: both say "special", and they have
     # to say different specials
     assert viz.CONSTIT_DOTS[1][0] < 0.5, "the dots have become dashes"
+
+    # the strands have to read as ONE special line rather than as two lines
+    # that happen to be parallel, which is a question of how far apart they are
+    assert viz.CONSTIT_GAP <= 0.02, "the strands have drifted back apart"

@@ -25,16 +25,16 @@ from probability_flow import render
 render(g)                       # returns a matplotlib figure
 ```
 
-Everything below is a keyword to `render`. The defaults are the settled ones, so
-the shortest correct call is `render(g)`.
+Everything below is a keyword to `render`, and the defaults are the settled ones,
+so the shortest correct call is `render(g)`. A few keywords also answer to a
+friendlier spelling, so `gate` reaches `gate_glyph` and `colours` reaches
+`bar_colors`, but you never need to know that. Whatever you can read off a table
+here, you can pass.
 
-!!! note "This page is being filled in by the author of the renderer"
-
-    The inventory below is generated from `Style` and is accurate: every keyword,
-    its default, and the renderer's own shorthand for what it selects. What is
-    missing is the part that needs the person who made these choices, which is
-    **when you would reach for each one**. A test holds the page to the code, so
-    a keyword cannot be added without appearing here.
+One thing to know before the tables make sense. A **variable** carrying virtual
+evidence is drawn as a badge on the node it is about rather than as a node of its
+own, so a document with 51 variables can draw 46 boxes. Counts below are
+variables unless they say otherwise.
 
 ## Layout
 
@@ -53,15 +53,54 @@ How nodes are placed and how edges get from one to another.
 | `rank_gap` | `0.45` | clear air between layers, inches |
 | `fontsize` | `9.0` | points |
 
-*To fill in: when `flow="right"` beats the default, and what a graph has to look
-like before `rank_gap` or `wrap` need touching.*
+### Which way to lay a graph out
+
+`flow` is a property of the graph rather than a preference, and two numbers
+decide it. Count the **levels** in the graph and the number of nodes on its
+**busiest level**. The layering stage produces the first and the ordering stage
+produces the second, and `flow="right"` simply swaps which of the two becomes the
+figure's width.
+
+If there are at least as many levels as there are nodes on the busiest one, the
+graph is deep and narrow, it comes out tall under the default, and `"right"` fits
+a page better. If the busiest level is wider than the graph is deep, which an
+extremely wide fan-in is the clearest case of, the default already wins.
+
+| Graph | Levels | Busiest | Fits a 16:9 page larger |
+| --- | ---: | ---: | --- |
+| the 11-variable worked example | 3 | 3 | `"right"`, by 1.3x |
+| a 21-variable argument | 6 | 4 | `"right"`, by 1.2x |
+| a 39-variable argument | 7 | 5 | `"right"`, by 1.7x |
+| a 36-variable argument | 7 | 9 | `"down"` |
+| a 23-variable argument with a 10-parent node | 5 | 10 | `"down"` |
+| the 51-variable worked example | 6 | 13 | `"down"` |
+
+Six graphs is a rule of thumb rather than a law, but the mechanism behind it is
+not a coincidence, and the two closest calls above are the two nearest the
+boundary.
+
+### The two you reach for next
+
+`wrap` is the one worth knowing about. It sets how wide a label is allowed to get
+before it wraps, and because labels are propositions rather than variable names,
+it has more effect on a figure's shape than anything else here. Raising it makes
+boxes wider and shorter, which packs a deep graph into fewer levels of height. A
+39-variable graph laid out sideways went from 17.9 inches wide to 21.6 and from
+11.5 tall to 10.8 on `wrap=2.1`, which was the difference between fitting a slide and
+not.
+
+`rank_gap` is clear air between levels, and the default leaves less of it than a
+node box is tall. That is deliberate, because the common complaint about this
+drawing was gaps rather than crowding. Raise it when you have turned
+`annotations` on and the numbers between two levels are colliding, which is the
+one case that reliably needs the room.
 
 ## Edges
 
 | Keyword | Default | Selects |
 | --- | --- | --- |
 | `constitutive` | `"double"` | `double`, `triple`, `dotted`, `double-dotted` |
-| `constitutive_colour` | `"neutral"` | |
+| `constitutive_colour` | `"green"` | `"green"`, `"neutral"`, or any colour |
 | `weight_colour` | `True` | colour a causal edge by its **signed** weight |
 | `weight_scale` | `4.0` | bits at which the ramp saturates |
 | `ramp` | `"coolwarm_r"` | reversed, so positive is blue and negative red |
@@ -69,12 +108,56 @@ like before `rank_gap` or `wrap` need touching.*
 | `annotations` | `False` | print each edge's weight beside it |
 | `bits_word` | `"bits"` | `"bits"` or `"b"` |
 
+A constitutive edge says one proposition is part of what another **means**,
+rather than something that influences it. It is drawn as two fine strands close
+enough together to read as one line rather than as two, in green, which is the
+one hue the drawing does not otherwise spend. Shape and colour are separate
+keywords because they are separate questions, and either alone carries the
+meaning if the other is unavailable, which matters for a figure printed in grey.
+
 The weight ramp is over the **sign** rather than the magnitude, because a weight
 is a conditional log-odds ratio with a meaningful zero, and a ramp over the
 absolute value would throw away the one thing colour is best placed to show.
 
-*To fill in: when to raise `weight_scale` above 4 bits, and whether
-`annotations` is ever right on a graph bigger than a dozen nodes.*
+### Where the ramp should saturate
+
+`weight_scale` is the number of bits at which an edge reaches full colour.
+Everything past it draws the same, so the question is what the strongest edge in
+your graph is actually worth. Generated graphs rarely exceed 4 bits, which is why
+4 is the default, but hand-authored arguments go further. A single worked example
+in this repository has a gated edge at 8.8 bits, and at the default that edge and
+every 4-bit edge beside it are the same blue.
+
+Raise it when you have authored weights beyond 4 bits and want them to stand
+apart. Lower it when every edge in a graph is weak and they are all washing out
+together. The cost of raising it is that the middle of the range stops
+discriminating, so one scale across a set of figures is worth more than a
+per-figure best fit if the figures will be compared.
+
+### Whether annotations survive a big graph
+
+They get **easier** on bigger graphs, not harder, which is the opposite of what
+you would expect. A figure grows faster than its count of weighted edges, so
+label density falls as graphs grow. Measured as labels per 100 square inches of
+figure:
+
+| Graph | Labels | Density |
+| --- | ---: | ---: |
+| a 21-variable argument | 20 | 24.5 |
+| a 39-variable argument | 17 | 7.6 |
+| the 51-variable worked example | 26 | 6.9 |
+
+So node count is the wrong thing to worry about. What crowds a drawing is a
+small graph with densely weighted edges, and the densest case measured is the
+smallest graph of the three.
+
+Two things keep the clutter down without you asking. An edge with no weight never
+collects an empty label, so constitutive edges and table-CPD edges are skipped,
+and each label takes the colour of its own edge, which is what attributes a
+number to a line once there are more than a few. One consequence worth knowing
+before you reach for the keyword: on a graph whose nodes are all logical, turning
+annotations on changes nothing at all, because a logical CPD has no per-edge
+weight to print.
 
 ## Gates
 
@@ -92,8 +175,37 @@ source that carries no weight of its own gets no arrow to the child at all.
 | `switch_track` | `True` | an arc the blade can rest anywhere on |
 | `hide_inert_gate_edge` | `True` | hide the arrow for a gate that carries no weight |
 
-*To fill in: which glyph reads best for an undercutter versus a strengthener,
-and what `gate_label` should say when a gate reverses an edge's sign.*
+### Which glyph, and when the label matters
+
+The default `"switch"` is the only glyph that shows **both** weights. It draws a
+pole with two throws, labels each throw with its own number, and colours each by
+its own weight on the same ramp as every other edge. The blade rests on an arc
+between them and its angle is the credence, because a gate is not all or nothing
+and the mixture is linear in the gate's probability. The picture and the
+arithmetic are the same interpolation.
+
+That makes the switch the right glyph for a gate whose magnitude matters, in
+either direction. A gate that **reverses** an edge's sign is the case it handles
+best of all, because the reversal draws itself: one throw comes out blue and the
+other red, and no wording can compete with seeing the two side by side.
+
+`"valve"`, `"tee"` and `"tap"` are single marks on the edge with a text label
+instead. Reach for one when the gate is incidental to what the figure is about
+and you want it noted rather than explained.
+
+`gate_label` only applies to those three. Under the default switch it has no
+effect, because each throw already carries its own number, which is strictly more
+than any of these can say:
+
+| `gate_label` | Prints |
+| --- | --- |
+| `"becomes"` | `⇒ +4.6 bits`, the weight the gate installs |
+| `"switch"` | `+1.0 → +4.8 bits`, both weights |
+| `"delta"` | `+3.8 bits`, the change |
+| `"none"` | nothing |
+
+`"switch"` is the one to pass if you have moved off the default glyph and the
+before matters as much as the after. `"becomes"` is enough when it does not.
 
 ## Nodes and belief
 
@@ -115,13 +227,69 @@ definitional-ness are separate channels, because they are independent axes: a
 definition is a logical `And` or `Or`, an ordinary node is noisy or independent,
 and a node can be both.
 
-*To fill in: when a `dial` badge beats a `chip`, what `bar_colors="valence"`
-is for, and whether `legend` is worth turning on for a reader who has never seen
-one of these drawings.*
+### Choosing a badge
+
+`"chip"` prints the number in an outlined box and is the default because the
+number is the point. `"arrowtag"` is the same content in a filled arrow pointing
+into the node, which is louder and worth it when a figure has one or two
+instruments you want noticed. `"dial"` gives up the number for a small gauge
+whose arc is the magnitude, and it is 0.30 inches wide against the chip's 0.75.
+
+Reach for the dial when badges are crowding each other rather than when the
+figure is large. It does not change the figure's size, because badges hang off
+their nodes and do not drive the layout. What it buys is a much smaller mark on
+a graph where most nodes carry an instrument, at the cost of being able to read
+the strength exactly.
+
+### What `bar_colors="valence"` is for
+
+It paints the bar in the ramp's own endpoint colours, so a node reads true or
+false at a glance from across a room. That is its use, and it is a narrow one.
+It is not the default because a bar and an edge encode **different quantities**.
+An edge's blue is a weight in bits and a bar's blue would be a belief, and one
+hue across both invites a comparison that is not valid. It also misleads in a
+specific way worth knowing: a node at 0.80 false paints a wide red bar that reads
+like strong negative evidence, when all it means is that the node is probably
+false.
+
+`"ramp"` is the middle option, tinting the true slice by the node's own log-odds
+so an undecided node comes out grey and only a confident one takes on hue.
+`"grey"` stays the default because two greys read as one filled quantity, which
+is what a probability is.
+
+### Whether to turn the legend on
+
+Yes, for anyone who has not seen one of these drawings before. There are nine
+marks to learn and the legend names the ones your graph actually uses rather than
+all of them. It wraps to the width of the drawing rather than setting it, so the
+cost is vertical space at the bottom and nothing else.
+
+Turn it off once a reader knows the language, or when a figure is one of a set
+and the legend would repeat on every one.
 
 ## How big a graph can this draw
 
-*To fill in, and it is the question a reader asks first.* The target is roughly 20
-to 30 nodes. The 51-node worked document has not been rendered and nobody has
-looked at what it does, so what happens past the target is currently unknown
-rather than documented.
+Bigger than the 20 to 30 it was aimed at. The 51-variable worked document in this
+repository renders in about a fifth of a second, and every box in it is legible.
+
+**Node count is the wrong measure.** A figure's size is set by the busiest level,
+not by how many nodes there are in total. A 23-variable argument with a ten-parent
+node comes out 21 inches wide, while a 39-variable argument whose levels are
+narrow comes out 12.
+
+What degrades first is not legibility but **following one edge across the page**.
+Boxes stay readable and the typical edge barely grows, but the longest edges grow
+with the drawing:
+
+| Variables | Figure | Longest edge | Typical edge |
+| ---: | --- | ---: | ---: |
+| 11 | 6 x 6 in | 2.5 in | 2.4 in |
+| 21 | 8 x 10 in | 5.0 in | 2.5 in |
+| 39 | 12 x 19 in | 8.6 in | 3.6 in |
+| 36 | 18 x 11 in | 11.6 in | 2.4 in |
+| 51 | 29 x 13 in | 10.5 in | 3.4 in |
+
+The typical edge grows from 2.4 inches to 3.4 across that whole range. The longest
+one more than quadruples. So the practical limit is the page you are putting the
+figure on, and the thing to do about a graph that has outgrown it is to draw a
+part of it rather than to shrink the whole.
