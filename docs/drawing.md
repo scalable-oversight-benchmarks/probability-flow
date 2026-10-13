@@ -36,6 +36,19 @@ evidence is drawn as a badge on the node it is about rather than as a node of it
 own, so a document with 51 variables can draw 46 boxes. Counts below are
 variables unless they say otherwise.
 
+Everything the renderer can draw, in one picture. The key is `legend=True`, which
+names only the marks this particular graph uses rather than all of them.
+
+![A causal graph of eleven claims about whether a package was stolen. The claim
+under debate has a heavier border. Two claims join by green double lines into a
+definition, which carries a circled conjunction sign. Edges are blue where they
+support and red where they undercut. One edge carries a switch, drawn as a pole
+with two throws labelled plus 0.4 and plus 4.8 bits, with a dashed purple arrow
+from the claim that sets which throw is live. One variable has an amber border
+because it was observed rather than inferred. Three claims carry evidence
+badges, one reading up 1.9 bits, one down 1.6 bits, and one an empty ring for an
+instrument that has not reported.](figures/marks.svg)
+
 ## Layout
 
 How nodes are placed and how edges get from one to another.
@@ -79,6 +92,17 @@ Six graphs is a rule of thumb rather than a law, but the mechanism behind it is
 not a coincidence, and the two closest calls above are the two nearest the
 boundary.
 
+The same graph both ways. Seven levels against five on the busiest one, so it is
+the deep-and-narrow case and `"right"` is the one that fits a wide page.
+
+![The example graph laid out top to bottom. It is tall and narrow, running to
+seven levels with at most five claims side by side on any one of
+them.](figures/demo-default.svg)
+
+![The same graph laid out left to right. The same eleven claims now run across
+the page in seven columns, so the figure is wide and short rather than tall and
+narrow.](figures/flow-right.svg)
+
 ### The two you reach for next
 
 `wrap` is the one worth knowing about. It sets how wide a label is allowed to get
@@ -113,6 +137,22 @@ enough together to read as one line rather than as two, in green, which is the
 one hue the drawing does not otherwise spend. Shape and colour are separate
 keywords because they are separate questions, and either alone carries the
 meaning if the other is unavailable, which matters for a figure printed in grey.
+
+Two claims and the definition they constitute, drawn three ways. The graph is
+small on purpose: the difference between these shapes is the gap between two
+strands, and on a whole-graph figure that gap is about a pixel.
+
+![Two claims joined to a definition by edges drawn as two fine green parallel
+lines, close enough together to read as a single
+line.](figures/constitutive-double.svg)
+
+![The same three claims, with the constitutive edges drawn as a single line of
+fine round dots rather than as a pair of solid
+strands.](figures/constitutive-dotted.svg)
+
+![The same three claims again, with the constitutive edges drawn as three
+parallel strands, which at this size begin to merge into one thick
+band.](figures/constitutive-triple.svg)
 
 The weight ramp is over the **sign** rather than the magnitude, because a weight
 is a conditional log-odds ratio with a meaningful zero, and a ramp over the
@@ -149,6 +189,17 @@ figure:
 So node count is the wrong thing to worry about. What crowds a drawing is a
 small graph with densely weighted edges, and the densest case measured is the
 smallest graph of the three.
+
+Off and on, same graph. Note that the gate labels its two throws either way,
+because a switch has to say what it is switching between.
+
+![The example graph with no edge annotations. Only the gate carries numbers,
+labelling its two throws plus 0.4 and plus 4.8 bits.](figures/demo-default.svg)
+
+![The same graph with annotations turned on. Every edge that carries a weight
+now prints it beside the line, each number drawn in the colour of its own edge,
+so a supporting edge and its number are both blue and an undercutting one and
+its number are both red.](figures/annotations-on.svg)
 
 Two things keep the clutter down without you asking. An edge with no weight never
 collects an empty label, so constitutive edges and table-CPD edges are skipped,

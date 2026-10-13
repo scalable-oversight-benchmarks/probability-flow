@@ -33,10 +33,19 @@ import matplotlib
 matplotlib.use("Agg")
 
 import probability_flow as pf
+from illustrations import demo_graph
 from probability_flow import reveal
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "figures"
+
+#: DETERMINISTIC OUTPUT, so `git status` means something. Without these, every
+#: rebuild rewrites every figure even when no drawing changed: matplotlib stamps
+#: the current time into the SVG metadata and salts its clip-path ids randomly.
+#: The result was twenty line changes per untouched file, which hides the figure
+#: that did change and puts noise in the history of a directory whose whole
+#: point is that its contents are reviewed.
+matplotlib.rcParams["svg.hashsalt"] = "probability-flow"
 
 
 def sidewalk():
@@ -114,6 +123,78 @@ def reveal_induced():
     return reveal.induce(graph, revealed=shown), {}
 
 
+# ---------------------------------------------------------------- the drawing page
+#
+# These use `demo_graph`, which is a FIXTURE rather than an argument: it exists
+# to carry every mark at once, because for several of these keywords no shipped
+# document can show the difference. See its module docstring.
+
+
+def marks():
+    """Every mark the renderer draws, in one picture, with the key that names them.
+
+    The legend is the annotation. It lists only the marks this graph actually
+    uses rather than all of them, which is also the argument for turning it on
+    for a reader who has not seen one of these drawings before.
+    """
+    return demo_graph.build(), {"legend": True}
+
+
+def demo_default():
+    """The same graph with no keywords at all, which is the `before` of three
+    comparisons below. ONE FILE RATHER THAN THREE: the default drawing is the
+    same picture whichever setting you are about to change, and three identical
+    SVGs in the repository would be three things to keep in step."""
+    return demo_graph.build(), {}
+
+
+def flow_right():
+    """The same graph transposed, which is what suits a wide page."""
+    return demo_graph.build(), {"flow": "right"}
+
+
+def annotations_on():
+    """Every weighted edge prints its bits, each in its own edge's colour."""
+    return demo_graph.build(), {"annotations": True}
+
+
+def _constituted():
+    """Two claims and the definition they constitute, and nothing else.
+
+    DELIBERATELY TINY. The difference between these shapes is the gap between
+    two strands, which is 0.0135 inches: on a whole-graph figure scaled to the
+    width of a page that is about one pixel, so the comparison the figure exists
+    to make would not survive being looked at. Three nodes keeps the edges large
+    enough to read.
+    """
+    g = pf.CausalGraph("Was entry unauthorised?")
+    forced = g.add_variable("The lock showed tool marks")
+    nokey = g.add_variable("No key was used that morning")
+    forced.set_prior(0.30)
+    nokey.set_prior(0.45)
+    entry = g.add_definition("Entry was unauthorised")
+    forced.constitutes(entry)
+    nokey.constitutes(entry)
+    entry.set_cpd(pf.logical.And(over=[forced, nokey]))
+    g.hypothesis = entry
+    return g
+
+
+def constitutive_double():
+    """The default: two fine strands, close enough to read as one line."""
+    return _constituted(), {}
+
+
+def constitutive_dotted():
+    """Round dots, kept deliberately distinct from the gate's long dash."""
+    return _constituted(), {"constitutive": "dotted"}
+
+
+def constitutive_triple():
+    """Three strands, which begin to merge into a band at figure size."""
+    return _constituted(), {"constitutive": "triple"}
+
+
 #: figure name -> the function that builds it. The name is the file stem, so
 #: `docs/figures/sidewalk.svg` is embedded as `figures/sidewalk.svg`.
 FIGURES = {
@@ -123,6 +204,13 @@ FIGURES = {
     "edge-kinds": edge_kinds,
     "reveal-full": reveal_full,
     "reveal-induced": reveal_induced,
+    "marks": marks,
+    "demo-default": demo_default,
+    "flow-right": flow_right,
+    "annotations-on": annotations_on,
+    "constitutive-double": constitutive_double,
+    "constitutive-dotted": constitutive_dotted,
+    "constitutive-triple": constitutive_triple,
 }
 
 
@@ -136,7 +224,8 @@ def build(names=None, out=OUT):
         graph, kwargs = FIGURES[name]()
         ax = pf.render(graph, **kwargs)
         path = out / f"{name}.svg"
-        ax.figure.savefig(path, format="svg", facecolor="white")
+        ax.figure.savefig(path, format="svg", facecolor="white",
+                          metadata={"Date": None})
         plt.close(ax.figure)
         written.append(path)
     return written
