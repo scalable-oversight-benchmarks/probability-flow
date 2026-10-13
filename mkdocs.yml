@@ -1,8 +1,16 @@
 site_name: probability-flow
 site_description: Discrete causal graphs and exact inference.
-site_url: https://scalable-oversight-benchmarks.github.io/probability-flow/
-repo_url: https://github.com/scalable-oversight-benchmarks/probability-flow
-edit_uri: ""
+
+# WHERE THE SITE ACTUALLY LIVES, which `mike` needs in order to find
+# `versions.json` one directory above whichever version the reader is on. The
+# built site is deployed into the `docs/` subtree of the site repository, where
+# Netlify serves it as probabilityflow.com/docs/, and each release gets its own
+# directory under that.
+site_url: https://probabilityflow.com/docs/
+
+# NO `repo_url`. The theme turns it into a link in the header of every page, and
+# this repository is private, so that link served a 404 to every reader. Put it
+# back the day the repository is public, along with the PyPI `Homepage`.
 
 # The markdown already in the repository, rather than a copy of it. One source
 # for each claim is the whole reason this project keeps finding stale prose, so
@@ -60,6 +68,16 @@ theme:
 
 hooks:
   - hooks/stage_notebooks.py
+
+extra:
+  # THE VERSION SELECTOR. `mike` writes a `versions.json` next to the version
+  # directories and the theme reads it, which is how a reader on 1.4 is told
+  # that 1.5 exists and can switch to it. A reader on anything but the newest
+  # version also gets a banner saying so, which is the half that matters: the
+  # failure this prevents is somebody following a page that describes a release
+  # they are not running.
+  version:
+    provider: mike
 
 plugins:
   - search

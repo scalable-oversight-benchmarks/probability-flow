@@ -106,9 +106,16 @@ known-first-party = ["probability_flow"]
 # that needs it and `uv sync` should not pull a theme to run the tests. CI asks
 # for it explicitly in the docs job.
 docs = [
-    "mkdocs",
+    # CAPPED BELOW 2.0 DELIBERATELY. The Material team's own build-time warning
+    # says MkDocs 2.0 removes the plugin system and the theming system with no
+    # migration path, so an unpinned `mkdocs` would one day resolve to a release
+    # that cannot build this site at all. The cap is what keeps `uv sync
+    # --group docs` reproducible rather than a bet on upstream.
+    "mkdocs<2",
     "mkdocs-material",
     "mkdocs-jupyter",
+    # The version selector and the per-version directories on the site.
+    "mike",
 ]
 dev = [
     "pytest>=9.0.3",
