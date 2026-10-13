@@ -352,13 +352,33 @@ def test_the_node_family_is_visible():
                           operator="at_least", k=2)) == "≥2"
     assert viz._family(mk("Table", "probability_flow.cpd")) is None
 
+    # INDEPENDENT IS THE ASSUMED DEFAULT AND GOES UNMARKED. `_family` still
+    # reports it, because what a node is and what gets drawn are different
+    # questions, but a bubble on nearly every node is clutter saying nothing,
+    # and the coloured edges running into an additive node already imply it.
+    # Only a node that combines its parents some other way is ambiguous.
     g = gated()
     try:
-        ax = g.render()
-        drawn = {t.get_text() for t in ax.texts}
+        drawn = {t.get_text() for t in g.render().texts}
     finally:
         plt.close("all")
-    assert "+" in drawn, "no independent node carries its glyph"
+    assert viz.FAMILY_ASSUMED not in drawn, (
+        "the assumed family is being drawn on every node again")
+
+    h = CausalGraph("families")
+    a = h.add_variable("a")
+    b = h.add_variable("b")
+    both = h.add_variable("both")
+    a.set_prior(0.5)
+    b.set_prior(0.5)
+    a.causes(both)
+    b.causes(both)
+    both.set_cpd(logical.And())
+    try:
+        drawn = {t.get_text() for t in h.render().texts}
+    finally:
+        plt.close("all")
+    assert "∧" in drawn, "a conjunctive node lost the glyph that distinguishes it"
 
 
 def test_edge_colour_is_signed_and_never_invisible():

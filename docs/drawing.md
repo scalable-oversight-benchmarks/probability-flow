@@ -216,11 +216,18 @@ before matters as much as the after. `"becomes"` is enough when it does not.
 | `badge` | `"chip"` | `"chip"`, `"arrowtag"`, `"dial"` |
 | `idle_badge` | `"ring"` | `"ring"`, `"number"`, `"off"` |
 | `badge_outcome` | `False` | name the outcome on the chip as well |
-| `family` | `True` | mark conjunctive, disjunctive and independent nodes |
+| `family` | `True` | mark a node that is not plainly independent |
 | `hypothesis` | `"thick"` | `"thick"`, `"blue"`, `"none"` |
 | `ghost_alpha` | `0.45` | how far an unrevealed node fades |
 | `frontier` | `False` | the amber ring |
 | `legend` | `False` | |
+
+A node that combines its parents additively carries **no** family mark, because
+nearly every node does and a bubble on all of them is clutter that says nothing.
+The coloured edges running into an additive node already imply it. Only a node
+that combines its parents some other way is genuinely ambiguous, so a conjunctive
+one gets a circled **and**, a disjunctive one a circled **or**, and a counted one
+its own threshold.
 
 A badge is virtual evidence folded onto the node it is about. Node family and
 definitional-ness are separate channels, because they are independent axes: a

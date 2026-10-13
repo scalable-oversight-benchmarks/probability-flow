@@ -178,7 +178,7 @@ CONSTIT_DOTS = (0, (0.1, 1.9))
 #: Half the separation the strands started with. The pair has to read as ONE
 #: special line rather than as two lines that happen to be parallel, and at the
 #: old spacing a reader resolved them as two.
-CONSTIT_GAP = 0.015
+CONSTIT_GAP = 0.0135
 GATE       = "#6b3fa0"   # purple: the weight ramp took green->red
 TRUE_C     = "#3b4cc0"   # coolwarm_r at +1: blue is "true", with less
 FALSE_C    = "#b40426"   # valence attached to it than green had
@@ -1245,6 +1245,13 @@ def _annotate(ax, text, a, b, style, colour, alpha, rects, segs, *,
 
 # ---- the probability bar ----------------------------------------------
 
+#: The family almost every node has, which therefore goes UNMARKED. A bubble on
+#: every node is clutter that says nothing, and the coloured edges running into
+#: an additive node already imply it. Only a node that combines its parents some
+#: OTHER way is genuinely ambiguous, so only that one is marked.
+FAMILY_ASSUMED = "+"
+
+
 def _family(cpd):
     """How this node combines its parents, as a glyph.
 
@@ -1266,7 +1273,7 @@ def _family(cpd):
     if mod.endswith("noisy"):
         return "\u2227" if name == "And" else "\u2228" if name == "Or" else None
     if name == "IndependentEvidence":
-        return "+"          # additive in log-odds, which is what independent means
+        return FAMILY_ASSUMED   # additive in log-odds, which is independent
     return None
 
 
@@ -1774,7 +1781,7 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                 for s in offs:
                     strand = _offset(path, CONSTIT_GAP * s)
                     ax.plot([p[0] for p in strand], [p[1] for p in strand],
-                            color=col, linewidth=0.60 if len(offs) > 1 else 1.0,
+                            color=col, linewidth=0.54 if len(offs) > 1 else 0.95,
                             alpha=al, zorder=1.5, solid_capstyle="round",
                             linestyle=CONSTIT_DOTS if dots else "solid",
                             dash_capstyle="round")
@@ -1930,7 +1937,11 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
             # The blade is bare and runs UNDER the two contacts, so that when it
             # rests on one you see it land there rather than cover it.
             blade = _at(rest)
-            ax.plot([pole[0], blade[0]], [pole[1], blade[1]], color=gcol,
+            # THE SAME GREY AS THE LINE INTO IT. The blade is part of the edge's
+            # own run, not part of the gate's apparatus: purple is for what the
+            # gate contributes, which is the dashed line and the pole it lands
+            # on.
+            ax.plot([pole[0], blade[0]], [pole[1], blade[1]], color=ccol,
                     linewidth=1.25, alpha=al, zorder=1.6, solid_capstyle="round")
             # Each throw is a CAUSAL edge carrying a weight, so each takes the
             # ramp for its own bits. These two were the last edges in the
@@ -2047,24 +2058,35 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                 glyph = _family(graph._cpd(v))
             except Exception:
                 glyph = None
+            if glyph == FAMILY_ASSUMED:
+                glyph = None
             if glyph:
                 # a bubble, so it reads as a marker on the node rather than as
                 # a stray character in the label. Rounded hard enough that a
                 # single glyph is a circle and a threshold like ">=2" is a pill.
-                gcol2 = "#6c767f" if pres == "revealed" else GHOST
-                gs2 = style.fontsize - 2.2
-                gh = 0.17
-                gw = max(text_width(glyph, gs2) + 0.10, gh)
-                cx2 = x - w / 2 + 0.03 + gw / 2
+                # THE NODE'S OWN BORDER COLOUR, so the two read as one object
+                # rather than as a marker stuck on. That also carries observed
+                # and hypothesis nodes for free, whose borders are not slate.
+                gcol2 = edge
+                gs2 = style.fontsize - 1.4
+                gh = 0.15
+                # ONE GLYPH IS A CIRCLE, and a circle's width is its height.
+                # Deciding that by MEASURED width made a single glyph a pill as
+                # soon as the circle shrank below the glyph's own box, and it
+                # also threw the overhang out, because the centre was placed
+                # from a width the drawn shape did not have.
+                single = len(glyph) == 1
+                gw = gh if single else max(text_width(glyph, gs2) + 0.10, gh)
+                # SYMMETRIC WITH THE BADGE. The badge's outer edge sits 0.02
+                # beyond the border, and this sat 0.03 inside it, so one marker
+                # overhung its corner while the other was tucked in.
+                cx2 = x - w / 2 - 0.02 + gw / 2
                 # LEVEL WITH THE BADGE. The badge sits 0.02 OUTSIDE the border
                 # and this sat 0.02 inside it, so the two markers on one node
                 # were 0.04in apart vertically and read as misaligned, which
                 # they were.
                 cy2 = y + h / 2 + 0.02
-                if gw <= gh + 1e-9:
-                    # one glyph is a CIRCLE, not a rounded square. A threshold
-                    # like ">=2" still needs a pill, and that is the only
-                    # reason the rounded box remains.
+                if single:
                     ax.add_patch(Circle((cx2, cy2), gh / 2, facecolor="white",
                                         edgecolor=gcol2, linewidth=0.9,
                                         alpha=al, zorder=4.5))
@@ -2075,7 +2097,8 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                         facecolor="white", edgecolor=gcol2, linewidth=0.9,
                         alpha=al, zorder=4.5))
                 ax.text(cx2, cy2, glyph, fontsize=gs2, color=gcol2,
-                        ha="center", va="center", alpha=al, zorder=4.6)
+                        ha="center", va="center", alpha=al, zorder=4.6,
+                        fontweight="bold")
                 DRAWN_MARKS.append(("bubble", v.name, cx2 - gw / 2, cy2, gw, gh))
 
         if id(v) in scene.badges:
@@ -2097,7 +2120,10 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                     cands.append((x + (w / 2 + 0.02) - bw / 2,
                                   y + sy * (h / 2 + 0.02), 0.9 * i))
                 cx, cy = _best_spot(cands, bw, bh, rects, segs)
-                DRAWN_MARKS.append(("badge", v.name, cx, cy, bw, bh))
+                # the LEFT edge, as the record's own docstring says and as the
+                # bubble already recorded. This said `cx`, which is the centre,
+                # so the two kinds of mark meant different things in one list.
+                DRAWN_MARKS.append(("badge", v.name, cx - bw / 2, cy, bw, bh))
                 _badge(ax, cx + bw / 2, cy, scene.badges[id(v)], style, al)
 
     if style.legend:
@@ -2120,9 +2146,9 @@ def _legend_entries(style, **on):
     """Every entry that is switched on: key, glyph width, label, total width."""
     f = style.fontsize - 2.2
     lead = {"gate": 0.62 if style.gate_glyph == "switch" else 0.52,
-            "ramp": RAMP_W + 0.10, "family": 0.86}
+            "ramp": RAMP_W + 0.10, "family": 0.63}
     label = {"ramp": "bits this edge carries, signed",
-             "family": "and / or / independent"}
+             "family": "and / or, otherwise independent"}
     out = []
     for key, lab in LEGEND_LABELS:
         if on.get(key):
@@ -2177,7 +2203,7 @@ def _legend(ax, x, y, style, rows):
                 fontsize=f - 1.2, color="#55606b", ha="center", va="top")
 
     def _fam(cx, cy):
-        for i, gl in enumerate(("\u2227", "\u2228", "+")):
+        for i, gl in enumerate(("\u2227", "\u2228")):
             ax.add_patch(FancyBboxPatch((cx + 0.23 * i - 0.10, cy - 0.10), 0.20, 0.20,
                                         boxstyle="round,pad=0.0,rounding_size=0.10",
                                         facecolor="white", edgecolor="#6c767f",
