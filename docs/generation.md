@@ -984,16 +984,16 @@ collects failures rather than dying on one. Both are pure and seeded.
 Ordered by how much downstream work rides on the answer. Each carries my
 recommendation, so a bare yes is a sufficient reply.
 
-**Q1 — PARTLY ANSWERED 2026-10-06 by Alex: yes, there is a sampled world.** It is
-a constructed artifact that shifts with the causal graph, and revealing an
-observation draws from it. The generator samples a joint assignment and sets each
-evidence node's observed outcome from it. **Still open: where it is stored.**
-Manager recommends a top-level `ground_truth` block over per-variable `metadata`;
-Alex has not ruled. I do not build against either until he does. Reasoning in
-§7.4 — note that the manager's stated premise (that metadata rides into the
-revealed subgraph) is **incorrect**: metadata is stripped when that subgraph is
-built, and the
-real argument is about a plausible future edit rather than present behaviour.
+**Q1 — FULLY ANSWERED. Yes there is a sampled world, and it is not stored.**
+Alex, 2026-10-06: it is a constructed artifact that shifts with the causal graph,
+and revealing an observation draws from it. Then 2026-10-12: *"I think we actually
+don't want ground_truth at all."* So the generator samples a world and draws every
+observation from it, and writes none of it into the document.
+
+The storage question that sat open here is therefore **closed by removal** rather
+than decided — neither per-node `metadata` nor a top-level block. What makes that
+safe is determinism, not disuse, which is why the document pins the generator
+(§7.4).
 
 **Q2 — ANSWERED 2026-10-06 by Alex (with Chatrik on the deterministic half).**
 

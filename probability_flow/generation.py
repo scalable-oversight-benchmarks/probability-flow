@@ -105,8 +105,9 @@ class GraphSpec:
 
     #: Probability that an UNDETERMINED node with at least two parents is
     #: definitional. Only the undetermined are rolled: see `_assign_types`.
-    #: (Alex has not settled this name.)
-    definitional_prob: float = 0.0
+    #: (Alex has not settled this name; he asked on 2026-10-13 that it not be
+    #: renamed before the Friday demo, so the churn does not land near it.)
+    definitional_prob: float = 0.25
     #: Definitional nodes get their own CPD parameters, not the ordinary ones.
     definitional_leak_range: tuple[float, float] = (0.0, 0.02)
 
