@@ -80,7 +80,13 @@ def sidewalk_wet_and_rained():
 
 
 def _speeding_camera():
-    text = (ROOT / "docs" / "examples" / "speeding-camera.json").read_text()
+    # `examples/`, NOT `docs/examples/`. The second is a gitignored copy staged
+    # at site-build time, so reading it made the figures depend on a generated
+    # artifact: after a version bump regenerated the source, the stale copy was
+    # still stamped with the old version and the reader refused it outright.
+    # One source for each document, which is the rule the whole `docs/` tree
+    # already follows.
+    text = (ROOT / "examples" / "speeding-camera.json").read_text()
     return pf.from_json(text)
 
 
