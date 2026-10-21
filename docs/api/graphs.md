@@ -56,6 +56,47 @@ That is a fact about the implementation rather than about gating, and
 [issue 34](https://github.com/scalable-oversight-benchmarks/probability-flow/issues/34)
 is where a tabular gate would go.
 
+## Change one, or take it away
+
+A graph can be edited after it is built. Removal asks the CPD to drop the
+parent rather than rewriting it from outside, because only the family knows its
+own shape.
+
+| Call | What it does |
+| --- | --- |
+| `graph.remove_edge(cause, effect)` | Drop an edge, and the effect CPD's term for it. |
+| `graph.remove_variable(variable)` | Drop a variable, its virtual evidence, and every edge touching either. |
+| `cpd.set_weight(parent, bits)` | Change what one parent's edge carries. The baseline does not move. |
+| `variable.name = ...` | Rename. The id is what survives a rename, so references keep working. |
+
+**Ids are never renumbered or reused.** Removing `n3` leaves `n4` as `n4`, and
+the next variable you add takes an id that has never been used rather than the
+hole. Ids are the keys every external reference uses, so renumbering would be
+schema-breaking rather than merely surprising.
+
+**A gate goes when either end does.** It names a source and the edge it
+modulates, so losing either leaves it describing something that is not there.
+You are warned when that happens, because it is not what a caller expects from
+removing one edge.
+
+What happens to the CPD depends on the family, and on the same test that governs
+adding a parent: reduce where the reduction is the only thing you could have
+meant, clear where it is not.
+
+| Family | Losing a parent |
+| --- | --- |
+| `IndependentEvidence` | loses the term. The baseline does not move. |
+| `noisy.Or`, `noisy.And` | loses the factor. The leak does not move. |
+| `logical.And`, `logical.Or` | loses the constituent, which is a different proposition and is meant to be. |
+| `logical.AtLeast`, `Exactly`, `AtMost` | **cleared**, because every `k` counts against a particular number of inputs. |
+| `pf.CPT` | **cleared**, because a table is indexed by the whole assignment and nothing in it says which slice should survive. |
+
+A cleared CPD is not a silent reinterpretation: the variable then has no CPD, so
+`check()` and every query fail until you write a new one.
+
+Removing the hypothesis is refused. Set `graph.hypothesis` to something else
+first if that is what you mean.
+
 ## All three kinds of edge, in one graph
 
 ![Causal arrows, constitutive double lines and a gate](../figures/edge-kinds.svg)

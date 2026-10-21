@@ -220,6 +220,139 @@ class CausalGraph:
             stacklevel=4,
         )
 
+    def remove_edge(self, cause: Variable, effect: Variable) -> None:
+        """Remove the edge `cause -> effect`, and the effect CPD's term for it.
+
+        THE CPD IS ASKED TO DROP THE PARENT, not rewritten from outside. Only
+        the family knows its own shape: an additive CPD loses a term and any
+        gate that touched either end, a conjunction loses a constituent, a noisy
+        family loses a factor, and a table cannot lose anything without somebody
+        choosing which slice survives, so it is cleared with a warning.
+
+        That division is the whole point. A caller editing the SERIALISED form
+        has to know that `weights` is a dict and `gates` is a list and that a
+        logical CPD keeps its inputs under `constituents` with no `parents` key
+        at all. Getting one of those wrong writes a document that still loads,
+        because the orphaned gate re-creates the edge it names, and the removal
+        then silently did not happen.
+        """
+        self._require(cause)
+        self._require(effect)
+        from .evidence import Evidence
+        if isinstance(effect, Evidence):
+            raise ValueError(
+                f"{short(effect.name)!r} is a virtual-evidence node and "
+                f"{short(cause.name)!r} is what it is evidence ABOUT, so this "
+                "edge is what makes it evidence at all. Remove the evidence "
+                f"node itself with remove_variable({short(effect.name)!r}), or "
+                f"remove {short(cause.name)!r} and it goes too."
+            )
+        if self._edges.get((id(cause), id(effect))) is None:
+            raise ValueError(
+                f"there is no edge {short(cause.name)!r} -> {short(effect.name)!r} "
+                "to remove. Edges are directed, so check the direction: "
+                f"{short(effect.name)!r} -> {short(cause.name)!r} "
+                + ("DOES exist." if self._edges.get((id(effect), id(cause)))
+                   else "does not either.")
+            )
+        self._drop_edge(cause, effect)
+
+    def _drop_edge(self, cause: Variable, effect: Variable) -> None:
+        """Remove an edge without the Evidence guard.
+
+        Module-internal, and split out for the same reason `_insert` is split
+        from `add`: `remove_variable` has to take an evidence node's own edge
+        with it, and the public guard exists to stop a CALLER doing that on its
+        own and leaving evidence about nothing behind.
+        """
+        del self._edges[(id(cause), id(effect))]
+        self._parent_list[id(effect)] = [
+            p for p in self._parent_list[id(effect)] if p is not cause]
+        self._child_list[id(cause)] = [
+            c for c in self._child_list[id(cause)] if c is not effect]
+        self._reconcile_cpd_dropped(effect, cause)
+
+    def remove_variable(self, variable: Variable) -> None:
+        """Remove a variable, its virtual evidence, and every edge touching either.
+
+        IDS ARE NEVER REUSED OR RENUMBERED. The ids in a document are the keys
+        every external reference uses, so a removal that renumbered would be
+        schema-breaking rather than merely surprising. Removing `n3` leaves
+        `n4` as `n4`, and a later `add_variable` takes the next id that has
+        never been used rather than the hole.
+
+        Virtual evidence goes with the variable it is about. It models the
+        uncertainty of OBSERVING that variable, so keeping it afterwards would
+        leave a node that is evidence about nothing.
+        """
+        self._require(variable)
+        if variable is self._hypothesis:
+            raise ValueError(
+                f"{short(variable.name)!r} is this graph's hypothesis, so "
+                "removing it would leave the graph with nothing to be about. "
+                "Set `graph.hypothesis` to another variable first if that is "
+                "what you mean."
+            )
+        from .evidence import Evidence
+        doomed = [variable]
+        if not isinstance(variable, Evidence) and variable.has_evidence:
+            doomed.append(variable.evidence)
+        for victim in doomed:
+            # Copy both lists first: removing an edge mutates them.
+            for parent in list(self._parent_list[id(victim)]):
+                self._drop_edge(parent, victim)
+            for child in list(self._child_list[id(victim)]):
+                self._drop_edge(victim, child)
+        for victim in doomed:
+            self._variables.remove(victim)
+            del self._by_name[victim.name]
+            del self._by_id[victim.id]
+            self._cpds.pop(id(victim), None)
+            self._parent_list.pop(id(victim), None)
+            self._child_list.pop(id(victim), None)
+            self._position.pop(id(victim), None)
+            victim._graph = None
+        # POSITIONS ARE AN INTERNAL ORDERING, NOT THE SCHEMA IDS. Parent lists
+        # are sorted by position so that the same graph always serialises one
+        # way, so the index has to stay dense after a removal. `variable.id` is
+        # untouched by this.
+        for i, remaining in enumerate(self._variables):
+            self._position[id(remaining)] = i
+
+    def _reconcile_cpd_dropped(self, effect: Variable, dropped: Variable) -> None:
+        """The effect just lost a parent. Reduce its CPD, or clear it.
+
+        The mirror of `_reconcile_cpd`, and deliberately the same shape: reduce
+        where the reduction is the only thing the author could have meant, clear
+        where it is not. Clearing is safe for the same reason it is on the way
+        in, which is that a variable with no CPD fails `check()` and every query
+        rather than answering with something nobody wrote.
+        """
+        cpd = self._cpds.get(id(effect))
+        if cpd is None:
+            return
+        parents = tuple(self._parent_list[id(effect)])
+        if cpd.reducible:
+            self._cpds[id(effect)] = cpd.reduced_to(parents)
+            note = cpd.reduction_note(dropped)
+            if note:
+                warnings.warn(
+                    f"{short(effect.name)!r} lost the parent "
+                    f"{short(dropped.name)!r}, and its {type(cpd).__name__} "
+                    f"{note}",
+                    stacklevel=4,
+                )
+            return
+        del self._cpds[id(effect)]
+        warnings.warn(
+            f"{short(effect.name)!r} lost the parent {short(dropped.name)!r}, "
+            f"and its {type(cpd).__name__} was CLEARED: "
+            f"{cpd.reduction_reason()}. Set a new CPD for {short(effect.name)!r} "
+            f"over ({', '.join(short(p.name) for p in parents) or 'nothing'}); "
+            "until you do, every query on this graph will fail.",
+            stacklevel=4,
+        )
+
     @staticmethod
     def _check_kind(edge: Edge, effect: Variable) -> None:
         """The constitutive invariant, enforced as each edge arrives.

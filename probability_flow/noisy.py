@@ -267,6 +267,20 @@ class Or(_NoisyCPD):
         out.leak = self.leak
         return out
 
+    #: An input is a factor, and dropping one drops the factor. Nothing has to
+    #: be invented and nothing else moves: the leak and every other activation
+    #: are exactly what they were.
+    reducible = True
+
+    def reduced_to(self, parents):
+        """This CPD over fewer inputs. The dropped activation simply goes."""
+        out = self._clone(parents)
+        out._satisfying = tuple(
+            self._satisfying[self.parents.index(p)] for p in parents)
+        out.activations = {id(p): self.activations[id(p)] for p in parents}
+        out.leak = self.leak
+        return out
+
     def _clone(self, parents, order=None):
         out = super()._clone(parents, order)
         out.leak = self.leak

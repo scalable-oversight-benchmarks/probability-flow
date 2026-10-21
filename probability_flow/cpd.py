@@ -127,6 +127,35 @@ class CPD(ABC):
             "what it says; it has to be written again"
         )
 
+    #: THE MIRROR OF `extensible`, and the same test read backwards: whether a
+    #: parent can be DROPPED from this CPD without inventing anything. An
+    #: additive form just loses a term. A table cannot: its rows are indexed by
+    #: the full assignment, so dropping a parent means choosing which slice of
+    #: the table survives, and nothing in the table says which.
+    #:
+    #: Where there is no answer the author clearly meant, the CPD is cleared
+    #: with a warning rather than silently reinterpreted, exactly as on the way
+    #: in. The downstream guard is the same one: a variable with no CPD fails
+    #: `check()` and every query, loudly.
+    reducible = False
+
+    def reduction_note(self, dropped) -> "str | None":
+        """What to warn about after dropping `dropped`, or None."""
+        return None
+
+    def reduction_reason(self) -> str:
+        """Why this CPD cannot lose a parent, for the warning."""
+        return (f"it is indexed by all of "
+                f"({', '.join(short(p.name) for p in self.parents) or 'nothing'}) "
+                "and nothing in it says which slice should survive")
+
+    def reduced_to(self, parents) -> "CPD":
+        """This CPD over `parents`, which drops one from its current set."""
+        raise ValueError(
+            f"{type(self).__name__} cannot drop a parent without changing what "
+            "it says; it has to be written again"
+        )
+
     def _in_family_over(self, parents, order):
         """This CPD over `parents`, in its own family, or None if it cannot be.
 

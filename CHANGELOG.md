@@ -4,6 +4,32 @@
 
 ### Added
 
+- **Structural editing.** `graph.remove_edge(cause, effect)` and
+  `graph.remove_variable(variable)`, plus `cpd.set_weight(parent, bits)` for
+  changing what an edge carries. Until now the library could only grow a graph,
+  so every consumer who needed to drop a node edited the serialised form and
+  read it back.
+
+  Removal **asks the CPD to drop the parent** rather than rewriting its
+  serialised form, because only the family knows its own shape. A caller
+  patching the document has to know that `weights` is a dict and `gates` is a
+  list and that a logical CPD keeps its inputs under `constituents` with no
+  `parents` key at all. One measured consequence of getting that wrong: an
+  orphaned gate re-creates the edge it names on the way back in, so the file
+  said two parents, the graph had three, every posterior was unchanged, and
+  nothing reported a problem.
+
+  Ids are never renumbered or reused. A gate goes when either end of it does,
+  with a warning. A family that cannot lose a parent without inventing
+  something has its CPD cleared, which makes `check()` and every query fail
+  until a new one is written.
+
+- `IndependentEvidence.weights` is now read-only. Assigning into it changed
+  nothing and reported nothing, because `_log_w` is what every query reads.
+  Use `set_weight`.
+
+### Added
+
 - **The documentation site is published**, at
   <http://probabilityflow.com/docs/>, one directory per release with a version
   selector and a banner on any version that is not the newest. It replaces a

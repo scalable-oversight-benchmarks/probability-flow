@@ -230,7 +230,7 @@ class IndependentEvidence(CPD):
         #: because bits -> nats -> bits does not return the number that was
         #: written: speeding-camera carries 1.5154639175257731 and a document
         #: must hold what its author wrote.
-        self.weights = {id(p): float(ratios.get(p, 0.0)) for p in parents}
+        self._weights = {id(p): float(ratios.get(p, 0.0)) for p in parents}
 
         self._log_baseline = math.log(self.baseline / (1.0 - self.baseline))
         #: nats, derived once. Everything below this line is nats, because
@@ -240,6 +240,43 @@ class IndependentEvidence(CPD):
         #: id of a modulated edge's source -> (gate source, gated weight in nats)
         self._gated = {id(g.modulates): (g.source, g.weight_when_gated * _LN2)
                        for g in self.gates}
+
+    @property
+    def weights(self):
+        """Parent id -> weight in bits. READ-ONLY, and that is the point.
+
+        `_log_w` holds the same numbers in nats and is what every query reads,
+        so a plain `cpd.weights[id(p)] = 3.0` used to be accepted, change
+        nothing, and report nothing: the obvious thing a caller reaches for was
+        a silent no-op. A mapping proxy makes it a TypeError instead. Use
+        `set_weight`.
+        """
+        from types import MappingProxyType
+        return MappingProxyType(self._weights)
+
+    def set_weight(self, parent, bits: float) -> None:
+        """Set what one parent's edge carries, in BITS, keeping the derived form.
+
+        This is how an edge is edited. The weight is the full swing in the
+        child's log-odds between that parent holding and not holding, signed, so
+        a negative weight argues AGAINST the child. The baseline does not move:
+        it is P(child) with every parent absent, which is a claim about the
+        world and not a function of any edge.
+        """
+        if parent not in self.parents:
+            raise ValueError(
+                f"{short(parent.name)!r} is not a parent of "
+                f"{short(self.child.name) if self.child else 'this node'!r}, so "
+                "it has no weight here. Add the edge first, which gives it a "
+                "weight of 0.0, and then set it."
+            )
+        if not (isinstance(bits, (int, float)) and not isinstance(bits, bool)
+                and bits == bits and abs(bits) != float("inf")):
+            raise ValueError(
+                f"a weight is a finite number of bits (got {bits!r})"
+            )
+        self._weights[id(parent)] = float(bits)
+        self._log_w[id(parent)] = float(bits) * _LN2
 
     def validate(self) -> None:
         """O(parents), not O(2**parents).
@@ -438,9 +475,52 @@ class IndependentEvidence(CPD):
         out = IndependentEvidence.__new__(IndependentEvidence)
         out.__dict__.update(self.__dict__)
         out.parents = tuple(parents)
-        out.weights = {id(p): self.weights.get(id(p), 0.0)
+        out._weights = {id(p): self.weights.get(id(p), 0.0)
                                  for p in parents}
         out._log_w = {k: v * _LN2 for k, v in out.weights.items()}
+        return out
+
+    #: A dropped parent is a dropped TERM. `logit p = logit p0 + sum_i s_i w_i`,
+    #: so removing one leaves every other term and the baseline exactly as they
+    #: were. That is also the ruling: dropping a parent edge must leave the
+    #: ACTUAL baseline untouched, and move only the composite, which is computed
+    #: on demand from the weights that remain and is stored nowhere.
+    reducible = True
+
+    def reduction_note(self, dropped) -> "str | None":
+        """Gates are the part a caller does not expect to lose."""
+        lost = [g for g in self.gates
+                if g.source is dropped or g.modulates is dropped]
+        if not lost:
+            return None
+        return ("ALSO dropped "
+                + " and ".join(
+                    f"the gate {short(g.source.name)!r} -> "
+                    f"({short(g.modulates.name)!r} -> {short(self.child.name)!r})"
+                    for g in lost)
+                + ", because a gate cannot modulate an edge that is not there "
+                  "and cannot be driven by a parent that is not either")
+
+    def reduced_to(self, parents):
+        """This CPD over fewer parents: drop the term, and any gate that touched it.
+
+        A GATE GOES WHEN EITHER END DOES. It names a source and the edge it
+        modulates, so losing either leaves it describing something that no
+        longer exists. Keeping it is not an option: the serialised form would
+        name a node that is not a parent, and reading that document back would
+        RE-ADD the parent, because declaring a gate draws the edge it implies.
+        The removal would then silently not have happened.
+        """
+        out = IndependentEvidence.__new__(IndependentEvidence)
+        out.__dict__.update(self.__dict__)
+        out.parents = tuple(parents)
+        kept = {id(p) for p in parents}
+        out._weights = {id(p): self.weights.get(id(p), 0.0) for p in parents}
+        out._log_w = {k: v * _LN2 for k, v in out.weights.items()}
+        out.gates = tuple(g for g in self.gates
+                          if id(g.source) in kept and id(g.modulates) in kept)
+        out._gated = {id(g.modulates): (g.source, g.weight_when_gated * _LN2)
+                      for g in out.gates}
         return out
 
     def reorder(self, parents):

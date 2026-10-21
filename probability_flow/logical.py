@@ -188,6 +188,37 @@ class Logical(CPD):
             out.k = self.k
         return out
 
+    @property
+    def reducible(self):
+        """The same test as `extensible`, read backwards.
+
+        `And` is `count == n` and `Or` is `count >= 1`, so both mean the same
+        thing over any set and dropping a constituent needs nothing invented.
+        A counted predicate does: every `k` counts against a particular `n`, so
+        `AtLeast(2)` over three inputs is a different claim from `AtLeast(2)`
+        over two, and silently re-reading k against a smaller denominator is
+        the failure this refuses.
+        """
+        return self.same_over_any_set
+
+    def reduction_note(self, dropped) -> "str | None":
+        return (f"so {short(self.child.name)!r} is now "
+                f"{type(self).__name__.lower()} over "
+                f"{len(self.parents) - 1} constituent"
+                f"{'' if len(self.parents) == 2 else 's'}, which is a different "
+                "proposition")
+
+    def reduced_to(self, parents):
+        """This CPD over fewer constituents, each keeping the states that satisfy it."""
+        known = {self._key(p): i for i, p in enumerate(self.parents)}
+        out = type(self).__new__(type(self))
+        out.child = self.child
+        out.leak = self.leak
+        out.parents = tuple(parents)
+        out._satisfying = tuple(self._satisfying[known[self._key(p)]]
+                                for p in parents)
+        return out
+
     def reorder(self, parents):
         return self._respun(parents, self._permutation(parents))
 
