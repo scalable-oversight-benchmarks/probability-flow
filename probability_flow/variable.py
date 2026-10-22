@@ -601,12 +601,15 @@ class Variable:
 
     def _additive_cpd(self, doing: str):
         """This node's CPD, if it is the family that has a baseline."""
-        cpd = self.cpd
-        if cpd is None:
+        try:
+            cpd = self.cpd
+        except KeyError:
+            # `graph._cpd` raises rather than returning None, so this is the
+            # path a caller takes before writing any numbers at all.
             raise ValueError(
                 f"{short(self.name)!r} has no CPD yet, so there is no baseline "
-                f"to {doing}. Give it one first."
-            )
+                "to set. Give it one first, with set_cpd() or set_prior()."
+            ) from None
         if not hasattr(cpd, "set_baseline"):
             leak = " Its `leak` is the same idea for this family." \
                 if hasattr(cpd, "leak") else ""
@@ -625,14 +628,6 @@ class Variable:
         what this node is worth before any of its causes do anything.
         """
         self._additive_cpd("set").set_baseline(probability)
-
-    def shift_baseline(self, bits: float) -> float:
-        """Move this node's baseline by `bits` of log-odds. Returns the new value.
-
-        In BITS because a shift only has one meaning there. See
-        `IndependentEvidence.shift_baseline`.
-        """
-        return self._additive_cpd("shift").shift_baseline(bits)
 
     @property
     def parents(self) -> "tuple[Variable, ...]":

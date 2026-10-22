@@ -281,7 +281,7 @@ class IndependentEvidence(CPD):
         `_log_baseline` holds the same number in nats and is what every query
         reads, so `cpd.baseline = 0.2` used to change nothing, report nothing,
         and then read back as 0.2: the object lied about itself. Use
-        `set_baseline` or `shift_baseline`.
+        `set_baseline`.
         """
         return self._baseline
 
@@ -294,7 +294,11 @@ class IndependentEvidence(CPD):
         hold -- so it is the kind of thing you can write a sentence about, and
         sentences about it are in probabilities.
 
-        `shift_baseline` is the relative form, and that one is in bits.
+        THERE IS NO RELATIVE FORM, ON PURPOSE. A `shift_baseline(0.2)` beside
+        a `set_baseline(0.2)` is two calls that read the same and mean
+        different things, because 0.2 is a plausible probability AND a
+        plausible number of bits. That is the ambiguity a `bits=True` flag
+        would introduce, spread across two names instead of one keyword.
         """
         if not (isinstance(probability, (int, float))
                 and not isinstance(probability, bool)
@@ -308,46 +312,6 @@ class IndependentEvidence(CPD):
             )
         self._baseline = float(probability)
         self._log_baseline = math.log(self._baseline / (1.0 - self._baseline))
-
-    def shift_baseline(self, bits: float) -> float:
-        """Move the baseline by `bits` of log-odds, and return the new probability.
-
-        RELATIVE, SO IT IS IN BITS, and that is not a convention: a shift has no
-        single meaning in probability space. Adding 0.1 to a baseline of 0.9 and
-        to one of 0.5 are different operations, and one of them can leave the
-        interval. Adding 1.5 bits is the same operation wherever you start, and
-        cannot leave it.
-
-        This is the primitive behind holding a node's starting credence fixed
-        while its weights change: a weight moved by `d` bits moves the composite
-        baseline by `q * d`, so shifting by `-q * d` puts it back.
-        """
-        if not (isinstance(bits, (int, float)) and not isinstance(bits, bool)
-                and bits == bits and abs(bits) != float("inf")):
-            raise ValueError(
-                f"a shift is a finite number of bits (got {bits!r})"
-            )
-        self._log_baseline += float(bits) * _LN2
-        # `_log_baseline` IS THE STATE and stays exact, so shifts compose however
-        # far out they go. Only the REPORTED probability saturates: past about
-        # 37 nats `odds / (1 + odds)` is exactly 1.0 in float64, and a baseline
-        # of exactly 0 or 1 is one `set_baseline` refuses, because its log-odds
-        # is infinite and no evidence could move the child afterwards. So the
-        # probability is clamped to the nearest value strictly inside (0, 1)
-        # while the log-odds behind it is not, which keeps "a shift never leaves
-        # the interval" true rather than nearly true.
-        if self._log_baseline >= 0.0:
-            small = math.exp(-self._log_baseline)
-            probability = 1.0 / (1.0 + small)
-        else:
-            odds = math.exp(self._log_baseline)
-            probability = odds / (1.0 + odds)
-        if probability >= 1.0:
-            probability = math.nextafter(1.0, 0.0)
-        elif probability <= 0.0:
-            probability = math.nextafter(0.0, 1.0)
-        self._baseline = probability
-        return self._baseline
 
     def set_weight(self, parent, bits: float) -> None:
         """Set what one parent's edge carries, in BITS, keeping the derived form.

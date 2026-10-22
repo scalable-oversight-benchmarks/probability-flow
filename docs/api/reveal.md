@@ -19,7 +19,6 @@ from probability_flow import reveal
 | `reveal.project(variable, revealed)` | Its log-odds in bits given what is revealed so far. |
 | `reveal.implicit_distribution(variable)` | What an unrevealed parent contributes, as a distribution over its states. |
 | `reveal.implicit_prior(variable)` | The same thing as one number, which is the mass not on the first state. |
-| `reveal.rebalance(variable, parent, bits)` | Change an edge's weight and move the baseline so the composite baseline does not. |
 | `reveal.sigmoid2(bits)` | Bits of log-odds back to a probability. Here because reaching for `1/(1+exp(-x))` on a number in bits gives a wrong answer that looks plausible. |
 
 ## What `induce` returns
@@ -120,35 +119,3 @@ number of parents folded into it is not recoverable from it, which is the point:
 a reader handed that number learns nothing about how much they have not been
 shown.
 
-### Holding it fixed while the weights move
-
-Changing what an edge carries moves the composite baseline, and often you want
-the structure to change without the starting point moving with it.
-
-```python
-import probability_flow as pf
-from probability_flow import reveal
-
-g = pf.CausalGraph("Why is the sidewalk wet?")
-rain = g.add_variable("It rained last night")
-wet = g.add_variable("The sidewalk is wet")
-rain.set_prior(0.3)
-rain.causes(wet)
-wet.set_cpd(pf.IndependentEvidence(baseline=0.05, weights={rain: 3.0}))
-
-before = reveal.composite_baseline(wet)
-reveal.rebalance(wet, rain, 5.0)              # rain's edge now carries 5 bits
-assert reveal.composite_baseline(wet) == before
-```
-
-The baseline moves by exactly as much as the weight change moved the composite,
-in the other direction, so the composite is where it was. That is one step and
-not a search: the composite is linear in the weights, so a weight moved by `d`
-moves it by `q * d` and the baseline is shifted by `-q * d`.
-
-It holds the **composite baseline**, not the node's marginal posterior. Those
-are different quantities: the marginal depends on the rest of the graph and
-moves when the composite is held.
-
-`variable.set_baseline(probability)` and `variable.shift_baseline(bits)` are the pieces
-underneath, and they are on [Graphs and CPDs](graphs.md).

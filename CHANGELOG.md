@@ -4,24 +4,23 @@
 
 ### Added
 
-- **`variable.set_baseline(probability)` and `variable.shift_baseline(bits)`**,
-  and **`reveal.rebalance(variable, parent, bits)`**, which changes an edge's
-  weight and moves the baseline so the composite baseline does not move.
-  Chatrik's request: balance out changes to relation numbers and keep a node's
-  starting credence unchanged.
+- **`variable.set_baseline(probability)`**, for changing P(a node) with every
+  parent absent after the CPD is written.
 
-  The unit follows the operation rather than a flag. Absolute is a probability,
-  the unit `set_prior` takes and the file format stores. A shift is in bits,
-  because a shift has no single meaning in probability space.
+  It takes a PROBABILITY, which is the unit `set_prior` takes and the unit the
+  file format stores. There is no relative form and no `bits=` flag: a
+  `shift_baseline(0.2)` beside a `set_baseline(0.2)` is two calls that read the
+  same and mean different things, since `0.2` is a plausible probability and a
+  plausible number of bits.
 
 ### Fixed
 
 - **Three more silent no-ops in the additive family.** `cpd.baseline`,
   `cpd.gates` and `Gate.weight_when_gated` all accepted an assignment, changed
   nothing and reported nothing, because the value every query reads is a
-  derived copy. `baseline` was the worst: it read back as the number you
-  assigned, so the object agreed with you while answering the old question.
-  All three raise now.
+  derived copy. `baseline` was the worst: it read back as the number you had
+  assigned, so the object agreed with you while going on answering the old
+  question. All three raise now.
 
 ## 1.4.3
 
