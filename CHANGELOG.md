@@ -15,6 +15,12 @@
 
 ### Fixed
 
+- **A removed id could be handed out again.** Removing a variable from the
+  middle of a graph left a hole that the next auto-assigned id stepped past,
+  but removing the LAST variable simply freed its id, and the next variable
+  took it back. Anything still referring to the removed node then pointed at a
+  different proposition, silently. Ids are retired on removal now.
+
 - **Three more silent no-ops in the additive family.** `cpd.baseline`,
   `cpd.gates` and `Gate.weight_when_gated` all accepted an assignment, changed
   nothing and reported nothing, because the value every query reads is a

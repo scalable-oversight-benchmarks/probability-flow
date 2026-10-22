@@ -39,6 +39,13 @@ class CausalGraph:
         self._by_name: "dict[str, Variable]" = {}
         self._position: "dict[int, int]" = {}
         self._by_id: "dict[str, Variable]" = {}
+        #: EVERY ID THIS GRAPH HAS EVER ISSUED, including ones whose variable
+        #: has since been removed. `_by_id` is not enough on its own: removing
+        #: the LAST variable freed its id, and the next auto-assigned one took
+        #: it back, so a decoration or an external reference keyed to the old
+        #: `v2` would silently attach to a different proposition. Ids are the
+        #: schema every external reference uses, so a removed one is retired.
+        self._issued: "set[str]" = set()
         #: Free-form provenance emitted at the top of a document: library
         #: version, generator identity, and a seed where one exists. The seed is
         #: what makes "regenerate the affected twelve" possible instead of
@@ -108,7 +115,7 @@ class CausalGraph:
             # variable used to hand the reader an auto id that was already
             # taken, so the graph could not round-trip at all.
             n = len(self._variables)
-            while f"v{n}" in self._by_id:
+            while f"v{n}" in self._by_id or f"v{n}" in self._issued:
                 n += 1
             variable.id = f"v{n}"
         if variable.id in self._by_id:
@@ -125,6 +132,7 @@ class CausalGraph:
         self._variables.append(variable)
         self._by_name[variable.name] = variable
         self._by_id[variable.id] = variable
+        self._issued.add(variable.id)
         self._position[id(variable)] = len(self._variables) - 1
         self._parent_list[id(variable)] = []
         self._child_list[id(variable)] = []

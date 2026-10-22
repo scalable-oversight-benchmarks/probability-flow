@@ -125,6 +125,31 @@ def test_ids_are_never_renumbered_or_reused():
     assert fresh.id == "v3", "a new variable reused the hole a removal left"
 
 
+def test_a_removed_id_is_RETIRED_even_when_it_was_the_last_one():
+    """The case the test above misses, and the one that actually bit.
+
+    Removing a variable from the MIDDLE leaves a hole, and the next auto id
+    steps past it because the later ids are still taken. Removing the LAST one
+    leaves no hole: its id simply became free, and the next variable took it
+    back. A decoration keyed to the old `v2` would then attach to a different
+    proposition, silently, which is the whole failure the id convention exists
+    to prevent.
+    """
+    g = pf.CausalGraph("ids")
+    kept = g.add_variable("kept")
+    last = g.add_variable("last")
+    for v in (kept, last):
+        v.set_prior(0.5)
+    assert last.id == "v1"
+
+    g.remove_variable(last)
+    replacement = g.add_variable("replacement")
+    assert replacement.id != "v1", (
+        "a trailing id was handed out again, so anything still referring to "
+        "the removed variable now points at this one"
+    )
+
+
 # -- what goes with what -----------------------------------------------------
 
 def test_removing_a_variable_takes_its_virtual_evidence():
