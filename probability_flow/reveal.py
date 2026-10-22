@@ -60,6 +60,7 @@ _LN2 = math.log(2.0)
 __all__ = [
     "induce",
     "implicit_distribution",
+    "rebalance",
     "composite_baseline",
     "project",
     "implicit_prior",
@@ -67,6 +68,47 @@ __all__ = [
     "DEFAULT_IMPLICIT_PRIOR",
     "GATE_SOURCE_IMPLICIT_PRIOR",
 ]
+
+
+def rebalance(variable, parent, bits: float) -> float:
+    """Change one edge's weight and move the baseline so the COMPOSITE BASELINE
+    does not move. Returns the new baseline.
+
+    Chatrik's request, 2026-10-22: "balance out changes to relation numbers and
+    keep the starting credence for nodes unchanged."
+
+    EXACT, AND NOT A SEARCH. The composite baseline is
+    `logit2(baseline) + sum_i q_i * w_i`, which is linear in the weights, so
+    moving one weight by `d` moves the composite by `q * d` and shifting the
+    baseline by `-q * d` puts it back. One step, closed form.
+
+    IT LIVES HERE AND NOT ON THE CPD, and that is the dependency direction
+    rather than taste. The compensation needs `q`, which is read from
+    `metadata["implicit_prior"]`, and the core ascribes NO meaning to metadata.
+    A `hold=` option on `IndependentEvidence.set_weight` would have made that
+    promise false by transitivity, which is what
+    `test_the_core_never_imports_reveal` exists to catch, and did.
+
+    WHICH STARTING CREDENCE THIS HOLDS: the composite baseline, which is what a
+    reader is worth being told before anything is revealed. It is NOT the
+    node's marginal posterior, which depends on the rest of the graph and
+    moves when this one is held. If you want that one, it is a different
+    operation and it needs a solve.
+    """
+    cpd = variable.cpd
+    if cpd is None or not hasattr(cpd, "set_weight"):
+        raise ValueError(
+            f"{variable.name!r} has "
+            + ("no CPD yet" if cpd is None
+               else f"a {type(cpd).__name__}, which has no per-parent weight")
+            + " to rebalance. Rebalancing moves a weight against the baseline, "
+              "which only the additive family has both of."
+        )
+    was = cpd.weight(parent)
+    q = implicit_prior(parent,
+                       is_gate_source=any(g.source is parent for g in cpd.gates))
+    cpd.set_weight(parent, bits)
+    return cpd.shift_baseline(-q * (float(bits) - was))
 
 
 def implicit_distribution(variable, *, is_gate_source: bool = False) -> tuple:

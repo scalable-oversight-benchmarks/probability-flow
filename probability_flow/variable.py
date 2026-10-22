@@ -599,6 +599,41 @@ class Variable:
         """P(this | its causes).  See `CausalGraph.set_cpd` for what `spec` may be."""
         self.graph._set_cpd(self, spec)
 
+    def _additive_cpd(self, doing: str):
+        """This node's CPD, if it is the family that has a baseline."""
+        cpd = self.cpd
+        if cpd is None:
+            raise ValueError(
+                f"{short(self.name)!r} has no CPD yet, so there is no baseline "
+                f"to {doing}. Give it one first."
+            )
+        if not hasattr(cpd, "set_baseline"):
+            leak = " Its `leak` is the same idea for this family." \
+                if hasattr(cpd, "leak") else ""
+            raise ValueError(
+                f"{short(self.name)!r} has a {type(cpd).__name__}, which has no "
+                f"baseline to {doing}. A baseline is P(child) with every parent "
+                "absent, which only the additive family states as a single "
+                f"number.{leak}"
+            )
+        return cpd
+
+    def set_baseline(self, probability: float) -> None:
+        """Set P(this) with every parent absent, as a PROBABILITY.
+
+        The same unit `set_prior` takes, because it is the same kind of claim:
+        what this node is worth before any of its causes do anything.
+        """
+        self._additive_cpd("set").set_baseline(probability)
+
+    def shift_baseline(self, bits: float) -> float:
+        """Move this node's baseline by `bits` of log-odds. Returns the new value.
+
+        In BITS because a shift only has one meaning there. See
+        `IndependentEvidence.shift_baseline`.
+        """
+        return self._additive_cpd("shift").shift_baseline(bits)
+
     @property
     def parents(self) -> "tuple[Variable, ...]":
         return self.graph._parents(self)

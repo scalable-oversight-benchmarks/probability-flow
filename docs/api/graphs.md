@@ -67,7 +67,21 @@ own shape.
 | `graph.remove_edge(cause, effect)` | Drop an edge, and the effect CPD's term for it. |
 | `graph.remove_variable(variable)` | Drop a variable, its virtual evidence, and every edge touching either. |
 | `cpd.set_weight(parent, bits)` | Change what one parent's edge carries. The baseline does not move. |
+| `variable.set_baseline(probability)` | Set P(this) with every parent absent. **A probability**, like `set_prior`. |
+| `variable.shift_baseline(bits)` | Move the baseline by that much log-odds. **In bits.** |
 | `variable.name = ...` | Rename. The id is what survives a rename, so references keep working. |
+
+**The unit follows the operation, and there is no `bits=` flag.** An absolute
+baseline is a probability, which is the unit `set_prior` takes and the unit the
+file format stores. A *shift* is in bits, because a shift has no single meaning
+in probability space: adding 0.1 to a baseline of 0.9 and to one of 0.5 are
+different operations and one of them leaves the interval. Adding 1.5 bits is the
+same operation wherever it starts and cannot leave it. A flag would make `0.7`
+mean two different things with nothing able to object, which is the mistake
+`sigmoid2` exists to prevent.
+
+To change a weight and leave a node's starting credence where it was, see
+[`reveal.rebalance`](reveal.md).
 
 **Ids are never renumbered or reused.** Removing `n3` leaves `n4` as `n4`, and
 the next variable you add takes an id that has never been used rather than the
