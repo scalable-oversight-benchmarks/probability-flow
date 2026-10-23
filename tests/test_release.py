@@ -23,7 +23,24 @@ third one:
   4. build from the TAG, via `git archive <tag> | tar -x`, not from the working
      tree, so the artifact is provably the tag's content.
   5. `twine check` both artifacts.
-  6. DEPLOY THE DOCUMENTATION, which lives in a different repository and so does
+  6. VERIFY FROM THE WHEEL, IN A CLEAN VENV, NOT FROM THIS TREE:
+
+       uv venv /tmp/v && uv pip install --python /tmp/v --no-cache \\
+           probability-flow==<version>
+       /tmp/v/bin/python -c "import probability_flow; ..."
+
+     THE SHARED CHECKOUT CANNOT ANSWER THIS QUESTION. Every seat here has an
+     EDITABLE install, which reports a version number that is true of the
+     source and false of everything a consumer can install. It does not merely
+     fail to warn you, it actively reassures you: run the check in this tree
+     and the feature is present, the test passes, and PyPI has none of it.
+
+     That has now cost twice in three days. The evidence-name relaxation sat
+     unreleased for eight days while every seat saw it working, and 1.4.3
+     shipped an id-reuse bug that another seat could only find by installing
+     the wheel. Ask the question of the wheel.
+
+  7. DEPLOY THE DOCUMENTATION, which lives in a different repository and so does
      not move when this one does. From this checkout:
 
        git remote add site https://github.com/alexr314/probability-flow-site.git
