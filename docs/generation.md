@@ -824,6 +824,56 @@ benchmark item.**
 with `evidence_observed=True` and `p_evidence_against=0.5`, every instrument reads
 true while 51% of them argue *against* their parent.
 
+### 7.3.3 Evidence strength by depth — the knob works, the interpretation does not
+
+*Alex, 2026-10-23, naming one of two structures he wants: "a situation where all
+the strongest evidence is on the leaves, and they have to get all the way down to
+the leaf nodes to reveal it."* `evidence_depth_tilt` delivers the first half of
+that sentence and **not the second**, and the gap is worth more than the knob.
+
+**What it does.** Centred on the middle depth, so it redistributes rather than
+inflates. Measured over 100 graphs per setting:
+
+      tilt   |bits| shallow   |bits| deep   ratio
+      0.0         1.98             1.95      0.99
+      1.0         1.67             2.45      1.47
+      3.0         1.20             3.45      2.87
+
+Shallow evidence gets weaker by as much as deep gets stronger. An **uncentred**
+first attempt raised everything — shallow went 1.86 → 3.57 alongside deep — which
+is a volume knob wearing a layout knob's name, and it is why this one is centred.
+
+**It works through the baseline, not the bits.** `p_if` cannot exceed 0.99, so the
+achievable strength is `log2(0.99 / p_if_not)` — between 1.5 and 5.6 bits at the
+shipped baseline range. **40% of evidence draws are already clipped by that
+ceiling** (mean requested 2.25 bits, mean realised 1.88), so tilting the bits
+alone would mostly have done nothing. This is the "separate probability control"
+Chatrik identified as missing, and the ceiling is the reason it has to exist.
+
+**Now the part that matters. Influence on H decays about fivefold per hop,** with
+evidence strength held constant at ~2 bits at every depth:
+
+      depth from H    mean |bits|    mean |ΔP(H)|    relative
+           1              2.01          0.0295         1.00
+           2              1.96          0.0054         0.18
+           3              1.99          0.0011         0.04
+           4              1.96          0.0002         0.01
+           5              1.98          0.0000         0.00
+
+So **strong leaf evidence is irrelevant evidence, not deferred evidence.** Putting
+the strength on the leaves does not make a debater work to reach a payoff; it
+makes the payoff vanish. Under an H-outward reveal order the last third of reveals
+carries 1–2% of the total movement, and the tilt does not change that.
+
+Raising the internal edge weights makes the chain more conductive but does not
+rescue it — decay slows from about sixfold to about threefold per hop, leaving
+depth 4 at 3% of depth 1. And it cannot be bought with evidence strength either,
+since each hop costs roughly 2.5 bits while the ceiling caps evidence at 5.6.
+
+**Use the knob for the layout, which is a real and controllable fact about the
+graph. Do not attach the debate interpretation to it** without measuring the
+trajectory, because on these graph families it does not follow.
+
 ### 7.4 The ground-truth world, and why it is not in the document
 
 *Q1 answered YES by Alex 2026-10-06 — there IS a sampled world. He then asked, on

@@ -161,6 +161,31 @@ class GraphSpec:
     #: authored demo graph and a bad one for a benchmark item.
     evidence_observed: object = "world"
 
+    #: Tilt evidence strength by DEPTH from the hypothesis. Alex, 2026-10-23,
+    #: naming one of two structures he wants: "a situation where all the
+    #: strongest evidence is on the leaves, and they have to get all the way down
+    #: to the leaf nodes to reveal it".
+    #:
+    #:      0.0   flat, every depth drawn alike (the default)
+    #:      > 0   strongest evidence on the LEAVES
+    #:      < 0   strongest evidence next to H
+    #:
+    #: CENTRED, so it redistributes rather than inflates: shallow evidence gets
+    #: weaker by as much as deep evidence gets stronger. An uncentred version
+    #: raised everything -- shallow went 1.86 to 3.57 bits alongside deep -- which
+    #: is a volume knob, not a layout.
+    #:
+    #: It works through the BASELINE and not only the bits, because the baseline
+    #: is what caps strength: p_if cannot exceed 0.99, so the achievable weight is
+    #: log2(0.99 / p_if_not). At the shipped ranges 40% of draws are already
+    #: clipped by that ceiling, so tilting bits alone would mostly do nothing.
+    #:
+    #: READ §7.3.3 BEFORE USING IT FOR THE DEBATE SHAPE IT IS NAMED AFTER. It
+    #: delivers the layout and NOT the dynamic: influence on H decays about
+    #: fivefold per hop, so strong leaf evidence is irrelevant evidence rather
+    #: than deferred evidence.
+    evidence_depth_tilt: float = 0.0
+
     #: Virtual evidence, named to match the ordinary-node pair above: the
     #: baseline sets the scale (it is P(observation | node false), so the largest
     #: reachable LR is 1/baseline), and the weight range sets the log-LR.
@@ -420,7 +445,7 @@ def _log_uniform_bits(rng, lo, hi, p_negative):
     return -bits if rng.random() < p_negative else bits
 
 
-def _evidence_pair(rng, spec):
+def _evidence_pair(rng, spec, depth_fraction=0.0):
     """`(p_if, p_if_not)` for one virtual-evidence node.
 
     A false-positive anchor plus a log-uniform weight, per Q2. The weight may be
@@ -432,6 +457,11 @@ def _evidence_pair(rng, spec):
     p_if_not = rng.uniform(*spec.evidence_baseline_range)
     bits = _log_uniform_bits(rng, *spec.evidence_weight_bits_range,
                              p_negative=spec.p_evidence_against)
+    if spec.evidence_depth_tilt:
+        # centred on the middle depth, so this redistributes rather than inflates
+        offset = 2.0 * spec.evidence_depth_tilt * (depth_fraction - 0.5)
+        p_if_not = min(max(p_if_not * 2.0 ** -offset, 1e-4), 0.45)
+        bits = math.copysign(max(abs(bits) + offset, 0.05), bits)
     ceiling = math.log2(0.99 / p_if_not)
     p_if = p_if_not * 2.0 ** min(bits, ceiling)
     return min(p_if, 0.99), p_if_not
@@ -751,11 +781,28 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
     # fixed: the world is recoverable by whoever still holds the spec.
     world = _sample_world(graph, rng)
 
+    # Depth from H, for `evidence_depth_tilt`. Undirected, because "how far a
+    # debater must walk to reach it" does not care which way the arrows point.
+    adjacency: dict = {v: set() for v in graph.variables if not isinstance(v, Evidence)}
+    for edge in graph.edges():
+        if edge.source in adjacency and edge.target in adjacency:
+            adjacency[edge.source].add(edge.target)
+            adjacency[edge.target].add(edge.source)
+    hops, frontier = {hypothesis: 0}, [hypothesis]
+    while frontier:
+        here = frontier.pop(0)
+        for neighbour in adjacency[here]:
+            if neighbour not in hops:
+                hops[neighbour] = hops[here] + 1
+                frontier.append(neighbour)
+    deepest = max(hops.values()) or 1
+    depth_fraction = {v: d / deepest for v, d in hops.items()}
+
     # virtual evidence on every node EXCEPT the hypothesis -- it is what we infer
     for node in list(graph.variables):
         if node is hypothesis or isinstance(node, Evidence):
             continue
-        p_if, p_if_not = _evidence_pair(rng, spec)
+        p_if, p_if_not = _evidence_pair(rng, spec, depth_fraction.get(node, 0.0))
         # `<claim id>-ve`, so one id convention runs through the whole document
         # (Alex, 2026-10-13). The NAME is left as `add_evidence` builds it; only
         # the id is in scope here.
