@@ -8,7 +8,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "probability-flow"
-version = "1.4.3"
+version = "1.4.4"
 description = "Discrete causal graphs and exact inference."
 readme = "README.md"
 requires-python = ">=3.11"

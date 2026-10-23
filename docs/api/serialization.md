@@ -37,7 +37,7 @@ a newer document, **patch** when nothing happens to any reader.
 ```json
 {
   "format": "probability-flow/causal-graph",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "name": "speeding-camera",
   "hypothesis": "v0",
   "variables": [

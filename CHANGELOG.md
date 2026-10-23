@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.4
 
 ### Added
 
@@ -105,8 +105,6 @@
   over three constituents with two shown and the third at `q = 0.5` is `0.5` on
   the row where both hold, where an `and` over the two would be `1.0`. Tagging
   that `logical` would misdescribe the numbers.
-
-## Unreleased
 
 ### Fixed
 
