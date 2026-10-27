@@ -70,12 +70,51 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: from a known-answer test, and why this one prints the observed hash rather
 #: than only a verdict.
 #:
-#: Its job is to catch the failure no in-process assertion can: the same code
-#: producing different graphs on different hardware. If it matches on another
-#: platform, "seed plus commit reproduces the graph" is a claim we can make about
-#: a benchmark artifact across machines. If it does not, that is a bigger finding
-#: than anything else this script measures, so the script reports it and
-#: CONTINUES rather than aborting.
+#: THE VECTOR IS MACHINE-SPECIFIC BY NATURE. READ A MISMATCH ACCORDINGLY:
+#:
+#:   different box, mismatch  EXPECTED and informational. Not a broken install.
+#:   SAME box, mismatch       A DEFECT. The code or the constant moved.
+#:
+#: Measured macOS arm64 against Windows x86-64 on 2026-10-26: of the 21 canonical
+#: graphs, 20 are byte-identical, the same 3 seeds raise on both, and all 21 match
+#: on variable and edge counts. One document differs, by ONE BYTE -- seed 10,
+#: `cpds/[46]/cpd/rows/[1]`, a complementary pair whose repr is 18 characters on
+#: one platform and 19 on the other. 1 ULP.
+#:
+#: The mechanism is `p_if = p_if_not * 2.0 ** bits` (generation.py:519). A `pow`
+#: with a non-integer exponent is libm, which is not required to be bit-identical,
+#: so `p_if` differs in its last bit and `rows/[1]/[0]` inherits it as the exact
+#: complement.
+#:
+#: WHICH BOUNDS THE WHOLE CLASS. IEEE-754 add, subtract, multiply and divide are
+#: exactly specified, and Mersenne Twister draws are bit-identical on conforming
+#: platforms, so cross-platform divergence can only enter through `pow`, `log`,
+#: `log2` or `exp`. In this generator that is four sites, and three of them feed a
+#: branch rather than a stored value:
+#:
+#:   line 269  math.log2(0.99 / lo_anchor)   a `>=` that raises. Runs in spec
+#:             validation, so it decides whether a graph EXISTS. At shipped
+#:             defaults it compares 4.0 against 5.63 -- nowhere near the boundary.
+#:   line 515  min(bits, math.log2(0.99/lo)) a branch, live only when
+#:             `evidence_depth_tilt != 0`, which defaults to 0.
+#:   line 517  min(hi, 0.99 / 2.0 ** bits)   a branch, live on every positive
+#:             draw. Its two arms differ continuously, so selecting either gives
+#:             nearly the same `hi` and then the same RNG draw: it can move a
+#:             number, never a count.
+#:   line 519  p_if_not * 2.0 ** bits        stored value. This is the one that
+#:             diverged.
+#:
+#: AND WHY NOTHING STRUCTURAL CAN MOVE, which is a property of the design rather
+#: than luck: topology is planned in pass 1, which contains no `pow`, `log` or
+#: `exp` at all and branches only on `rng.random() < <spec constant>` plus
+#: `rng.choice`/`rng.sample`. Every transcendental call happens later, during
+#: assembly, by which time the graph's shape is already fixed. That is what the
+#: 21-of-21 variable and edge match confirms, and it is evidence for the property
+#: rather than the property itself -- so the shape gate stays.
+#:
+#: The caution worth keeping: this was benign only because it landed in a stored
+#: digit. The same 1 ULP inside one of the three `min`/compare sites would move a
+#: BRANCH, and then structure diverges instead of a decimal.
 CANONICAL_SHA256 = "055ee30a466c20b84ec480574ade73e9d0218a1ecfd3eef1bf68864968bf5261"
 CANONICAL_SEEDS = 24
 
@@ -136,9 +175,17 @@ def _fingerprint(spec, seeds):
 #: wrong and the run is pointless; if only the number differs, that is a platform
 #: finding and the run must continue, because a last-digit difference aborting
 #: twelve cells of work would be the expensive kind of caution.
+#: `expected_A` COMES FROM THE ACCESSOR THIS GATE USES, which is
+#: `hypothesis.posterior().p_true`. The first value here was read from
+#: `marginals()[h].p_true` instead -- two inference entry points that disagree by
+#: 2 ULPs on the same graph -- so the gate reported a 1.11e-16 finding on every
+#: run, on the machine it was computed on. Same failure as a known-answer hash
+#: that cannot match: a gate that always fires is a line people learn to skip.
+#: "A" is ambiguous at this precision, so the accessor is named, not implied.
 CELL_ZERO = {"structures": (2, 2, 10), "baseline_range": (0.2, 0.5), "seed": 2,
              "expected_variables": 21, "expected_edges": 24,
-             "expected_A": 0.4967013976112418}
+             "accessor": "hypothesis.posterior().p_true",
+             "expected_A": 0.49670139761124193}
 
 
 def check_cell_zero():
@@ -152,6 +199,7 @@ def check_cell_zero():
     shape_ok = (variables == CELL_ZERO["expected_variables"]
                 and edges == CELL_ZERO["expected_edges"])
     return {"variables": variables, "edges": edges, "shape_matches": shape_ok,
+            "accessor": CELL_ZERO["accessor"],
             "A": A, "expected_A": CELL_ZERO["expected_A"],
             "A_delta": abs(A - CELL_ZERO["expected_A"]),
             "A_exact": A == CELL_ZERO["expected_A"],
@@ -162,11 +210,37 @@ def check_cell_zero():
 
 
 def check_canonical():
-    """The known-answer test. Returns a record; never raises."""
-    got, made = _fingerprint(canonical_spec(), range(CANONICAL_SEEDS))
+    """The known-answer test. Returns a record; never raises.
+
+    It records a hash PER SEED as well as the aggregate, because the first
+    cross-platform mismatch cost someone a manual per-seed bisect and a question
+    to another person before it resolved to one byte in one document. A gate whose
+    expected outcome on a second machine is failure has to hand over enough to
+    localise it, or every future run on that machine repeats the work -- and a
+    less careful reader concludes the install is broken and stops.
+    """
+    spec = canonical_spec()
+    got, made = _fingerprint(spec, range(CANONICAL_SEEDS))
+    per_seed = {}
+    for seed in range(CANONICAL_SEEDS):
+        try:
+            digest = hashlib.sha256(
+                content_json(generate(spec, seed=seed)).encode("utf-8")).hexdigest()
+            per_seed[seed] = digest[:16]
+        except Exception as exc:
+            per_seed[seed] = f"raised {type(exc).__name__}"
     return {"expected_sha256": CANONICAL_SHA256, "observed_sha256": got,
             "graphs_generated": made, "of_seeds": CANONICAL_SEEDS,
             "matches": got == CANONICAL_SHA256,
+            "per_seed_sha256_16": per_seed,
+            "reading_a_mismatch": (
+                "DIFFERENT machine: expected and informational, not a broken "
+                "install -- libm `pow` is not bit-identical across platforms, so "
+                "a last-digit difference in one document is normal. Compare "
+                "per_seed_sha256_16 against the other machine's to localise it, "
+                "and check the cell-0 shape gate: if variable and edge counts "
+                "match, nothing structural moved. SAME machine: a defect -- the "
+                "code or the constant has moved."),
             "covers": ("graph structure, numbers, seed and spec. NOT provenance: "
                        "every generator_* field is stripped before hashing, "
                        "because four of them vary with the environment and the "
@@ -651,8 +725,13 @@ def main(argv=None):
     print(f"known-answer vector: {'MATCHES' if kav['matches'] else 'MISMATCH'} "
           f"the reference machine ({kav['observed_sha256'][:16]})")
     if not kav["matches"]:
-        print("  ^^ THIS IS A FINDING: same seed and commit, different graphs. "
-              "The run continues; report this line.")
+        print("  ^^ ON A DIFFERENT MACHINE THIS IS EXPECTED, NOT A BROKEN INSTALL.")
+        print("     libm `pow` is not bit-identical across platforms, so one")
+        print("     document can differ in a last digit. On the SAME machine it is")
+        print("     a defect. To localise: compare the manifest's")
+        print("     known_answer_vector.per_seed_sha256_16 with the other box's,")
+        print("     and check the cell-0 line above -- matching variable and edge")
+        print("     counts mean nothing structural moved. The run continues.")
     print(f"{len(cells)} cells x {args.seeds} seeds -> {out}")
 
     done = 0
