@@ -19,6 +19,8 @@ from probability_flow import logical, noisy
 | `part.constitutes(node)` | Draw a constitutive edge into a definitional node. |
 | `graph.add_edge(cause, effect, kind=Causal)` | The graph-level spelling of the same thing. |
 | `variable.add_evidence(label="evidence", *, p_if=None, p_if_not=None, outcomes=None, table=None, id=None)` | Hang a virtual-evidence node off this variable and return it. |
+| `variable.gates` | The gates on this node's CPD, or `()`. Each names a `source` and the parent whose edge it `modulates`. |
+| `variable.gate_sources` | The parents that gate rather than carry evidence. |
 | `graph.by_id(id)` / `graph.by_name(name)` | Look a variable back up. The id is the key that survives a rename. |
 | `graph.check()` | Raise if the graph is not ready to answer questions. |
 
@@ -28,6 +30,20 @@ bears on the node.
 
 A variable's own parents and children are properties rather than graph methods:
 `variable.parents`, `variable.children`, `variable.evidence`.
+
+**A gate source is a parent**, because the arithmetic needs it to be, so it
+appears in `parents` alongside the causes. `gate_sources` is which of them are
+there to gate, and the difference is the ordinary causal parents:
+
+```python
+gating = {id(p) for p in node.gate_sources}
+causal = [p for p in node.parents if id(p) not in gating]
+```
+
+Both are on the variable rather than reached through the CPD, because
+`cpd.gates` exists only on the additive family: on a logical, noisy or tabular
+node it raises, and so does a node that has no CPD yet. `variable.gates` is `()`
+for all of them.
 
 ## Give it numbers
 

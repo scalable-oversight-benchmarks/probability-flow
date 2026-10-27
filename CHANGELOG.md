@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`variable.gates` and `variable.gate_sources`.** A gate source is a parent,
+  so it appears in `parents`, and nothing in that list said which of them were
+  there to gate. The only route was `cpd.gates`, which exists on the additive
+  family and raises on the other three and on a node with no CPD yet, so
+  walking a graph for its gates meant a try/except at every node. Both new
+  properties are `()` on anything without gates.
+
 ## 1.4.4
 
 ### Added

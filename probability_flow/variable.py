@@ -641,6 +641,48 @@ class Variable:
     def cpd(self):
         return self.graph._cpd(self)
 
+    @property
+    def gates(self) -> tuple:
+        """The gates on this node's CPD, which may be none.
+
+        ALWAYS A TUPLE, whatever family the node has and even before it has a
+        CPD at all. `cpd.gates` exists only on the additive family, so reaching
+        through the CPD means a try/except or an isinstance check at every call
+        site just to ask whether a node has gates. Walking a graph is the normal
+        way to ask, and most nodes you walk past are not additive.
+
+        Each gate names the `source` that drives it and the parent whose edge it
+        `modulates`:
+
+            [(g.source.id, g.modulates.id) for g in node.gates]
+        """
+        try:
+            cpd = self.cpd
+        except KeyError:
+            return ()
+        return tuple(getattr(cpd, "gates", ()) or ())
+
+    @property
+    def gate_sources(self) -> "tuple[Variable, ...]":
+        """The parents of this node that gate, rather than carrying evidence.
+
+        `parents` cannot answer this and should not try: a gate source IS a
+        parent, because the arithmetic needs it to be, so it belongs in that
+        list. What was missing is the other half, which is which of them are
+        there to gate. The ordinary causal parents are the difference:
+
+            gating = set(node.gate_sources)
+            causal = [p for p in node.parents if p not in gating]
+
+        A source that drives two gates on the same node appears once.
+        """
+        seen, out = set(), []
+        for gate in self.gates:
+            if id(gate.source) not in seen:
+                seen.add(id(gate.source))
+                out.append(gate.source)
+        return tuple(out)
+
     def posterior(self, observations=None, engine=None):
         """P(this | evidence).
 
