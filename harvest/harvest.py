@@ -48,11 +48,15 @@ import sys
 import time
 
 import probability_flow as pf
-from probability_flow import logical, to_json
-from probability_flow.generation import (GraphSpec, StructureSpec,
-                                         check_reveal_legal, generate,
-                                         spec_from_metadata)
 from probability_flow import generation as _gen
+from probability_flow import logical, to_json
+from probability_flow.generation import (
+    GraphSpec,
+    StructureSpec,
+    check_reveal_legal,
+    generate,
+    spec_from_metadata,
+)
 
 RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 

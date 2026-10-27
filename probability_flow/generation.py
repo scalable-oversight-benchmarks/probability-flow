@@ -19,11 +19,11 @@ is picked, which is why `anchor_rule` is a knob and not a constant.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import pathlib
 import random
-import dataclasses
 from dataclasses import dataclass
 
 from . import logical, noisy

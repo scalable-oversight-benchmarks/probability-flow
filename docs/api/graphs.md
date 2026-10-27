@@ -36,8 +36,24 @@ appears in `parents` alongside the causes. `gate_sources` is which of them are
 there to gate, and the difference is the ordinary causal parents:
 
 ```python
-gating = {id(p) for p in node.gate_sources}
-causal = [p for p in node.parents if id(p) not in gating]
+import probability_flow as pf
+
+g = pf.CausalGraph("camera")
+speeding = g.add_variable("The car was speeding")
+calibrated = g.add_variable("The camera was calibrated")
+reading = g.add_variable("The camera recorded a violation")
+speeding.set_prior(0.3)
+calibrated.set_prior(0.8)
+speeding.causes(reading)
+reading.set_cpd(pf.IndependentEvidence(
+    0.02, {speeding: 5.0},
+    gates=[pf.Gate(calibrated, modulates=speeding, weight_when_gated=0.6)]))
+
+gating = {id(p) for p in reading.gate_sources}
+causal = [p for p in reading.parents if id(p) not in gating]
+
+[p.name for p in causal]                                  # ['The car was speeding']
+[(x.source.name, x.modulates.name) for x in reading.gates]
 ```
 
 Both are on the variable rather than reached through the CPD, because
