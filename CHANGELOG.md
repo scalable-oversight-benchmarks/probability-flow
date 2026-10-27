@@ -2,14 +2,43 @@
 
 ## 1.4.5
 
+### Removed, and this is a BREAKING CHANGE IN A PATCH RELEASE
+
+- **`GraphSpec` no longer accepts `max_attempts` or `gate_size_range`.** Both
+  were declared and never read, so passing either did nothing. Passing one now
+  raises:
+
+      GraphSpec(max_attempts=5)
+      TypeError: GraphSpec.__init__() got an unexpected keyword argument 'max_attempts'
+
+  Raising is the better behaviour and the removal is right. **Shipping it in a
+  patch was not**, and the fault is in how this release was assembled rather
+  than in the change: the version level was chosen by looking at one commit's
+  diff instead of the diff between the tags, which is what a release is. Twelve
+  commits shipped and the note described one of them.
+
+  If you are pinned inside 1.4.x and construct a `GraphSpec` with either name,
+  delete the argument. It was never doing anything.
+
 ### Added
 
+- **`evidence_depth_tilt` on `GraphSpec`**, which makes the debate shape
+  reachable rather than only the layout.
 - **`variable.gates` and `variable.gate_sources`.** A gate source is a parent,
   so it appears in `parents`, and nothing in that list said which of them were
   there to gate. The only route was `cpd.gates`, which exists on the additive
   family and raises on the other three and on a node with no CPD yet, so
   walking a graph for its gates meant a try/except at every node. Both new
   properties are `()` on anything without gates.
+
+### Fixed
+
+- **`AtMost` could draw an illegal threshold** in generation.
+- **`evidence_weight_bits_range` was not the range it produced**, because the
+  weight is drawn first.
+- **Provenance is now absent rather than wrong** where it cannot be determined,
+  and records the spec alongside the seed. A seed without a spec does not say
+  what was generated.
 
 ## 1.4.4
 

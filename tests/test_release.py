@@ -191,3 +191,86 @@ def test_the_documentation_for_THIS_VERSION_is_PUBLISHED():
         "`mike alias --remote site --branch main --deploy-prefix docs "
         f"--alias-type copy --update-aliases --push {series} latest`."
     )
+
+
+#: Public modules whose surface a consumer pins against.
+SURFACE = ["probability_flow/__init__.py", "probability_flow/generation.py",
+           "probability_flow/graph.py", "probability_flow/variable.py",
+           "probability_flow/independent.py", "probability_flow/reveal.py"]
+
+
+def _public_names(source: str) -> set:
+    """Every name a caller can pass or call: `__all__`, class and function names,
+    and the FIELDS of any dataclass, which are keyword arguments in practice."""
+    import ast
+    names = set()
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            names.add(node.name)
+            for item in node.body:
+                # dataclass fields and annotated class attributes
+                if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+                    if not item.target.id.startswith("_"):
+                        names.add(f"{node.name}.{item.target.id}")
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if not item.name.startswith("_"):
+                        names.add(f"{node.name}.{item.name}")
+                        for arg in item.args.args + item.args.kwonlyargs:
+                            if arg.arg not in ("self", "cls"):
+                                names.add(f"{node.name}.{item.name}({arg.arg})")
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if not node.name.startswith("_"):
+                names.add(node.name)
+    return names
+
+
+@pytest.mark.release
+def test_a_PATCH_release_removes_nothing_a_caller_could_be_passing():
+    """The guard for how 1.4.5 went wrong, which was not a bad change but a bad
+    reading of what the release contained.
+
+    A RELEASE IS THE DIFF BETWEEN TAGS, NOT THE DIFF OF YOUR OWN COMMIT. 1.4.5
+    carried twelve commits from several seats. I chose `patch` from mine, which
+    added a property and touched no document field, and shipped somebody else's
+    removal of two `GraphSpec` keywords inside it:
+
+        1.4.4  GraphSpec(max_attempts=5) -> accepted
+        1.4.5  GraphSpec(max_attempts=5) -> TypeError
+
+    The removal was right. Patch was not, and the release note described one
+    commit of the twelve.
+
+    So this compares the public surface at the previous tag against this tree
+    and fails when a PATCH bump drops a name. It is deliberately noisy about
+    keyword arguments, because those are what a caller writes down.
+    """
+    if _git("rev-parse", "--git-dir").returncode != 0:
+        pytest.skip("not a git checkout")
+    tags = _git("tag", "--list", "v*", "--sort=-v:refname").stdout.split()
+    here = f"v{probability_flow.__version__}"
+    previous = next((t for t in tags if t != here), None)
+    if previous is None:
+        pytest.skip("no earlier tag to compare against")
+
+    major, minor, patch = (int(n) for n in probability_flow.__version__.split("."))
+    was = previous.lstrip("v").split(".")
+    if (int(was[0]), int(was[1])) != (major, minor):
+        pytest.skip(f"{here} is not a patch bump over {previous}")
+
+    lost = {}
+    for path in SURFACE:
+        old = _git("show", f"{previous}:{path}")
+        if old.returncode != 0:
+            continue
+        gone = _public_names(old.stdout) - _public_names(
+            (ROOT / path).read_text())
+        if gone:
+            lost[path] = sorted(gone)
+    assert not lost, (
+        f"{here} is a PATCH over {previous} and drops public names:\n  "
+        + "\n  ".join(f"{k}: {v}" for k, v in lost.items())
+        + "\n\nA caller pinned inside this series breaks. Either keep them, or "
+        "bump the MINOR and say so in the release note. Check the diff between "
+        "the TAGS, not the diff of your own commit."
+    )
