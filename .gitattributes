@@ -1,0 +1,34 @@
+# The repository must materialise byte-identically on every platform.
+#
+# Git for Windows ships `core.autocrlf = true` as a SYSTEM default, so without this file
+# every LF in every tracked file becomes CRLF at checkout. The blob still matches, so git
+# reports nothing wrong -- but the file on disk has a different hash, and anything that
+# pins or compares a digest fails with a mismatch that names a file rather than naming
+# line endings.
+#
+# NOTE THE DELIBERATE DEPARTURE FROM THE USUAL ADVICE. The conventional line is
+# `* text=auto`, which normalises to LF in the repo and converts to the platform's
+# endings on checkout -- i.e. it is an instruction TO translate, and under autocrlf it
+# rewrites every source file. We hash and compare materialised files, so translation is
+# the defect, not the feature. `* -text` means NOTHING is ever translated and every file
+# lands exactly as stored. The cost is that a Windows editor sees LF endings, which every
+# editor in use here handles; the benefit is that a digest means what it says.
+#
+# WHY THIS REPOSITORY IN PARTICULAR. It generates benchmark artifacts whose provenance is
+# the point: a document records the seed, spec, commit and remote that produced it, and
+# `harvest/harvest.py` gates a run on a known-answer sha256 over generated content. A
+# checkout that cannot be shown to be byte-identical to its commit undermines every one
+# of those claims -- the numbers would be right and unprovable, which is the same failure
+# shape as provenance that is merely absent.
+#
+# Enforced by tests/test_tree_materialises_identically.py, which clones with
+# core.autocrlf=true forced on and compares on-disk bytes to the blob.
+
+* -text
+
+# Listed explicitly as well, so the intent survives anyone relaxing the line above:
+# these are the formats we hash, pin, or feed to a parser that must see exact bytes.
+*.json   -text
+*.ndjson -text
+*.jsonl  -text
+*.log    -text
