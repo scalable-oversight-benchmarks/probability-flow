@@ -187,3 +187,75 @@ def test_it_refuses_rather_than_skipping_when_the_invariant_cannot_run(tmp_path)
         pytest.skip("debate_pipeline is importable in the subprocess; nothing to refuse")
     assert out.returncode == 3
     assert not (tmp_path / "o" / "cells").exists(), "a refusal must write nothing"
+
+
+# -- the hash must be invariant to everything that is not the graph ----------
+
+
+def test_bumping_the_schema_version_does_not_move_the_fingerprint():
+    """THE ONE THAT MAKES THE TREADMILL IMPOSSIBLE RATHER THAN VISIBLE.
+
+    The top-level `version` is the SCHEMA version. It sat outside the
+    `generator*` filter and so moved the digest on every release: 1.4.4 -> 1.4.5
+    changed it with no generator change at all.
+
+    Why that mattered more than one stale constant. Keep the version in the hash
+    and a red gate means "the generator changed, OR somebody cut a release" --
+    and since the release is nine times in ten the cause, the habitual response
+    is to recompute the constant. **The habitual fix silently discards the case
+    the gate exists to catch.** `test_the_shipped_constant_matches...` catches a
+    constant that has ALREADY gone stale; this one stops it being introduced.
+    """
+    import probability_flow.serialize as serialize
+
+    real = serialize.VERSION
+    try:
+        before, _ = h._fingerprint(h.canonical_spec(), range(8))
+        serialize.VERSION = "99.99.99"
+        after, _ = h._fingerprint(h.canonical_spec(), range(8))
+    finally:
+        serialize.VERSION = real
+    assert before == after, (
+        "a release bump moved the known-answer digest, so every release will "
+        "make the constant stale and train everyone to recompute instead of to "
+        "read the gate"
+    )
+
+
+def test_the_document_has_no_key_this_file_has_not_considered():
+    """The structural fix for how the version got missed.
+
+    The filter was `startswith("generator")` -- a SYNTACTIC rule standing in for
+    the semantic category "stamps the environment, not the graph". The schema
+    version is a member of that category that does not match the prefix, so it
+    was never excluded and nobody reading the filter could tell.
+
+    So the key sets are pinned. A NEW top-level or metadata field now FAILS here
+    and forces someone to decide which side it belongs on, instead of landing on
+    whichever side a prefix match happens to put it.
+    """
+    graph = pf.generation.generate(
+        pf.generation.GraphSpec(
+            structures=(pf.generation.StructureSpec(2, 1, 10),)), seed=1)
+    doc = json.loads(pf.to_json(graph))
+
+    assert set(doc) == {"cpds", "edges", "format", "hypothesis", "metadata",
+                        "name", "produced_by", "variables", "version"}, (
+        f"document top-level keys changed to {sorted(doc)}; decide whether the "
+        "new one describes the GRAPH (hash it) or stamps the ENVIRONMENT (add it "
+        "to ENVIRONMENT_STAMPS), then update this test"
+    )
+    assert set(doc["metadata"]) <= {"seed", "spec", "generator",
+                                    "generator_version", "generator_commit",
+                                    "generator_remote", "generator_dirty"}, (
+        f"new metadata key in {sorted(doc['metadata'])}; same decision"
+    )
+    # and the stamps really are excluded, by category rather than by spelling
+    content = json.loads(h.content_json(graph))
+    for key in h.ENVIRONMENT_STAMPS["top_level"]:
+        assert key not in content, f"{key} survived into the hashed content"
+    assert not [k for k in content.get("metadata", {})
+                if k.startswith(h.ENVIRONMENT_STAMPS["metadata_prefix"])]
+    # ... while everything that describes the graph survived
+    assert {"cpds", "edges", "variables", "hypothesis"} <= set(content)
+    assert {"seed", "spec"} <= set(content["metadata"])

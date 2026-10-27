@@ -79,6 +79,10 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #:      were deleted. The recorded `spec` is hashed on purpose, so dropping
 #:      `max_attempts` and `gate_size_range` took it from 25 keys to 23 and moved
 #:      the digest. Wrong at birth, in the same commit that changed it.
+#:   4. moved by a RELEASE, 1.4.4 -> 1.4.5, with no generator change: the schema
+#:      version sat outside the provenance filter. That one was a defect in what
+#:      the hash covered rather than in when it was computed, and the version is
+#:      excluded now -- so a release no longer touches this constant.
 #:
 #: A known-answer gate whose constant nothing verifies reports on its own
 #: bookkeeping as often as on the world. The test costs one call and would have
@@ -137,7 +141,7 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: The caution worth keeping: this was benign only because it landed in a stored
 #: digit. The same 1 ULP inside one of the three `min`/compare sites would move a
 #: BRANCH, and then structure diverges instead of a decimal.
-CANONICAL_SHA256 = "7eae74bebad8213733d38d852f5eaa9cc243a42b70e932bb45186ec469f71604"
+CANONICAL_SHA256 = "de397e37a17658051a504b11d43f6e733c0ab389e4a102a340cb192f05fa1343"
 CANONICAL_SEEDS = 24
 
 
@@ -150,8 +154,26 @@ def canonical_spec():
                                       logical.AtMost, logical.Exactly))
 
 
+#: Keys that stamp the ENVIRONMENT rather than describe the graph. The filter used
+#: to be `startswith("generator")`, which is a SYNTACTIC rule standing in for a
+#: semantic category -- and `core` found the one member that does not match the
+#: prefix: the document's top-level `version` is the SCHEMA version, lives outside
+#: `metadata`, and moves on every release of the library whether or not the
+#: generator changed. Measured: bumping VERSION 1.4.4 -> 1.4.5 with no generator
+#: change moved the digest.
+#:
+#: So the category is named and enumerated now, and `test_harvest.py` asserts the
+#: document's key set is exactly the one considered here. A NEW top-level or
+#: metadata field therefore FAILS a test rather than silently landing on whichever
+#: side of a prefix match it happens to fall.
+ENVIRONMENT_STAMPS = {
+    "top_level": frozenset({"version"}),
+    "metadata_prefix": "generator",
+}
+
+
 def content_json(graph):
-    """The document with every `generator_*` field removed, as canonical JSON.
+    """The document with every environment stamp removed, as canonical JSON.
 
     HASHING THE WHOLE DOCUMENT MAKES A CHECK THAT CANNOT SUCCEED, which is the
     mirror of the failure family this file is otherwise full of. Four of the six
@@ -164,6 +186,34 @@ def content_json(graph):
     sha and invalidated its own constant -- the reference was computed at
     b88f0511 and the check shipped at 3fee1d04.
 
+    THE SCHEMA VERSION IS STRIPPED TOO, and that is a judgement rather than an
+    oversight repaired. It is arguable: a document stamped 1.4.5 genuinely is a
+    different document from one stamped 1.4.4, so if the gate were about
+    byte-identity of a shipped artifact the version would belong in it. Three
+    things decide it the other way.
+
+    A REAL FORMAT CHANGE IS CAUGHT THROUGH ITS EFFECT. If a release renames a
+    field or alters a CPD's shape, the content itself differs and the digest moves
+    on that basis. The version stamp only ever moves ALONE when nothing about the
+    graph changed -- so including it adds no detection and guarantees a false
+    positive on every patch release.
+
+    IT WOULD BE INCOHERENT. `generator_version` -- the package version -- is
+    already excluded for exactly this property. Excluding the package version
+    while keeping the schema version is one rule applied twice with opposite
+    answers.
+
+    AND THE GATE'S QUESTION DOES NOT DEPEND ON IT. This exists to ask whether
+    ANOTHER MACHINE reproduces these graphs. Both machines run the same pinned
+    commit, so the schema version is constant across the only comparison the
+    constant is used for, while varying across the releases that make it stale.
+    A gate needing maintenance on every unrelated release gets ignored, which is
+    the failure this hash has already had three times.
+
+    Byte-identity of artifacts is covered, just not here: `.gitattributes` plus
+    `test_tree_materialises_identically` for the checkout, and the artifact round
+    trip for documents.
+
     `seed` and `spec` STAY: they are content, they are what determines the graph,
     and a run that silently used a different spec is exactly what this should
     catch. Provenance is verified separately and by exact comparison, which is
@@ -172,15 +222,21 @@ def content_json(graph):
     doc = json.loads(to_json(graph))
     metadata = doc.get("metadata") or {}
     doc["metadata"] = {k: v for k, v in metadata.items()
-                       if not k.startswith("generator")}
+                       if not k.startswith(ENVIRONMENT_STAMPS["metadata_prefix"])}
+    for key in ENVIRONMENT_STAMPS["top_level"]:
+        doc.pop(key, None)
     return json.dumps(doc, sort_keys=True, separators=(",", ":"))
 
 
 def _fingerprint(spec, seeds):
     """sha256 over the CONTENT for `seeds`, rejections included as markers.
 
-    Covers structure, numbers, seed and spec. Does NOT cover provenance -- see
-    `content_json` for why hashing that makes the gate unpassable.
+    Covers structure, numbers, seed and spec. Does NOT cover provenance OR the
+    schema version -- see `content_json` for why hashing either makes the gate
+    unpassable. That sentence said "does not cover provenance" while the schema
+    version was still in the hash, and it is what made `core` check rather than
+    assume a release bump was the cause, so it did its job in the breach. Keep it
+    precise about both.
     """
     digest = hashlib.sha256()
     made = 0
