@@ -23,6 +23,7 @@ import json
 import math
 import pathlib
 import random
+import dataclasses
 from dataclasses import dataclass
 
 from . import logical, noisy
@@ -727,6 +728,76 @@ def _observe_evidence(graph, world, rng, spec):
             var.observe(rng.random() < float(setting))
 
 
+def _spec_fingerprint(spec: GraphSpec) -> dict:
+    """The spec as JSON, so the document records what produced it.
+
+    A SEED WITHOUT A SPEC IS NOT PROVENANCE. The companion docstring below
+    explains why the seed needs the generator commit pinned beside it; the same
+    argument applies with more force to the spec, which determines far more of
+    the graph than the commit does. Found 2026-10-26, going to reproduce
+    `lighthouse-142` from its recorded seed 142 and commit bbfa2fb and finding it
+    could not be done: nothing anywhere recorded its `GraphSpec`. Of the eight
+    graphs this org holds, not one records a spec and five record neither seed nor
+    commit, so the frozen benchmark items cannot be regenerated at all.
+
+    `definition_cpds` holds CLASSES, which do not serialise, so they go in by
+    `__name__` -- the same key `__post_init__` sorts on, so a document records the
+    draw order it actually used.
+    """
+    def plain(value):
+        if isinstance(value, type):
+            return value.__name__
+        if isinstance(value, dict):
+            return {plain(k): plain(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [plain(v) for v in value]
+        return value
+
+    out = {}
+    for field in dataclasses.fields(spec):
+        value = getattr(spec, field.name)
+        if field.name == "structures":
+            out[field.name] = [{f.name: getattr(s, f.name)
+                                for f in dataclasses.fields(s)} for s in value]
+        else:
+            out[field.name] = plain(value)
+    return out
+
+
+def spec_from_metadata(metadata: dict) -> GraphSpec:
+    """Rebuild the `GraphSpec` a document records, so it can be regenerated.
+
+    The inverse of `_spec_fingerprint`, and the half that makes it provenance
+    rather than decoration: `generate(spec_from_metadata(doc["metadata"]),
+    seed=doc["metadata"]["seed"])` reproduces the document, given the same
+    generator commit. Raises on a document written before specs were recorded,
+    because silently substituting the DEFAULT spec there would hand back a
+    confident wrong graph -- the pre-2026-10-26 benchmark items are irreproducible
+    and should say so rather than look reproducible.
+    """
+    if "spec" not in metadata:
+        raise GenerationError(
+            "this document records no spec, so it cannot be reproduced: it "
+            "predates spec recording (2026-10-26). Its seed alone does not "
+            "determine the graph."
+        )
+    raw = dict(metadata["spec"])
+    raw["structures"] = tuple(StructureSpec(**s) for s in raw["structures"])
+    families = {c.__name__: c for c in (logical.And, logical.Or, logical.AtLeast,
+                                        logical.AtMost, logical.Exactly)}
+    cpds = raw.get("definition_cpds")
+    if isinstance(cpds, dict):
+        raw["definition_cpds"] = {families[k]: v for k, v in cpds.items()}
+    elif cpds is not None:
+        raw["definition_cpds"] = tuple(families[k] for k in cpds)
+    for key, value in list(raw.items()):
+        if isinstance(value, list) and len(value) == 2 and all(
+                isinstance(v, (int, float)) for v in value):
+            raw[key] = tuple(value)          # JSON has no tuples; ranges are pairs
+    known = {f.name for f in dataclasses.fields(GraphSpec)}
+    return GraphSpec(**{k: v for k, v in raw.items() if k in known})
+
+
 def _generator_fingerprint():
     """What code made this document, as unambiguously as the install allows.
 
@@ -742,6 +813,21 @@ def _generator_fingerprint():
     does, when the package runs from a checkout, so both are recorded and the sha
     is the one to trust. Finding no sha is normal -- an installed wheel has no
     repository -- and never interrupts generation.
+
+    THE SHA IS RECORDED IN FULL, AND WITH THE REMOTE BESIDE IT. A `--short` sha
+    was recorded here until 2026-10-26, which is wrong twice over: an abbreviation
+    names the object ambiguously, and it names no repository at all -- there are
+    two readable `probability-flow` remotes with different tips, so a short sha
+    identifies a document's generator only if you already know which one to look
+    in. A record whose trustworthy half needs outside context is not provenance.
+
+    THE DIRTY CHECK ASKS ABOUT THIS FILE BY `__file__`, not by name. It spent its
+    whole life asking `git status -- generate.py`, a path that stopped existing
+    when the module was renamed to `generation.py`, and git answers a
+    non-existent path with empty output -- indistinguishable from a clean tree. So
+    the guard against "an uncommitted generator makes the sha a lie" never fired
+    once, in the one workspace where seats share a checkout and dirty is the
+    normal state. Naming the file by hand is what let it rot; `__file__` cannot.
     """
     from . import __version__
 
@@ -749,13 +835,19 @@ def _generator_fingerprint():
                    "generator_version": __version__}
     try:
         import subprocess
-        here = pathlib.Path(__file__).resolve().parent
-        sha = subprocess.run(["git", "-C", str(here), "rev-parse", "--short", "HEAD"],
+        module = pathlib.Path(__file__).resolve()
+        here = module.parent
+        sha = subprocess.run(["git", "-C", str(here), "rev-parse", "HEAD"],
                              capture_output=True, text=True, timeout=5)
         if sha.returncode == 0 and sha.stdout.strip():
             fingerprint["generator_commit"] = sha.stdout.strip()
+            remote = subprocess.run(
+                ["git", "-C", str(here), "remote", "get-url", "origin"],
+                capture_output=True, text=True, timeout=5)
+            if remote.returncode == 0 and remote.stdout.strip():
+                fingerprint["generator_remote"] = remote.stdout.strip()
             dirty = subprocess.run(
-                ["git", "-C", str(here), "status", "--porcelain", "--", "generate.py"],
+                ["git", "-C", str(here), "status", "--porcelain", "--", str(module)],
                 capture_output=True, text=True, timeout=5)
             if dirty.returncode == 0 and dirty.stdout.strip():
                 # an uncommitted generator makes the sha a lie on its own
@@ -865,7 +957,8 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
         observation.metadata["cluster"] = node.metadata["cluster"]
     _observe_evidence(graph, world, rng, spec)
 
-    graph.metadata.update(seed=seed, **_generator_fingerprint())
+    graph.metadata.update(seed=seed, spec=_spec_fingerprint(spec),
+                          **_generator_fingerprint())
     check_reveal_legal(graph)
     return graph
 

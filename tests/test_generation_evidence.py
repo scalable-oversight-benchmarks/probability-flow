@@ -22,6 +22,7 @@ import statistics
 import pytest
 
 import probability_flow as pf
+from probability_flow import logical
 from probability_flow.generation import GraphSpec, StructureSpec, generate
 
 SPEC = GraphSpec(structures=(StructureSpec(2, 1, 12), StructureSpec(1, 1, 8)))
@@ -136,3 +137,52 @@ def test_strength_and_false_positive_rate_move_together():
         f"anchors average {weak:.3f} under weak evidence and {strong:.3f} under "
         "strong; they should fall as the weight rises"
     )
+
+
+# -- provenance: a seed alone does not determine the graph --------------------
+
+
+def test_the_document_records_the_spec_that_made_it():
+    """Found by trying to reproduce `lighthouse-142` from its recorded seed and
+    generator commit, and being unable to: nothing stored its GraphSpec."""
+    import json
+
+    from probability_flow import to_json
+
+    spec = GraphSpec(structures=(StructureSpec(2, 1, 10),), anchor_rule="degree",
+                     weight_bits_range=(1.0, 3.0))
+    doc = json.loads(to_json(generate(spec, seed=5)))
+    recorded = doc["metadata"]["spec"]
+    assert recorded["anchor_rule"] == "degree"
+    assert tuple(recorded["weight_bits_range"]) == (1.0, 3.0)
+    assert recorded["structures"] == [{"n": 2, "m": 1, "size": 10}]
+    assert recorded["definition_cpds"] == ["And", "Or"], "classes must go in by name"
+
+
+def test_a_document_can_be_regenerated_from_its_own_metadata():
+    """The round trip is the whole point; metadata nobody can invert is a note."""
+    import json
+
+    from probability_flow import to_json
+    from probability_flow.generation import spec_from_metadata
+
+    for seed, spec in ((5, GraphSpec(structures=(StructureSpec(2, 1, 10),),
+                                     anchor_rule="degree")),
+                       (11, GraphSpec(structures=(StructureSpec(1, 1, 8),
+                                                  StructureSpec(2, 1, 9)),
+                                      gate_prob=0.4, definitional_prob=0.5,
+                                      evidence_depth_tilt=2.0)),
+                       (23, GraphSpec(structures=(StructureSpec(1, 2, 12),),
+                                      definition_cpds={logical.And: 0.7,
+                                                       logical.Or: 0.3}))):
+        first = to_json(generate(spec, seed=seed))
+        again = to_json(generate(spec_from_metadata(json.loads(first)["metadata"]),
+                                 seed=seed))
+        assert first == again, f"seed {seed} did not reproduce from its own metadata"
+
+
+def test_a_document_with_no_recorded_spec_refuses_to_guess():
+    from probability_flow.generation import GenerationError, spec_from_metadata
+
+    with pytest.raises(GenerationError, match="records no spec"):
+        spec_from_metadata({"seed": 142, "generator_commit": "bbfa2fb"})
