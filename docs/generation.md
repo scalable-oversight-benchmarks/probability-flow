@@ -603,17 +603,36 @@ keep-the-parameter-default-it-to-zero shape he and Chatrik chose for the noisy
 knobs.
 
 `AtLeast`, `Exactly` and `AtMost` remain usable and are deliberately out of the
-default, because each is degenerate at some `k`: `Exactly(n)` **is** `And`,
-`AtLeast(1)` **is** `Or`, and `AtMost(k >= n)` is constantly true, so the node
-carries no information at all. A caller who adds one gets a `k` drawn uniformly over
-the constituents with **no feasibility check**, so some draws will be degenerate
-until that is settled.
+default. Two different things were conflated here until 2026-10-27, and separating
+them is what settled the open question:
 
-How much it currently costs, so the decision has a number: over 120 seeds **26 of
-124** definitional CPDs (21%) are degenerate or a duplicate of a simpler operator.
-`AtMost(k >= n)` is **constant true**, so the node carries no information at all;
-`AtLeast(1)` is `Or`; `AtLeast(n)` and `Exactly(n)` are `And`. Only 13 of the 39
-counted-operator draws were genuinely distinct from `And`/`Or`.
+**`AtMost(k == n)` is not degenerate, it is ILLEGAL, and it was being drawn.**
+`AtMost.holds` is `count <= k` and `count` runs `0..n`, so `k == n` is
+unconditionally true and the node stops depending on its constituents. The library
+refuses to build one — *"that is a constant, not a definition"* — so the generator
+was not producing a weak graph, it was producing **no graph**: `generate` raised.
+`P = 1/n`, which is **50% at two constituents**. It accounted for the entire
+observed rejection rate, all 3 of 24 canonical seeds, and for nothing else.
+`AtMost` now draws `k` from `1..n-1`.
+
+**The fix is specific to `AtMost` because the problem is.** Only an upper bound can
+be satisfied by everything. `AtLeast` is meaningful at both ends — `k=1` is `Or`,
+`k=n` is `And` — and `Exactly` at every `k`. Narrowing them too would have removed
+real operators to no purpose.
+
+Nothing generated before the fix can carry a degenerate `AtMost`, because the
+default pool is `(And, Or)` and neither takes a threshold. It only ever bit a caller
+who passed `AtMost` explicitly — which is exactly what someone exploring other kinds
+of argument would do, so it was a trap laid for the next person rather than a live
+fault.
+
+**What remains is the genuine redundancy, and it is a choice rather than a bug.** At
+the ends, `AtLeast(1)` *is* `Or`, and `AtLeast(n)` and `Exactly(n)` *are* `And`. Over
+120 seeds, 26 of 124 definitional CPDs (21%) were degenerate or a duplicate of a
+simpler operator, with only 13 of 39 counted draws genuinely distinct. Subtracting
+the illegal `AtMost` draws from that count leaves duplication, not nullity: a node
+that says `And` by another name still says something. Whether to exclude those ends
+too is open, and it is a question about variety rather than correctness.
 
 Two further family rules, unaffected by the above:
 

@@ -186,3 +186,66 @@ def test_a_document_with_no_recorded_spec_refuses_to_guess():
 
     with pytest.raises(GenerationError, match="records no spec"):
         spec_from_metadata({"seed": 142, "generator_commit": "bbfa2fb"})
+
+
+# -- counted operators must say something -------------------------------------
+
+
+def test_at_most_is_never_drawn_as_a_tautology():
+    """`AtMost.holds` is `count <= k` and count runs 0..len(over), so
+    k == len(over) is unconditionally true: the node stops depending on its
+    constituents. The library refuses to build it, so this was not producing bad
+    graphs, it was producing NO graph -- 3 of 24 canonical seeds raised, all for
+    this. P(degenerate) was 1/len(over): 50% at two constituents.
+    """
+    spec = GraphSpec(structures=(StructureSpec(2, 1, 14),),
+                     definitional_prob=0.9,
+                     definition_cpds=(logical.AtMost,))
+    made = 0
+    for seed in range(200):
+        made += 1
+        generate(spec, seed=seed)       # a tautology raises inside the library
+    assert made == 200
+
+
+def test_the_other_counted_operators_are_meaningful_at_both_ends():
+    """The asymmetry is specific to AtMost, so the fix is too. AtLeast at k=1 is
+    `Or` and at k=len(over) is `And`; Exactly is meaningful at every k. Narrowing
+    those as well would have removed real operators for no reason."""
+    for family in (logical.AtLeast, logical.Exactly):
+        spec = GraphSpec(structures=(StructureSpec(2, 1, 14),),
+                         definitional_prob=0.9, definition_cpds=(family,))
+        for seed in range(80):
+            generate(spec, seed=seed)
+
+
+def test_the_default_pool_never_reaches_the_counted_branch():
+    """Why nothing generated before the fix carries a degenerate AtMost: the
+    default is (And, Or), neither of which takes a threshold."""
+    assert GraphSpec(structures=(StructureSpec(1, 1, 6),)).definition_cpds == (
+        logical.And, logical.Or)
+
+
+def test_no_dead_knobs_on_the_spec():
+    """`max_attempts` was declared and read NOWHERE -- a settable, documented
+    field that did nothing, and the most plausible thing in the spec to reach for
+    when graphs were being rejected. A control that cannot act is
+    indistinguishable from one that acted and did not help.
+
+    This checks every field is at least MENTIONED somewhere beyond its own
+    declaration, which is a weak test on purpose: it cannot prove a knob works,
+    only catch one that nothing refers to at all.
+    """
+    import dataclasses
+    import pathlib
+
+    import probability_flow.generation as module
+
+    source = pathlib.Path(module.__file__).read_text()
+    orphans = []
+    for field in dataclasses.fields(GraphSpec):
+        # the declaration line itself, plus any docstring/comment mentions
+        uses = source.count(field.name)
+        if uses < 2:
+            orphans.append(field.name)
+    assert not orphans, f"nothing reads these GraphSpec fields: {orphans}"

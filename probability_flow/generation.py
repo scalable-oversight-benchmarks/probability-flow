@@ -100,9 +100,25 @@ class GraphSpec:
     gate_prob: float = 0.0
     gate_weight_bits_range: tuple[float, float] = (0.0, 1.0)
 
-    #: How many nodes a gate's component has, the gate node included. (1, 1)
-    #: reproduces the old behaviour of a bare gate node with no structure.
-    gate_size_range: tuple[int, int] = (1, 3)
+    # `gate_size_range: tuple[int, int] = (1, 3)` STOOD HERE AND NOTHING READ IT
+    # EITHER. Found 2026-10-27 by the dead-knob test written for `max_attempts`,
+    # which is the only reason it was found at all -- it had a docstring saying
+    # what it would do, so reading the file told you it worked.
+    #
+    # Unlike `max_attempts`, which is a fossil from the pre-rewrite generator
+    # (whose docs specify `for attempt in range(max_attempts)`), THIS ONE IS MINE.
+    # It arrived with gating and was never wired. Its claim -- "(1, 1) reproduces
+    # the old behaviour of a bare gate node" -- was false in both directions: the
+    # default (1, 3) did not grow components either, which is the separate bug
+    # where every gate component was exactly 1 node in 556 of 556 graphs.
+    #
+    # That bug is fixed, but not by this knob: `_grow_structure` now grows gate
+    # components inside their structure's size budget. So the DIMENSION is real --
+    # Alex specifically asked to see non-trivial gating sub-components -- and it is
+    # governed by growth rather than by a range of its own. Deleting the
+    # declaration changes no behaviour, because nothing read it. Giving gate
+    # components their own size distribution would be a real change to the draw,
+    # and so a decision rather than a repair.
 
     #: Probability that an UNDETERMINED node with at least two parents is
     #: definitional. Only the undetermined are rolled: see `_assign_types`.
@@ -203,7 +219,27 @@ class GraphSpec:
     p_evidence_against: float = 0.25
 
     hypothesis_name: str = "H"
-    max_attempts: int = 200
+
+    # `max_attempts: int = 200` STOOD HERE AND NOTHING EVER READ IT. One
+    # occurrence in the module: its own declaration. A documented, settable field
+    # that did nothing -- set it to 10,000 or to 1 and the generator behaved
+    # identically. Deleted 2026-10-27 rather than wired, and the measurement is
+    # why: it looked like the knob you reach for when graphs are being rejected,
+    # and after fixing the `AtMost` tautology in `_definitional_cpd` THERE IS NO
+    # REJECTION LEFT TO BOUND -- 0 of 300 for the default pool, 0 of 300 with all
+    # five logical families, 0 of 300 drawing `AtMost` alone at
+    # definitional_prob 0.9, and 0 of 60 in each of 24 grid cells. The entire
+    # observed rejection rate, 3 of 24 canonical seeds, was that one bug.
+    #
+    # Wiring it would also have changed which graph a seed produces, nine days
+    # before a freeze, with 4,800 generated graphs whose seeds are their index.
+    # Batch-level rejection is already handled: `generate_batch(on_failure=...)`.
+    #
+    # A control that cannot act is indistinguishable from one that acted and did
+    # not help, which is the same family as a check that cannot fail and a gate
+    # that cannot pass -- all three turned up in this module within two days. A
+    # dead knob that is DOCUMENTED is worse than no knob, because it sends the
+    # next person to adjust it instead of reading the error.
 
     def __post_init__(self):
         if self.anchor_rule not in ("uniform", "recent", "degree"):
@@ -621,7 +657,28 @@ def _definitional_cpd(var, rng, spec):
 
     if family in _COUNTED:
         # AtLeast / Exactly / AtMost take a threshold; the others do not.
-        return family(rng.randint(1, len(over)), over=over, leak=leak)
+        #
+        # `AtMost`'s TOP VALUE IS A TAUTOLOGY AND MUST NOT BE DRAWN. `AtMost.holds`
+        # is `count <= k` and `count` runs 0..len(over), so k == len(over) is
+        # unconditionally true: the node stops depending on its constituents and
+        # becomes a constant up to its leak. The library refuses to build it --
+        # "that is a constant, not a definition" -- so this was not producing bad
+        # graphs, it was producing NO graph: 3 of the 24 canonical seeds raised,
+        # and all three for exactly this reason.
+        #
+        # The asymmetry is specific to `AtMost`, so the fix is too. `AtLeast` is
+        # meaningful at both ends -- k=1 is `Or`, k=len(over) is `And`. `Exactly`
+        # is meaningful at every k. Only an upper bound can be satisfied by
+        # everything. A definitional node always has at least two constituents, so
+        # `len(over) - 1` is never below 1.
+        #
+        # P(degenerate) was 1/len(over): 50% at two constituents, 33% at three.
+        # Nothing we have generated carries one, because the default pool is
+        # (And, Or) and `AtMost` only arrives when a caller passes it explicitly --
+        # which is what someone exploring other kinds of argument would do, so it
+        # was a trap laid for the next person rather than a live fault.
+        top = len(over) - 1 if family is logical.AtMost else len(over)
+        return family(rng.randint(1, top), over=over, leak=leak)
     return family(over=over, leak=leak)
 
 

@@ -58,9 +58,10 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 
 #: A KNOWN-ANSWER VECTOR, computed on the machine that wrote this file (darwin,
 #: arm64, CPython 3.12). 24 seeds of one spec that exercises gates, definitions,
-#: both noisy families, the depth tilt and all five counted operators; 21 of the
-#: 24 generate and 3 are rejected, and the rejections are hashed too, so a change
-#: in WHICH seeds get rejected also shows up.
+#: both noisy families, the depth tilt and all five counted operators. All 24 now
+#: generate. Rejections are still hashed as markers, so a change in WHICH seeds
+#: get rejected would also show up -- there are none to hash at present, and that
+#: is itself a fact worth the gate noticing if it changes.
 #:
 #: IT MUST BE RECOMPUTED WHENEVER THE DOCUMENT FORMAT OR THE DRAW CHANGES, and it
 #: earned that note immediately: the first value here was computed one commit
@@ -75,11 +76,19 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #:   different box, mismatch  EXPECTED and informational. Not a broken install.
 #:   SAME box, mismatch       A DEFECT. The code or the constant moved.
 #:
-#: Measured macOS arm64 against Windows x86-64 on 2026-10-26: of the 21 canonical
-#: graphs, 20 are byte-identical, the same 3 seeds raise on both, and all 21 match
-#: on variable and edge counts. One document differs, by ONE BYTE -- seed 10,
-#: `cpds/[46]/cpd/rows/[1]`, a complementary pair whose repr is 18 characters on
-#: one platform and 19 on the other. 1 ULP.
+#: MEASURED ON THE PREVIOUS VERSION OF THIS SPEC, and not yet re-run: macOS arm64
+#: against Windows x86-64 on 2026-10-26, when 3 of the 24 seeds still raised the
+#: `AtMost` tautology. Of the 21 graphs that existed, 20 were byte-identical, the
+#: same 3 seeds raised on both, and all 21 matched on variable and edge counts.
+#: One document differed, by ONE BYTE -- seed 10, `cpds/[46]/cpd/rows/[1]`, a
+#: complementary pair whose repr was 18 characters on one platform and 19 on the
+#: other. 1 ULP.
+#:
+#: That comparison is EVIDENCE ABOUT THE MECHANISM, which has not changed, and
+#: NOT a current statement about these 24 documents. Fixing the `AtMost` draw
+#: moved the constant below, so the cross-platform result needs re-establishing
+#: against it before anyone cites a count. The per-seed hashes exist to make that
+#: a two-manifest comparison rather than another bisect.
 #:
 #: The mechanism is `p_if = p_if_not * 2.0 ** bits` (generation.py:519). A `pow`
 #: with a non-integer exponent is libm, which is not required to be bit-identical,
@@ -115,7 +124,7 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: The caution worth keeping: this was benign only because it landed in a stored
 #: digit. The same 1 ULP inside one of the three `min`/compare sites would move a
 #: BRANCH, and then structure diverges instead of a decimal.
-CANONICAL_SHA256 = "055ee30a466c20b84ec480574ade73e9d0218a1ecfd3eef1bf68864968bf5261"
+CANONICAL_SHA256 = "b7ac39b4b9c57d9d01e07b0313ca0870d2b2a0521214b3ec7bee05278b132b29"
 CANONICAL_SEEDS = 24
 
 
@@ -250,6 +259,15 @@ def check_canonical():
                      "That is a finding, not a script failure.")}
 
 
+def _strip_provenance(doc):
+    """`doc` without its `generator_*` metadata. See `content_json`."""
+    out = dict(doc)
+    metadata = out.get("metadata") or {}
+    out["metadata"] = {k: v for k, v in metadata.items()
+                       if not k.startswith("generator")}
+    return out
+
+
 def check_artifact_round_trip(graph_dir, sample=6):
     """Can the ARTIFACT describe itself to someone who has ONLY the artifact?
 
@@ -277,7 +295,8 @@ def check_artifact_round_trip(graph_dir, sample=6):
             on_disk = json.loads(text)
             metadata = on_disk["metadata"]
             spec = spec_from_metadata(metadata)        # only the artifact speaks
-            again = json.loads(to_json(generate(spec, seed=metadata["seed"])))
+            regenerated = generate(spec, seed=metadata["seed"])
+            again = json.loads(to_json(regenerated))
             # PARSED VALUES, NEVER BYTES. `again == text` was the first version of
             # this line and it is wrong on Windows: the file is written through a
             # text layer that may translate newlines, so the bytes on disk differ
@@ -285,20 +304,32 @@ def check_artifact_round_trip(graph_dir, sample=6):
             # byte-comparison would have reported every artifact as irreproducible
             # on the one platform this is going to run on, and correctly on mine,
             # which is the worst way for a check to be wrong.
-            record["reproduced"] = again == on_disk
-            if not record["reproduced"]:
-                # localise it: the same graph with a different fingerprint is a
-                # different failure from a different graph.
-                a, b = dict(again), dict(on_disk)
-                a.pop("metadata", None)
-                b.pop("metadata", None)
-                record["graph_identical_metadata_differs"] = a == b
+            #
+            # AND IT COMPARES CONTENT, NOT THE DOCUMENT, for the same reason the
+            # known-answer hash does. Comparing provenance too made this pass only
+            # against artifacts generated at the identical commit AND the identical
+            # dirty state: run over the previous harvest's graphs from one commit
+            # earlier, all 12 cells "failed" while every graph was byte-identical
+            # and only `generator_commit` had moved. That is the realistic audit --
+            # checking a frozen benchmark artifact later, from a newer checkout --
+            # so provenance drift is reported BESIDE the verdict instead of
+            # sinking it. What is compared is still seed, spec and the whole graph,
+            # which is what "the artifact describes itself" means.
+            record["reproduced"] = (_strip_provenance(again)
+                                    == _strip_provenance(on_disk))
+            record["provenance_drifted"] = (
+                {k: v for k, v in (on_disk.get("metadata") or {}).items()
+                 if k.startswith("generator")}
+                != {k: v for k, v in (again.get("metadata") or {}).items()
+                    if k.startswith("generator")})
         except Exception as exc:
             record["reproduced"] = False
             record["error"] = f"{type(exc).__name__}: {exc}"
         out.append(record)
     return {"sampled": len(out), "all_reproduced": all(r["reproduced"] for r in out),
             "failures": [r for r in out if not r["reproduced"]],
+            "provenance_drifted": [r["file"] for r in out
+                                   if r.get("provenance_drifted")],
             "proves": "metadata alone re-derives the spec (provenance completeness), "
                       "not merely that the in-memory spec is reusable"}
 
