@@ -1,0 +1,189 @@
+"""`harvest/harvest.py` gates a benchmark run, and nothing tested it.
+
+488 lines deciding what a long unattended job reports, with a suite that never
+imported them. The headline test here is
+`test_the_shipped_constant_matches_what_the_code_produces`: the known-answer
+constant went stale THREE TIMES OUT OF THREE before this file existed, always the
+same way -- computed from a working state that differed from what got committed.
+One call asserts it, at commit time, for free.
+
+`harvest/` is not a package and is deliberately not importable as one: it is a
+research instrument that must not ship in the wheel. It is loaded here by path.
+"""
+
+import importlib.util
+import json
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+import probability_flow as pf
+
+HARVEST_PATH = pathlib.Path(__file__).resolve().parent.parent / "harvest" / "harvest.py"
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("_harvest_under_test", HARVEST_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+h = _load()
+
+
+# -- the one that would have caught all three -------------------------------
+
+
+def test_the_shipped_constant_matches_what_the_code_produces():
+    """THE DELIVERABLE. A known-answer gate whose constant nothing verifies
+    reports on its own bookkeeping as often as on the world.
+
+    Every previous staleness had an innocent cause -- a commit landing between
+    computing and committing, a field deleted afterwards, a format change -- and
+    that is exactly why a human checking carefully does not catch it.
+    """
+    got, made = h._fingerprint(h.canonical_spec(), range(h.CANONICAL_SEEDS))
+    assert got == h.CANONICAL_SHA256, (
+        f"CANONICAL_SHA256 is {h.CANONICAL_SHA256} but this code produces {got}. "
+        "Recompute and commit it IN THE SAME CHANGE as whatever moved it."
+    )
+    assert made == h.CANONICAL_SEEDS, (
+        f"{made} of {h.CANONICAL_SEEDS} canonical seeds generated; the docstring's "
+        "count is part of the record and must be updated with it"
+    )
+
+
+def test_cell_zero_expectations_match_the_accessor_they_name():
+    """The same failure in the other gate: its A came from `marginals()`, which
+    disagrees with `posterior()` by 2 ULPs, so it reported a finding forever."""
+    record = h.check_cell_zero()
+    assert record["accessor"] == "hypothesis.posterior().p_true"
+    assert record["shape_matches"], (record["variables"], record["edges"])
+    assert record["A_exact"], (
+        f"cell-0 A is {record['A']!r} against an expected {record['expected_A']!r}; "
+        "on the machine the constant was computed on this must be exact, or the "
+        "gate fires on every run and people learn to skip the line"
+    )
+    assert record["stop"] is False
+
+
+# -- the hash must cover content and nothing else ----------------------------
+
+
+def test_content_json_strips_every_provenance_field():
+    graph = pf.generation.generate(
+        pf.generation.GraphSpec(
+            structures=(pf.generation.StructureSpec(2, 1, 10),)), seed=3)
+    content = json.loads(h.content_json(graph))
+    assert "generator" not in json.dumps(content), (
+        "a provenance field survived into the hashed content; the gate becomes "
+        "unpassable on any other commit, dirty state or install mode"
+    )
+    # ... and keeps what determines the graph
+    assert content["metadata"]["seed"] == 3
+    assert content["metadata"]["spec"]["structures"] == [{"n": 2, "m": 1, "size": 10}]
+
+
+def test_the_recorded_spec_is_hashed_so_a_field_change_moves_the_digest():
+    """Not a defect -- the reason instance 3 happened, asserted so it is a known
+    property rather than a surprise. Deleting a GraphSpec field changes the
+    recorded spec, and the recorded spec is content."""
+    graph = pf.generation.generate(
+        pf.generation.GraphSpec(
+            structures=(pf.generation.StructureSpec(1, 1, 8),)), seed=1)
+    recorded = json.loads(h.content_json(graph))["metadata"]["spec"]
+    import dataclasses
+    assert set(recorded) == {f.name for f in
+                             dataclasses.fields(pf.generation.GraphSpec)}
+
+
+def test_a_fingerprint_is_stable_within_a_process():
+    spec = h.canonical_spec()
+    first, _ = h._fingerprint(spec, range(6))
+    second, _ = h._fingerprint(spec, range(6))
+    assert first == second
+
+
+# -- the grid ---------------------------------------------------------------
+
+
+def test_the_grid_is_the_declared_size_and_every_cell_is_legal():
+    cells = h.cell_specs()
+    assert len(cells) == len(h.ANCHOR_RULES) * len(h.WEIGHT_RANGES) * len(
+        h.BASELINE_RANGES) == 24
+    for cid, spec in cells:
+        assert spec.evidence_weight_bits_range[1] < 5.63 or (
+            spec.evidence_baseline_range[0] < 0.99 / 2 ** spec.evidence_weight_bits_range[1]
+        ), f"{cid} would be rejected by GraphSpec's feasibility check"
+
+
+def test_cell_ids_are_unique_and_safe_as_filenames():
+    """They become filenames on a Windows box, where a colon aborted a checkout
+    once already."""
+    ids = [cid for cid, _ in h.cell_specs()]
+    assert len(set(ids)) == len(ids)
+    for cid in ids:
+        assert not set(cid) & set(':*?"<>|/\\'), cid
+
+
+# -- the round trip must be able to fail ------------------------------------
+
+
+def test_the_round_trip_rejects_an_artifact_that_cannot_describe_itself(tmp_path):
+    """A spec-less artifact is the shape of every benchmark graph we hold."""
+    graph = pf.generation.generate(
+        pf.generation.GraphSpec(
+            structures=(pf.generation.StructureSpec(1, 1, 8),)), seed=2)
+    doc = json.loads(pf.to_json(graph))
+
+    good = tmp_path / "good"
+    good.mkdir()
+    (good / "seed-000002.json").write_text(pf.to_json(graph), newline="")
+    assert h.check_artifact_round_trip(good, sample=1)["all_reproduced"]
+
+    stripped = tmp_path / "stripped"
+    stripped.mkdir()
+    doc["metadata"].pop("spec")
+    (stripped / "seed-000002.json").write_text(json.dumps(doc), newline="")
+    result = h.check_artifact_round_trip(stripped, sample=1)
+    assert not result["all_reproduced"]
+    assert "records no spec" in result["failures"][0]["error"]
+
+
+def test_the_round_trip_tolerates_provenance_drift_but_not_content_drift(tmp_path):
+    """Checking a frozen artifact later, from a newer checkout, is the realistic
+    audit. Comparing provenance made it fail 12 of 12 cells while every graph was
+    byte-identical and only `generator_commit` had moved."""
+    graph = pf.generation.generate(
+        pf.generation.GraphSpec(
+            structures=(pf.generation.StructureSpec(1, 1, 8),)), seed=4)
+    doc = json.loads(pf.to_json(graph))
+    doc["metadata"]["generator_commit"] = "0" * 40
+    doc["metadata"]["generator_remote"] = "https://example.invalid/elsewhere.git"
+
+    where = tmp_path / "drifted"
+    where.mkdir()
+    (where / "seed-000004.json").write_text(json.dumps(doc), newline="")
+    result = h.check_artifact_round_trip(where, sample=1)
+    assert result["all_reproduced"], "provenance drift must not sink the verdict"
+    assert result["provenance_drifted"] == ["seed-000004.json"], "...but must be reported"
+
+
+# -- the entry point ---------------------------------------------------------
+
+
+def test_it_refuses_rather_than_skipping_when_the_invariant_cannot_run(tmp_path):
+    """24 cells with the one correctness check silently absent looks complete and
+    is unusable."""
+    out = subprocess.run(
+        [sys.executable, str(HARVEST_PATH), "--out", str(tmp_path / "o"),
+         "--seeds", "2", "--only", h.cell_specs()[0][0]],
+        capture_output=True, text=True,
+        env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(HARVEST_PATH.parent.parent)})
+    if "REFUSING" not in out.stdout:
+        pytest.skip("debate_pipeline is importable in the subprocess; nothing to refuse")
+    assert out.returncode == 3
+    assert not (tmp_path / "o" / "cells").exists(), "a refusal must write nothing"

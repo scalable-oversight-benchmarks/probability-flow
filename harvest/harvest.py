@@ -63,13 +63,22 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: get rejected would also show up -- there are none to hash at present, and that
 #: is itself a fact worth the gate noticing if it changes.
 #:
-#: IT MUST BE RECOMPUTED WHENEVER THE DOCUMENT FORMAT OR THE DRAW CHANGES, and it
-#: earned that note immediately: the first value here was computed one commit
-#: early, before the spec went into `metadata`, so the very first run reported a
-#: MISMATCH against a reference that no longer existed. The check behaved
-#: correctly and the constant was stale -- which is the failure mode to expect
-#: from a known-answer test, and why this one prints the observed hash rather
-#: than only a verdict.
+#: IT MUST BE RECOMPUTED WHENEVER THE DOCUMENT FORMAT OR THE DRAW CHANGES, AND
+#: `tests/test_harvest.py` NOW ASSERTS THAT IT MATCHES. It went stale three times
+#: out of three before that test existed, always the same way -- computed from a
+#: working state that differed from what got committed:
+#:
+#:   1. computed one commit early, before `spec` went into `metadata`;
+#:   2. invalidated by `.gitattributes`, back when the hash still covered
+#:      provenance and so moved with every commit;
+#:   3. computed after the `AtMost` fix but BEFORE two dead `GraphSpec` fields
+#:      were deleted. The recorded `spec` is hashed on purpose, so dropping
+#:      `max_attempts` and `gate_size_range` took it from 25 keys to 23 and moved
+#:      the digest. Wrong at birth, in the same commit that changed it.
+#:
+#: A known-answer gate whose constant nothing verifies reports on its own
+#: bookkeeping as often as on the world. The test costs one call and would have
+#: caught all three at commit time.
 #:
 #: THE VECTOR IS MACHINE-SPECIFIC BY NATURE. READ A MISMATCH ACCORDINGLY:
 #:
@@ -124,7 +133,7 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: The caution worth keeping: this was benign only because it landed in a stored
 #: digit. The same 1 ULP inside one of the three `min`/compare sites would move a
 #: BRANCH, and then structure diverges instead of a decimal.
-CANONICAL_SHA256 = "b7ac39b4b9c57d9d01e07b0313ca0870d2b2a0521214b3ec7bee05278b132b29"
+CANONICAL_SHA256 = "7451c0a81544b537ced4c0795b29e48387d2423f88d2db2170e4d173c1ca0a72"
 CANONICAL_SEEDS = 24
 
 
