@@ -121,3 +121,40 @@ def test_removing_the_gate_source_edge_empties_both():
         g.remove_edge(cal, read)
     assert read.gates == ()
     assert read.gate_sources == ()
+
+
+def test_many_gates_give_one_entry_each_with_both_ids():
+    """The shape a consumer asked for: a list of gates, and from each one the
+    source and the parent whose edge it modulates.
+
+    The CHILD is already in hand, since it is the variable being asked, so the
+    gated edge is fully named by `modulates -> this node`. That is why the gate
+    carries the parent rather than an edge object: the other end is the node
+    you are already holding.
+    """
+    g = pf.CausalGraph("many")
+    speed = g.add_variable("The car was speeding")
+    night = g.add_variable("It was night")
+    cal = g.add_variable("The camera was calibrated")
+    lens = g.add_variable("The lens was clean")
+    read = g.add_variable("The camera recorded a violation")
+    for v in (speed, night, cal, lens):
+        v.set_prior(0.3)
+    speed.causes(read)
+    night.causes(read)
+    read.set_cpd(pf.IndependentEvidence(
+        0.02, {speed: 5.0, night: -1.5},
+        gates=[pf.Gate(cal, modulates=speed, weight_when_gated=0.6),
+               pf.Gate(lens, modulates=night, weight_when_gated=0.0)]))
+
+    assert len(read.gates) == 2
+    assert [(x.source.id, x.modulates.id) for x in read.gates] == [
+        (cal.id, speed.id), (lens.id, night.id)]
+    assert [x.weight_when_gated for x in read.gates] == [0.6, 0.0]
+    assert list(read.gate_sources) == [cal, lens]
+
+    # every gated edge runs from `modulates` into this node, and both ends exist
+    for gate in read.gates:
+        assert gate.modulates in read.parents
+        assert gate.source in read.parents
+        assert g.edge(gate.modulates, read) is not None
