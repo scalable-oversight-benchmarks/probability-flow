@@ -828,6 +828,36 @@ def _generator_fingerprint():
     the guard against "an uncommitted generator makes the sha a lie" never fired
     once, in the one workspace where seats share a checkout and dirty is the
     normal state. Naming the file by hand is what let it rot; `__file__` cannot.
+
+    THE QUERY VERIFIES RATHER THAN DISCOVERS, and this is the whole design. GIT
+    SEARCHES UPWARD. Installed non-editable, this module lives in
+    `site-packages/probability_flow/`, which has no `.git`, so `git -C` there
+    walks up until it finds one -- and if the venv sits anywhere inside any
+    repository, THAT repository answers. Measured 2026-10-26: a wheel built from
+    this project, installed into a venv inside an unrelated repo, produced a
+    document claiming that repo's sha and remote. The graph was correct and only
+    the provenance lied, which is the worst available combination -- every number
+    checks out and the document confidently attributes itself to a repository it
+    has never been near.
+
+    There is no local evidence that distinguishes "the repo I came from" from "a
+    repo I happen to sit inside", so discovery cannot be made safe. What CAN be
+    established is whether the repository git found actually tracks THIS FILE:
+    `git ls-files --error-unmatch` on the module's own path. In the failing case
+    it does not -- nothing tracks a path under `site-packages` -- and the whole
+    record is then withheld.
+
+    RECORDING ABSENT IS STRICTLY BETTER THAN RECORDING WRONG. A missing sha says
+    "ask someone else", which is what an installed wheel should say; a wrong one
+    is believed. The cost is that a venv living INSIDE the real checkout also
+    records nothing, because the installed copy under `.venv` is not a tracked
+    path either. That is the right trade: it makes an honest gap, not a lie.
+
+    The remote is deliberately NOT matched against a known URL. There are two
+    readable `probability-flow` remotes and forks are legitimate, so a URL
+    allow-list would reject real provenance while adding nothing -- the tracked
+    path is the structural check, and the remote is recorded as a fact about
+    where that verified repo points.
     """
     from . import __version__
 
@@ -835,20 +865,28 @@ def _generator_fingerprint():
                    "generator_version": __version__}
     try:
         import subprocess
+
+        def git(*args):
+            return subprocess.run(["git", "-C", str(here), *args],
+                                  capture_output=True, text=True, timeout=5)
+
         module = pathlib.Path(__file__).resolve()
         here = module.parent
-        sha = subprocess.run(["git", "-C", str(here), "rev-parse", "HEAD"],
-                             capture_output=True, text=True, timeout=5)
+
+        # VERIFY FIRST: does the repository git finds actually track this file?
+        # If not, it is a repo we are merely sitting inside and it knows nothing
+        # about this code. Record nothing at all rather than its sha.
+        tracked = git("ls-files", "--error-unmatch", "--", str(module))
+        if tracked.returncode != 0:
+            return fingerprint
+
+        sha = git("rev-parse", "HEAD")
         if sha.returncode == 0 and sha.stdout.strip():
             fingerprint["generator_commit"] = sha.stdout.strip()
-            remote = subprocess.run(
-                ["git", "-C", str(here), "remote", "get-url", "origin"],
-                capture_output=True, text=True, timeout=5)
+            remote = git("remote", "get-url", "origin")
             if remote.returncode == 0 and remote.stdout.strip():
                 fingerprint["generator_remote"] = remote.stdout.strip()
-            dirty = subprocess.run(
-                ["git", "-C", str(here), "status", "--porcelain", "--", str(module)],
-                capture_output=True, text=True, timeout=5)
+            dirty = git("status", "--porcelain", "--", str(module))
             if dirty.returncode == 0 and dirty.stdout.strip():
                 # an uncommitted generator makes the sha a lie on its own
                 fingerprint["generator_dirty"] = True

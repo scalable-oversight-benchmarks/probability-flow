@@ -76,7 +76,7 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: a benchmark artifact across machines. If it does not, that is a bigger finding
 #: than anything else this script measures, so the script reports it and
 #: CONTINUES rather than aborting.
-CANONICAL_SHA256 = "a19765bd72d351e686d319e7193ef17d80092416c3841464f0d4169efbc61e6e"
+CANONICAL_SHA256 = "055ee30a466c20b84ec480574ade73e9d0218a1ecfd3eef1bf68864968bf5261"
 CANONICAL_SEEDS = 24
 
 
@@ -89,13 +89,43 @@ def canonical_spec():
                                       logical.AtMost, logical.Exactly))
 
 
+def content_json(graph):
+    """The document with every `generator_*` field removed, as canonical JSON.
+
+    HASHING THE WHOLE DOCUMENT MAKES A CHECK THAT CANNOT SUCCEED, which is the
+    mirror of the failure family this file is otherwise full of. Four of the six
+    metadata fields are environment-dependent: `generator_commit` advances on
+    EVERY commit to the repo including ones that do not touch the generator,
+    `generator_dirty` differs between a clean and a dirty worktree,
+    `generator_remote` is correctly ABSENT when the venv sits outside any repo,
+    and `generator_version` lags the branch. So the first version of this hashed
+    provenance along with content, and committing this very file moved the repo's
+    sha and invalidated its own constant -- the reference was computed at
+    b88f0511 and the check shipped at 3fee1d04.
+
+    `seed` and `spec` STAY: they are content, they are what determines the graph,
+    and a run that silently used a different spec is exactly what this should
+    catch. Provenance is verified separately and by exact comparison, which is
+    the right instrument for it.
+    """
+    doc = json.loads(to_json(graph))
+    metadata = doc.get("metadata") or {}
+    doc["metadata"] = {k: v for k, v in metadata.items()
+                       if not k.startswith("generator")}
+    return json.dumps(doc, sort_keys=True, separators=(",", ":"))
+
+
 def _fingerprint(spec, seeds):
-    """sha256 over the documents for `seeds`, rejections included as markers."""
+    """sha256 over the CONTENT for `seeds`, rejections included as markers.
+
+    Covers structure, numbers, seed and spec. Does NOT cover provenance -- see
+    `content_json` for why hashing that makes the gate unpassable.
+    """
     digest = hashlib.sha256()
     made = 0
     for seed in seeds:
         try:
-            digest.update(to_json(generate(spec, seed=seed)).encode("utf-8"))
+            digest.update(content_json(generate(spec, seed=seed)).encode("utf-8"))
             made += 1
         except Exception as exc:
             digest.update(f"ERR{type(exc).__name__}".encode("utf-8"))
@@ -137,6 +167,10 @@ def check_canonical():
     return {"expected_sha256": CANONICAL_SHA256, "observed_sha256": got,
             "graphs_generated": made, "of_seeds": CANONICAL_SEEDS,
             "matches": got == CANONICAL_SHA256,
+            "covers": ("graph structure, numbers, seed and spec. NOT provenance: "
+                       "every generator_* field is stripped before hashing, "
+                       "because four of them vary with the environment and the "
+                       "gate would then be unpassable rather than informative"),
             "note": ("A mismatch means this platform does not reproduce the "
                      "reference machine's graphs from the same seed and commit. "
                      "That is a finding, not a script failure.")}
@@ -562,6 +596,17 @@ def main(argv=None):
         print(digest)
         return 0
 
+    factory_probe, skip_reason = _env_factory()
+    if factory_probe is None and not args.fingerprint_only:
+        print("REFUSING THE JOB: the B == A invariant cannot be checked here.")
+        print(f"  {skip_reason}")
+        print("  `debate_pipeline` is not importable, so `CausalEnvironment` is")
+        print("  unavailable and the reveal invariant would be silently absent.")
+        print("  Twenty-four cells with the one correctness check missing looks")
+        print("  complete and is unusable, so this refuses instead of skipping.")
+        print("  Put debate-pipeline on PYTHONPATH and re-run the same command.")
+        return 3
+
     cells = cell_specs()
     if args.only:
         cells = [c for c in cells if c[0] == args.only]
@@ -570,7 +615,7 @@ def main(argv=None):
     out = args.out
     (out / "cells").mkdir(parents=True, exist_ok=True)
     seeds = list(range(args.seed_start, args.seed_start + args.seeds))
-    factory, skip_reason = _env_factory()
+    factory = factory_probe
 
     zero = check_cell_zero()
     print(f"cell-0 shape: {zero['variables']} vars, {zero['edges']} edges "
@@ -594,7 +639,7 @@ def main(argv=None):
                  "weight_bits_ranges": [list(r) for r in WEIGHT_RANGES]},
         "seeds_per_cell": args.seeds,
         "n_cells": len(cells),
-        "invariant_B_equals_A": "checked" if factory else f"SKIPPED: {skip_reason}",
+        "invariant_B_equals_A": "checked on every graph",
         "started": time.strftime("%Y-%m-%dT%H-%M-%SZ", time.gmtime()),
         "known_answer_vector": check_canonical(),
         "graphs_written": not args.no_graphs,
