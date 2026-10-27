@@ -36,27 +36,226 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import math
+import os
 import pathlib
 import platform
-import random
 import statistics
+import subprocess
 import sys
 import time
 
 import probability_flow as pf
-from probability_flow import to_json
+from probability_flow import logical, to_json
 from probability_flow.generation import (GraphSpec, StructureSpec,
-                                         check_reveal_legal, generate)
+                                         check_reveal_legal, generate,
+                                         spec_from_metadata)
 from probability_flow import generation as _gen
 
 RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
+
+#: A KNOWN-ANSWER VECTOR, computed on the machine that wrote this file (darwin,
+#: arm64, CPython 3.12). 24 seeds of one spec that exercises gates, definitions,
+#: both noisy families, the depth tilt and all five counted operators; 21 of the
+#: 24 generate and 3 are rejected, and the rejections are hashed too, so a change
+#: in WHICH seeds get rejected also shows up.
+#:
+#: IT MUST BE RECOMPUTED WHENEVER THE DOCUMENT FORMAT OR THE DRAW CHANGES, and it
+#: earned that note immediately: the first value here was computed one commit
+#: early, before the spec went into `metadata`, so the very first run reported a
+#: MISMATCH against a reference that no longer existed. The check behaved
+#: correctly and the constant was stale -- which is the failure mode to expect
+#: from a known-answer test, and why this one prints the observed hash rather
+#: than only a verdict.
+#:
+#: Its job is to catch the failure no in-process assertion can: the same code
+#: producing different graphs on different hardware. If it matches on another
+#: platform, "seed plus commit reproduces the graph" is a claim we can make about
+#: a benchmark artifact across machines. If it does not, that is a bigger finding
+#: than anything else this script measures, so the script reports it and
+#: CONTINUES rather than aborting.
+CANONICAL_SHA256 = "a19765bd72d351e686d319e7193ef17d80092416c3841464f0d4169efbc61e6e"
+CANONICAL_SEEDS = 24
+
+
+def canonical_spec():
+    return GraphSpec(structures=(StructureSpec(2, 1, 14), StructureSpec(1, 1, 9)),
+                     anchor_rule="degree", gate_prob=0.5, definitional_prob=0.4,
+                     conjunction_prob=0.2, disjunction_prob=0.2,
+                     evidence_depth_tilt=1.5,
+                     definition_cpds=(logical.And, logical.Or, logical.AtLeast,
+                                      logical.AtMost, logical.Exactly))
+
+
+def _fingerprint(spec, seeds):
+    """sha256 over the documents for `seeds`, rejections included as markers."""
+    digest = hashlib.sha256()
+    made = 0
+    for seed in seeds:
+        try:
+            digest.update(to_json(generate(spec, seed=seed)).encode("utf-8"))
+            made += 1
+        except Exception as exc:
+            digest.update(f"ERR{type(exc).__name__}".encode("utf-8"))
+    return digest.hexdigest(), made
+
+
+#: The one float-free precondition. If the spec did not apply at all, the SHAPE is
+#: wrong and the run is pointless; if only the number differs, that is a platform
+#: finding and the run must continue, because a last-digit difference aborting
+#: twelve cells of work would be the expensive kind of caution.
+CELL_ZERO = {"structures": (2, 2, 10), "baseline_range": (0.2, 0.5), "seed": 2,
+             "expected_variables": 21, "expected_edges": 24,
+             "expected_A": 0.4967013976112418}
+
+
+def check_cell_zero():
+    """Shape is a stop; the number is a finding. Returns a record, never raises."""
+    n, m, size = CELL_ZERO["structures"]
+    spec = GraphSpec(structures=(StructureSpec(n, m, size),),
+                     baseline_range=CELL_ZERO["baseline_range"])
+    graph = generate(spec, seed=CELL_ZERO["seed"])
+    variables, edges = len(list(graph.variables)), len(list(graph.edges()))
+    A = graph.hypothesis.posterior().p_true
+    shape_ok = (variables == CELL_ZERO["expected_variables"]
+                and edges == CELL_ZERO["expected_edges"])
+    return {"variables": variables, "edges": edges, "shape_matches": shape_ok,
+            "A": A, "expected_A": CELL_ZERO["expected_A"],
+            "A_delta": abs(A - CELL_ZERO["expected_A"]),
+            "A_exact": A == CELL_ZERO["expected_A"],
+            "stop": not shape_ok,
+            "note": ("Shape mismatch means the spec did not apply: that stops the "
+                     "run. A differing A is a FINDING at any magnitude and never "
+                     "stops it.")}
+
+
+def check_canonical():
+    """The known-answer test. Returns a record; never raises."""
+    got, made = _fingerprint(canonical_spec(), range(CANONICAL_SEEDS))
+    return {"expected_sha256": CANONICAL_SHA256, "observed_sha256": got,
+            "graphs_generated": made, "of_seeds": CANONICAL_SEEDS,
+            "matches": got == CANONICAL_SHA256,
+            "note": ("A mismatch means this platform does not reproduce the "
+                     "reference machine's graphs from the same seed and commit. "
+                     "That is a finding, not a script failure.")}
+
+
+def check_artifact_round_trip(graph_dir, sample=6):
+    """Can the ARTIFACT describe itself to someone who has ONLY the artifact?
+
+    This is the claim that matters and it is not the one the obvious check
+    proves. There are two:
+
+      (i)  seed + commit reproduces the graph          -- generation is reproducible
+      (ii) the RECORDED METADATA ALONE re-derives the spec -- provenance is complete
+
+    A job that regenerates from the spec object it still holds in memory proves
+    only (i), and would pass happily while the written artifacts stayed
+    non-self-describing -- which is the exact condition that made eight committed
+    benchmark graphs irreproducible, except now with a green check beside it.
+
+    So nothing from the generating process is reused here. The file is read off
+    disk, its own `metadata` is handed to `spec_from_metadata`, and the graph is
+    regenerated from that plus the seed the file records. A document that cannot
+    do this is not provenance no matter what it stores.
+    """
+    out = []
+    for path in sorted(graph_dir.glob("seed-*.json"))[:sample]:
+        text = path.read_text(encoding="utf-8")
+        record = {"file": path.name}
+        try:
+            on_disk = json.loads(text)
+            metadata = on_disk["metadata"]
+            spec = spec_from_metadata(metadata)        # only the artifact speaks
+            again = json.loads(to_json(generate(spec, seed=metadata["seed"])))
+            # PARSED VALUES, NEVER BYTES. `again == text` was the first version of
+            # this line and it is wrong on Windows: the file is written through a
+            # text layer that may translate newlines, so the bytes on disk differ
+            # from the bytes in memory while the document is identical. A
+            # byte-comparison would have reported every artifact as irreproducible
+            # on the one platform this is going to run on, and correctly on mine,
+            # which is the worst way for a check to be wrong.
+            record["reproduced"] = again == on_disk
+            if not record["reproduced"]:
+                # localise it: the same graph with a different fingerprint is a
+                # different failure from a different graph.
+                a, b = dict(again), dict(on_disk)
+                a.pop("metadata", None)
+                b.pop("metadata", None)
+                record["graph_identical_metadata_differs"] = a == b
+        except Exception as exc:
+            record["reproduced"] = False
+            record["error"] = f"{type(exc).__name__}: {exc}"
+        out.append(record)
+    return {"sampled": len(out), "all_reproduced": all(r["reproduced"] for r in out),
+            "failures": [r for r in out if not r["reproduced"]],
+            "proves": "metadata alone re-derives the spec (provenance completeness), "
+                      "not merely that the in-memory spec is reusable"}
+
+
+def check_determinism(spec, seeds, out_dir, cell_id):
+    """Assert a cell reproduces, twice over, and report it as a stated fact.
+
+    TWO MECHANISMS, because they fail differently and only one is visible from
+    inside a single process:
+
+    in-process   regenerate the same seeds and compare. Catches state leaking
+                 between graphs -- a module-level cache, a shared RNG.
+    subprocess   regenerate under a DIFFERENT `PYTHONHASHSEED`. This is the only
+                 way to catch an unordered set or dict feeding a draw, because
+                 within one process that order is stable, so a same-process test
+                 agrees with itself while being wrong.
+
+    On the second: nothing unordered feeds a draw in this generator today, and
+    that is a reading of the code rather than a hope -- `Variable.parents` is
+    `tuple(graph._parent_list[id(v)])`, a list in edge-insertion order; the one
+    set in the CPD path holds gate-source ids and is only ever membership-tested;
+    `clusters` and the topology plan are dicts, insertion-ordered. The exception
+    was `definition_cpds` passed as a SET, whose class hashes are id-based: that
+    did move across processes, and is why families are sorted by `__name__`
+    before the draw. Measured here, it diverged in only about one run in five,
+    which is why this samples several hash seeds rather than one.
+    """
+    sample = list(seeds)[:12]
+    first, _ = _fingerprint(spec, sample)
+    second, _ = _fingerprint(spec, sample)
+    record = {"in_process_stable": first == second, "sha256": first,
+              "seeds_sampled": sample}
+
+    script = pathlib.Path(__file__).resolve()
+    observed = {}
+    for hash_seed in ("0", "1", "random"):
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(script), "--fingerprint-only",
+                 "--only", cell_id, "--seeds", str(len(sample)),
+                 "--out", str(out_dir)],
+                capture_output=True, text=True, timeout=600,
+                env={**os.environ, "PYTHONHASHSEED": hash_seed})
+            observed[hash_seed] = (proc.stdout.strip().splitlines() or [""])[-1]
+        except Exception as exc:
+            observed[hash_seed] = f"ERR {type(exc).__name__}: {exc}"
+    record["subprocess_sha256"] = observed
+    record["cross_process_stable"] = all(v == first for v in observed.values())
+    record["stable"] = record["in_process_stable"] and record["cross_process_stable"]
+    return record
 
 #: The shape dial crossed with the knob that turned out to govern depth. The rest
 #: of the spec is held fixed so the two axes are the only thing moving.
 ANCHOR_RULES = ("uniform", "recent", "degree")
 WEIGHT_RANGES = ((0.5, 4.0), (2.0, 6.0), (4.0, 8.0), (8.0, 12.0))
+
+#: THE THIRD AXIS, AND THE YIELD QUESTION CANNOT BE ANSWERED WITHOUT IT.
+#: `baseline_range` is the dial that moves A; `prior_range` -- the obvious one,
+#: named after the thing you want to change -- is nearly inert, moving median A
+#: from 0.216 to 0.236 across its whole plausible span. At the library default
+#: (0.02, 0.3) the generator sits in a degenerate region: median A 0.216 and not
+#: one graph in forty within 0.05 of a coin flip. A grid that held it at the
+#: default would measure the yield of a region nobody should generate in and
+#: report it as the generator's yield.
+BASELINE_RANGES = ((0.02, 0.3), (0.2, 0.5))
 
 #: A baseline at 0.02 carries only 5.63 bits, so the stronger weight ranges need a
 #: lower anchor floor or `GraphSpec` rejects them outright. Each weight range gets
@@ -71,16 +270,18 @@ def cell_specs():
     out = []
     for rule in ANCHOR_RULES:
         for lo, hi in WEIGHT_RANGES:
-            cid = f"{rule}-w{lo:g}-{hi:g}".replace(".", "p")
-            out.append((cid, GraphSpec(
-                structures=(StructureSpec(2, 1, 12), StructureSpec(1, 1, 8)),
-                anchor_rule=rule,
-                weight_bits_range=(lo, hi),
-                evidence_weight_bits_range=(lo, hi),
-                evidence_baseline_range=_evidence_floor(hi),
-                gate_prob=0.3,
-                definitional_prob=0.25,
-            )))
+            for blo, bhi in BASELINE_RANGES:
+                cid = (f"{rule}-w{lo:g}-{hi:g}-b{blo:g}-{bhi:g}").replace(".", "p")
+                out.append((cid, GraphSpec(
+                    structures=(StructureSpec(2, 1, 12), StructureSpec(1, 1, 8)),
+                    anchor_rule=rule,
+                    weight_bits_range=(lo, hi),
+                    evidence_weight_bits_range=(lo, hi),
+                    evidence_baseline_range=_evidence_floor(hi),
+                    baseline_range=(blo, bhi),
+                    gate_prob=0.3,
+                    definitional_prob=0.25,
+                )))
     return out
 
 
@@ -265,7 +466,10 @@ def run_cell(cid, spec, seeds, env_factory, graph_dir=None):
             # the seed IS the index, and no colon goes in a filename: the Windows
             # checkout has already been broken once by one.
             path = graph_dir / f"seed-{seed:06d}.json"
-            path.write_text(to_json(graph), encoding="utf-8")
+            # newline="" so the bytes written are the bytes produced, on every
+            # platform. Without it Python's text layer turns "\n" into "\r\n" on
+            # Windows and a benchmark artifact's sha depends on where it was made.
+            path.write_text(to_json(graph), encoding="utf-8", newline="")
             rec["graph_file"] = f"graphs/{cid}/{path.name}"
         graphs.append(rec)
 
@@ -292,6 +496,21 @@ def run_cell(cid, spec, seeds, env_factory, graph_dir=None):
             "n": len(A),
             "mean": statistics.mean(A) if A else None,
             "median": statistics.median(A) if A else None,
+            # THE MEDIAN ALONE RECOMMENDS THE WRONG WEIGHT BAND. Raising
+            # `weight_bits_range` walks the median toward 0.5 while EMPTYING the
+            # centre: measured at (4.0, 8.0) the median improved to 0.375 and the
+            # count within 0.10 of a coin flip fell to 1 in 40, because strong
+            # links make near-deterministic graphs whose mass sits at both ends.
+            # So the band fractions and the tail fraction ship beside the median,
+            # and a reader who takes only the median is misled by this file.
+            "within_0p05_of_half": (sum(1 for a in A if abs(a - 0.5) <= 0.05)
+                                    / len(A)) if A else None,
+            "within_0p10_of_half": (sum(1 for a in A if abs(a - 0.5) <= 0.10)
+                                    / len(A)) if A else None,
+            "within_0p20_of_half": (sum(1 for a in A if abs(a - 0.5) <= 0.20)
+                                    / len(A)) if A else None,
+            "in_tails_beyond_0p9": (sum(1 for a in A if a < 0.1 or a > 0.9)
+                                    / len(A)) if A else None,
             "deciles": [round(v, 6) for v in _quantiles(A, 10)] if len(A) > 10 else None,
             "values": [round(v, 6) for v in A],
         },
@@ -353,8 +572,19 @@ def main(argv=None):
     seeds = list(range(args.seed_start, args.seed_start + args.seeds))
     factory, skip_reason = _env_factory()
 
+    zero = check_cell_zero()
+    print(f"cell-0 shape: {zero['variables']} vars, {zero['edges']} edges "
+          f"({'as expected' if zero['shape_matches'] else 'WRONG -- STOPPING'})")
+    print(f"cell-0 A: {zero['A']!r} vs expected {zero['expected_A']!r}"
+          f"  delta {zero['A_delta']:.3e}"
+          f"{'  (exact)' if zero['A_exact'] else '  <- A FINDING, not a failure'}")
+    if zero["stop"]:
+        print("the spec did not apply, so nothing downstream would mean anything.")
+        return 2
+
     manifest = {
         "ratio": RATIO,
+        "cell_zero": zero,
         "item_unit": "one grid cell = one (anchor_rule, weight_bits_range) pair",
         "generator": _gen._generator_fingerprint(),
         "probability_flow_version": pf.__version__,
@@ -391,6 +621,9 @@ def main(argv=None):
         gdir = None if args.no_graphs else (out / "graphs" / cid)
         result = run_cell(cid, spec, seeds, factory, gdir)
         result["determinism"] = check_determinism(spec, seeds, out, cid)
+        result["artifact_round_trip"] = (
+            check_artifact_round_trip(gdir) if gdir is not None else
+            {"skipped": "--no-graphs: there is no artifact to round-trip"})
         path.write_text(json.dumps(result, indent=1))
         w = result["weights_current"]
         print(f"cell {done} of {len(cells)}: {cid}  "
@@ -400,6 +633,7 @@ def main(argv=None):
               f"legal-fail {len(result['checks']['reveal_legal_failures'])}  "
               f"inv-fail {len(result['checks']['invariant_failures'])}  "
               f"deterministic {result['determinism']['stable']}  "
+              f"self-describing {result['artifact_round_trip'].get('all_reproduced')}  "
               f"{time.time() - t0:.0f}s")
         if result["prefix_arm_drift_warning"]:
             print("  WARNING:", result["prefix_arm_drift_warning"])
@@ -429,9 +663,10 @@ def _write_summary(out):
                  + (" (PARTIAL RUN)" if len(rows) < len(cell_specs()) else ""))
     if graphs_total:
         per_1000 = bytes_total / graphs_total * 1000 / 1e6
-        lines.append(f"artifact size: {bytes_total/1e6:.1f} MB for {graphs_total} "
-                     f"graphs = {per_1000:.0f} MB per 1000 graphs (records only; "
-                     f"the graphs themselves are not written)")
+        lines.append(f"artifact size: {per_1000:.0f} MB per 1000 graphs of "
+                     f"document text, measured over {graphs_total} graphs. With the "
+                     f"per-cell records alongside, a 12,000-graph run measured 315 "
+                     f"MB on disk.")
     lines += ["", "YIELD -- distribution of A = P(hypothesis). No band asserted.", ""]
     if allA:
         q = _quantiles(allA, 10)
@@ -440,17 +675,20 @@ def _write_summary(out):
         for half in (0.05, 0.10, 0.20):
             frac = sum(1 for a in allA if abs(a - 0.5) <= half) / len(allA)
             lines.append(f"  |A - 0.5| <= {half:.2f}: {frac:6.1%}")
-    lines += ["", f"{'cell':<22} {'gen':>5} {'A med':>7} {'pin now':>8} "
-                  f"{'pin pre':>8} {'sup/opp now':>12} {'sup/opp pre':>12} {'top8 now':>9}"]
+    lines += ["", "READ THE BAND COLUMNS, NOT THE MEDIAN. A median walking toward",
+              "0.5 while <0.10 falls is a distribution emptying its centre, which",
+              "is a worse benchmark and not a better one.", "",
+              f"{'cell':<30} {'gen':>4} {'A med':>6} {'<0.05':>6} {'<0.10':>6} "
+              f"{'tails':>6} {'pin now':>8} {'pin pre':>8} {'s/o now':>8} {'s/o pre':>8}"]
     for c in rows:
-        w, p = c["weights_current"], c["weights_prefix"]
+        w, p, y = c["weights_current"], c["weights_prefix"], c["yield_A"]
         lines.append(
-            f"{c['cell_id']:<22} {c['n_generated']:>5} "
-            f"{c['yield_A']['median']:>7.3f} "
+            f"{c['cell_id']:<30} {c['n_generated']:>4} "
+            f"{y['median']:>6.3f} {y['within_0p05_of_half']:>5.0%} "
+            f"{y['within_0p10_of_half']:>5.0%} {y['in_tails_beyond_0p9']:>5.0%} "
             f"{w.get('pinned_fraction', 0):>7.1%} {p.get('pinned_fraction', 0):>7.1%} "
-            f"{_fmt(w.get('support_over_oppose')):>12} "
-            f"{_fmt(p.get('support_over_oppose')):>12} "
-            f"{_fmt(w.get('top_eighth_share_of_support')):>9}")
+            f"{_fmt(w.get('support_over_oppose')):>8} "
+            f"{_fmt(p.get('support_over_oppose')):>8}")
     lines += ["", "CHECKS", ""]
     lines.append(f"  check_reveal_legal failures: {len(legal_fail)}"
                  + (f"  {legal_fail[:20]}" if legal_fail else ""))
@@ -458,6 +696,11 @@ def _write_summary(out):
                  f"{len(inv_fail)} failed" + (f"  {inv_fail[:20]}" if inv_fail else ""))
     nondet = [c["cell_id"] for c in rows
               if c.get("determinism") and not c["determinism"]["stable"]]
+    rt = [c["cell_id"] for c in rows
+          if (c.get("artifact_round_trip") or {}).get("all_reproduced") is False]
+    lines.append(f"  artifact round trip (metadata ALONE re-derives the spec): "
+                 f"{len(rows) - len(rt)} of {len(rows)} cells"
+                 + (f"  FAILED: {rt}" if rt else ""))
     lines.append(f"  determinism (in-process AND across PYTHONHASHSEED): "
                  f"{len(rows) - len(nondet)} of {len(rows)} cells stable"
                  + (f"  NOT STABLE: {nondet}" if nondet else ""))
