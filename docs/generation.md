@@ -824,55 +824,147 @@ benchmark item.**
 with `evidence_observed=True` and `p_evidence_against=0.5`, every instrument reads
 true while 51% of them argue *against* their parent.
 
-### 7.3.3 Evidence strength by depth — the knob works, the interpretation does not
+### 7.3.3 Evidence strength by depth, and where the depth limit actually comes from
 
 *Alex, 2026-10-23, naming one of two structures he wants: "a situation where all
 the strongest evidence is on the leaves, and they have to get all the way down to
-the leaf nodes to reveal it."* `evidence_depth_tilt` delivers the first half of
-that sentence and **not the second**, and the gap is worth more than the knob.
+the leaf nodes to reveal it."* `evidence_depth_tilt` delivers the layout. Whether
+it delivers the debate depends entirely on `weight_bits_range`, which is the
+correction in this section.
 
-**What it does.** Centred on the middle depth, so it redistributes rather than
-inflates. Measured over 100 graphs per setting:
+**What the knob does.** Centred on the middle depth, so it redistributes rather
+than inflates. Re-measured 2026-10-26, after the evidence pair was fixed (§7.3.4)
+so the tilt moves the weight instead of the anchor, over 120 graphs per setting:
 
       tilt   |bits| shallow   |bits| deep   ratio
-      0.0         1.98             1.95      0.99
-      1.0         1.67             2.45      1.47
-      3.0         1.20             3.45      2.87
+      0.0         2.24             2.17      0.97
+      1.0         1.98             2.76      1.40
+      3.0         1.54             3.90      2.53
+      5.0         1.25             4.77      3.81
 
 Shallow evidence gets weaker by as much as deep gets stronger. An **uncentred**
 first attempt raised everything — shallow went 1.86 → 3.57 alongside deep — which
 is a volume knob wearing a layout knob's name, and it is why this one is centred.
+It used to reach only 1.58 at tilt 5 because it worked by moving `p_if_not` to lift
+the clipping ceiling; now that the weight is sovereign it moves the weight directly.
 
-**It works through the baseline, not the bits.** `p_if` cannot exceed 0.99, so the
-achievable strength is `log2(0.99 / p_if_not)` — between 1.5 and 5.6 bits at the
-shipped baseline range. **40% of evidence draws are already clipped by that
-ceiling** (mean requested 2.25 bits, mean realised 1.88), so tilting the bits
-alone would mostly have done nothing. This is the "separate probability control"
-Chatrik identified as missing, and the ceiling is the reason it has to exist.
+#### The correction: it is our weight range, not the format
 
-**Now the part that matters. Influence on H decays about fivefold per hop,** with
-evidence strength held constant at ~2 bits at every depth:
+An earlier version of this section said strong leaf evidence is *irrelevant*
+evidence and that depth "cannot be bought with evidence strength, since each hop
+costs roughly 2.5 bits while the ceiling caps evidence at 5.6." **The second
+clause is wrong, and the first is true only of the weights we ship.** The manager
+tested the claim independently and found depth-4 evidence swinging H by 0.50 at 8
+to 12 bits per link; this is my own replication, on a lone chain of symmetric
+links with one piece of evidence at depth d, `|ΔP(H)|`:
 
-      depth from H    mean |bits|    mean |ΔP(H)|    relative
-           1              2.01          0.0295         1.00
-           2              1.96          0.0054         0.18
-           3              1.99          0.0011         0.04
-           4              1.96          0.0002         0.01
-           5              1.98          0.0000         0.00
+      bits per link      d1      d2      d4      d6
+           1.0         0.067   0.011   0.000   0.000
+           2.0         0.130   0.043   0.005   0.001
+           4.0         0.233   0.140   0.050   0.018
+           8.0         0.343   0.303   0.236   0.184
+          12.0         0.377   0.365   0.343   0.322
 
-So **strong leaf evidence is irrelevant evidence, not deferred evidence.** Putting
-the strength on the leaves does not make a debater work to reach a payoff; it
-makes the payoff vanish. Under an H-outward reveal order the last third of reveals
-carries 1–2% of the total movement, and the tilt does not change that.
+At 12 bits a hop costs almost nothing and depth 6 still moves H by 0.32. The
+formalism reaches deep evidence perfectly well. **`weight_bits_range = (0.5, 4.0)`
+does not**, and that is a parameter we chose.
 
-Raising the internal edge weights makes the chain more conductive but does not
-rescue it — decay slows from about sixfold to about threefold per hop, leaving
-depth 4 at 3% of depth 1. And it cannot be bought with evidence strength either,
-since each hop costs roughly 2.5 bits while the ceiling caps evidence at 5.6.
+#### Which of the two limits binds: the ceiling or the link weight
 
-**Use the knob for the layout, which is a real and controllable fact about the
-graph. Do not attach the debate interpretation to it** without measuring the
-trajectory, because on these graph families it does not follow.
+The live question the manager put next to this. Separating them needs a third
+row — the deep node **pinned true**, which is the most any evidence could ever
+achieve — against the strongest pair the format allows (`p_if_not = 0.001`, 9.95
+bits) and against a shipped draw:
+
+      bits/link   mode           d1      d2      d4      d6
+         2.0      pinned        0.167   0.056   0.006   0.001
+         2.0      best legal    0.166   0.055   0.006   0.001
+         2.0      shipped       0.109   0.036   0.004   0.000
+
+        12.0      pinned        0.485   0.470   0.441   0.415
+        12.0      best legal    0.484   0.469   0.440   0.414
+        12.0      shipped       0.316   0.307   0.288   0.271
+
+**The ceiling costs nothing.** "Best legal" matches "pinned" to three decimals at
+every depth and every link weight: evidence at 9.95 bits is already
+indistinguishable from certainty, so raising the ceiling would buy exactly zero
+depth. And **shipped evidence loses a constant factor, not a depth-dependent
+one** — 0.65 of the structural maximum at 2 bits and depth 1, and 0.65 of it at 12
+bits and depth 6. Evidence strength is a uniform multiplier on the whole graph.
+
+So the decomposition is clean, and it is one-sided: **the depth limit is the link
+weight range, essentially in full.** Evidence strength scales the answer; only
+`weight_bits_range` changes its shape across depth.
+
+What still stands from the earlier measurement: at the **shipped** weights,
+influence decays about fivefold per hop, depth 4 lands at 1–3% of depth 1, and an
+H-outward reveal order puts 1–2% of total movement in the last third of reveals.
+That is a true description of the graphs we have been generating. It is not a
+property of the representation, and the fix is a knob, not a redesign.
+
+**Use the tilt for the layout, which is a real and controllable fact about the
+graph. To make deep evidence matter, raise `weight_bits_range`** — 8 bits per link
+is where depth 4 stops being noise. Whether graphs that conductive are good
+debates is a separate question, and unmeasured: a chain at 12 bits is nearly a
+copy wire, so every node in it says almost the same thing.
+
+### 7.3.4 The evidence pair: the weight is drawn first
+
+**A knob whose stated range is not the range it produces is a defect.** This one
+was, until 2026-10-26, and every graph generated before then carries it.
+
+`p_if = p_if_not * 2**bits` has to stay a probability, so the two evidence knobs
+are not independent: an anchor of 0.35 can carry at most `log2(0.99/0.35)` = 1.5
+bits, and the floor of `evidence_baseline_range` sets the best case at
+`log2(0.99/0.02)` = 5.63. The original code drew the anchor first and then capped
+the weight to fit. Measured over 8000 draws from a two-structure spec:
+
+      requested |bits|   clipped   mean bits lost
+        0.50 - 0.85        0.0%         0.00
+        1.24 - 1.59        0.8%         0.00
+        1.92 - 2.28       34.8%         0.12
+        2.62 - 2.95       63.8%         0.45
+        3.31 - 3.65       78.2%         0.91
+        3.65 - 4.00       86.5%         1.26
+
+**The clipping is not uniform, and not even-handed.** It is monotone in the
+strength requested: nothing in the bottom two deciles, 86.5% of the top one, which
+means the generator was systematically flattening exactly the high-information
+nodes that make a debate worth having. And it could only ever bite a **positive**
+draw — a negative weight shrinks `p_if`, so it is always legal. Clip rate was
+40.4% on supporting evidence and **0.0% on opposing evidence**. So:
+
+- the realised weight distribution piled up at 1.5–2.0 bits (32.8% of supporting
+  draws) with the top eighth stripped to 3.0%, where log-uniform wants an eighth;
+- 30.3% of all evidence sat at `p_if` = 0.99 exactly, a ridge rather than a tail;
+- `p_evidence_against` is documented as how **often** evidence opposes its parent,
+  but it also controlled how **strongly**: support came out 16% weaker than
+  opposition (1.89 against 2.25 mean bits) in every graph we had generated.
+
+**The fix is an order swap: the weight is drawn first and the anchor second,** from
+the part of `evidence_baseline_range` that can carry the weight already drawn.
+Both knobs then mean what they say — the weight keeps its exact stated
+distribution, the anchor stays inside its stated range — and the realised
+histogram is flat to within 1.2 points across the range. The price is that the two
+become **dependent**: mean `p_if_not` falls 0.189 → 0.054 across the weight
+quartiles. That is not a distortion to apologise for. A low false-positive rate is
+what makes a piece of evidence strong; the independent draw was the incoherent
+version, and the clip was it failing loudly enough to measure.
+
+The feasibility condition is now a **spec error** rather than a silent cap:
+`evidence_weight_bits_range` may not top out at or above `log2(0.99 / lo)` for the
+floor `lo` of `evidence_baseline_range`. It is a trade, not a wall at 5.63 bits —
+`evidence_baseline_range = (0.001, 0.05)` carries 8 bits fine. The one place a
+weight still gives way is `evidence_depth_tilt`, which can ask for more than any
+anchor in range can carry; that clamp is at the validated ceiling and documented
+in `_evidence_pair`.
+
+**This changes every generated document.** The draw order moved, so the RNG stream
+moved, and a given seed no longer produces the graph it produced last week. Nine
+tests in `tests/test_generation_evidence.py` hold the new guarantees; three of them
+fail against the old draw, the sharpest being that no evidence node may sit at
+`p_if` = 0.99. There was no test file for generation's evidence at all before this,
+which is how a knob got to lie for three weeks.
 
 ### 7.4 The ground-truth world, and why it is not in the document
 

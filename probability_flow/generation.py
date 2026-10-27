@@ -186,12 +186,20 @@ class GraphSpec:
     #: than deferred evidence.
     evidence_depth_tilt: float = 0.0
 
-    #: Virtual evidence, named to match the ordinary-node pair above: the
-    #: baseline sets the scale (it is P(observation | node false), so the largest
-    #: reachable LR is 1/baseline), and the weight range sets the log-LR.
+    #: Virtual evidence, named to match the ordinary-node pair above. The
+    #: baseline is P(observation | node false) and the weight range is the
+    #: log-LR, in bits. THE TWO ARE NOT INDEPENDENT: `p_if = baseline * 2**bits`
+    #: must stay a probability, so the weight ceiling and the baseline FLOOR
+    #: trade against each other (0.02 carries 5.63 bits; 0.001 carries 9.95).
+    #: `__post_init__` rejects a pair that cannot both hold rather than quietly
+    #: capping the weight, and `_evidence_pair` draws the weight first so this
+    #: range is the range you get. See docs/generation.md §7.3.4.
     evidence_baseline_range: tuple[float, float] = (0.02, 0.35)
     evidence_weight_bits_range: tuple[float, float] = (0.5, 4.0)
-    p_evidence_against: float = 0.25   #: P(observing it LOWERS its parent)
+    #: How OFTEN evidence lowers its parent, and only that -- opposing evidence
+    #: is drawn at the same strength as supporting evidence. It used to be
+    #: stronger, because only supporting draws could be clipped (§7.3.4).
+    p_evidence_against: float = 0.25
 
     hypothesis_name: str = "H"
     max_attempts: int = 200
@@ -248,6 +256,24 @@ class GraphSpec:
                     )
             if sum(self.definition_cpds.values()) <= 0:
                 raise ValueError("definition_cpds weights sum to zero")
+
+        # `p_if = p_if_not * 2**bits` must stay a probability, so the evidence
+        # weight range and the evidence baseline range are not independent: the
+        # weakest anchor the spec admits has to be able to carry the strongest
+        # weight it admits. This used to be enforced by silently capping the
+        # weight, which made `evidence_weight_bits_range` a range the generator
+        # did not produce. It is a spec error now.
+        lo_anchor = self.evidence_baseline_range[0]
+        max_bits = self.evidence_weight_bits_range[1]
+        reachable = math.log2(0.99 / lo_anchor)
+        if max_bits >= reachable:
+            raise ValueError(
+                f"evidence_weight_bits_range tops out at {max_bits:.2f} bits, but "
+                f"an anchor of {lo_anchor:g} can carry at most "
+                f"{reachable:.2f} bits (p_if would exceed 0.99). Either lower the "
+                f"weight ceiling below {reachable:.2f}, or lower the bottom of "
+                f"evidence_baseline_range to {0.99 / 2.0 ** max_bits:.2g} or less."
+            )
 
 
 # --------------------------------------------------------------------------
@@ -448,23 +474,48 @@ def _log_uniform_bits(rng, lo, hi, p_negative):
 def _evidence_pair(rng, spec, depth_fraction=0.0):
     """`(p_if, p_if_not)` for one virtual-evidence node.
 
-    A false-positive anchor plus a log-uniform weight, per Q2. The weight may be
+    A log-uniform weight plus a false-positive anchor, per Q2. The weight may be
     negative, so observing the evidence may LOWER its parent -- a benchmark in
     which every observation supports its parent is structurally easier than real
     argument. `p_if_not` is never 0: deterministic virtual evidence is forbidden
     outright, and an epsilon decorates cleanly where a zero does not.
+
+    THE WEIGHT IS DRAWN FIRST AND THE ANCHOR SECOND, and that order is the whole
+    design. `p_if = p_if_not * 2**bits` has to stay a probability, so the pair is
+    constrained: an anchor of 0.35 cannot carry more than log2(0.99/0.35) = 1.5
+    bits. Drawing the anchor first and then capping the weight to fit -- which is
+    what this did until 2026-10-26 -- silently rewrites the weight, and not
+    evenly: it never touches a negative draw (those shrink `p_if`, so they are
+    always legal) and it took 1.26 bits off the strongest supporting decile. The
+    generator asked for symmetric strength and delivered support 16% weaker than
+    opposition, in every graph we had generated.
+
+    So instead the weight is sovereign and the ANCHOR gives way: it is drawn from
+    the part of `evidence_baseline_range` that can carry the weight already
+    drawn. Both knobs then mean what they say -- the weight keeps its exact
+    stated distribution, the anchor stays inside its stated range -- at the price
+    of making the two DEPENDENT: strong evidence gets a low false-positive rate.
+    That is not a distortion to apologise for. A low false-positive rate is what
+    makes evidence strong; the independent draw was the incoherent version.
+
+    `GraphSpec.__post_init__` rejects a spec whose ranges cannot be satisfied, so
+    there is no silent fallback left here.
     """
-    p_if_not = rng.uniform(*spec.evidence_baseline_range)
     bits = _log_uniform_bits(rng, *spec.evidence_weight_bits_range,
                              p_negative=spec.p_evidence_against)
+    lo, hi = spec.evidence_baseline_range
     if spec.evidence_depth_tilt:
         # centred on the middle depth, so this redistributes rather than inflates
         offset = 2.0 * spec.evidence_depth_tilt * (depth_fraction - 0.5)
-        p_if_not = min(max(p_if_not * 2.0 ** -offset, 1e-4), 0.45)
         bits = math.copysign(max(abs(bits) + offset, 0.05), bits)
-    ceiling = math.log2(0.99 / p_if_not)
-    p_if = p_if_not * 2.0 ** min(bits, ceiling)
-    return min(p_if, 0.99), p_if_not
+        # the tilt can ask for more than ANY anchor in range can carry; that is
+        # the one place a weight still gives way, and only above the validated
+        # ceiling that `evidence_weight_bits_range` alone is held to.
+        bits = min(bits, math.log2(0.99 / lo)) if bits > 0 else bits
+    if bits > 0.0:
+        hi = min(hi, 0.99 / 2.0 ** bits)
+    p_if_not = rng.uniform(lo, hi)
+    return p_if_not * 2.0 ** bits, p_if_not
 
 
 def _plan_topology(spec, rng):

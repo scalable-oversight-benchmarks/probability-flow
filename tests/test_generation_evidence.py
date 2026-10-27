@@ -1,0 +1,138 @@
+"""The generator's evidence knobs have to produce the ranges they state.
+
+Written 2026-10-26, after `evidence_weight_bits_range` turned out to be a range
+the generator did not produce. `p_if = p_if_not * 2**bits` must stay a
+probability, and the old code resolved that by capping the WEIGHT once the
+anchor was already drawn -- so a stated range of 0.5 to 4.0 bits delivered a
+realised distribution piled up at 1.5 to 2.0, with 30.3% of all draws sitting
+exactly on the ceiling. It was not even-handed: a negative draw shrinks `p_if`
+and so is always legal, meaning only SUPPORTING evidence was ever weakened. The
+generator asked for symmetric strength and delivered support 16% weaker than
+opposition, in every graph that had ever been generated, and no test here
+noticed because this file did not exist.
+
+These are distribution tests over a few hundred graphs, not unit tests. They are
+the only kind that can catch this class of bug: every individual document the
+old code produced was perfectly well-formed.
+"""
+
+import math
+import statistics
+
+import pytest
+
+import probability_flow as pf
+from probability_flow.generation import GraphSpec, StructureSpec, generate
+
+SPEC = GraphSpec(structures=(StructureSpec(2, 1, 12), StructureSpec(1, 1, 8)))
+
+
+def _evidence(spec=SPEC, seeds=range(250)):
+    """(bits, p_if_not) for every virtual-evidence node over many graphs."""
+    out = []
+    for seed in seeds:
+        try:
+            graph = generate(spec, seed=seed)
+        except RuntimeError:          # rejection sampling gave up; fine
+            continue
+        out += [(math.log2(v.p_if / v.p_if_not), v.p_if_not)
+                for v in graph.variables if isinstance(v, pf.Evidence)]
+    assert out, "no evidence generated, so this file proves nothing"
+    return out
+
+
+def test_no_evidence_sits_pinned_at_the_ceiling():
+    """The clip's fingerprint, and the sharpest test in this file.
+
+    Capping the weight at log2(0.99/p_if_not) puts `p_if` at EXACTLY 0.99 -- so
+    the old behaviour is visible as a spike of evidence nodes all sharing one
+    `p_if`, 30.3% of every draw. Nothing else in the generator can produce that.
+    The distribution tests below are the ones that say the realised strengths
+    are right; this one says the mechanism is gone.
+    """
+    pinned = [a * 2.0 ** b for b, a in _evidence()]
+    at_ceiling = sum(1 for p in pinned if p > 0.9899)
+    assert at_ceiling == 0, (
+        f"{at_ceiling} of {len(pinned)} evidence nodes have p_if at 0.99; the "
+        "weight is being capped to fit the anchor again"
+    )
+
+
+def test_realised_weights_span_the_stated_range():
+    bits = [abs(b) for b, _ in _evidence()]
+    lo, hi = SPEC.evidence_weight_bits_range
+    assert min(bits) >= lo - 1e-9
+    assert max(bits) <= hi + 1e-9
+    # A weak guard on its own: the old clip still let the occasional draw reach
+    # 4.00 bits, whenever its anchor happened to be low enough to carry it. It
+    # is here to catch a range that is wrong outright, not the clip.
+    assert max(bits) > hi - 0.05
+
+
+def test_anchors_stay_inside_the_stated_range():
+    anchors = [a for _, a in _evidence()]
+    lo, hi = SPEC.evidence_baseline_range
+    assert lo - 1e-9 <= min(anchors) and max(anchors) <= hi + 1e-9
+
+
+def test_p_if_is_always_a_probability():
+    for bits, anchor in _evidence():
+        assert 0.0 < anchor * 2.0 ** bits < 1.0
+
+
+def test_support_and_opposition_are_equally_strong():
+    """The asymmetry test. p_evidence_against only says how OFTEN evidence
+    opposes its parent, never how WEAKLY -- so the two must match in mean."""
+    bits = [b for b, _ in _evidence()]
+    pos = [b for b in bits if b > 0]
+    neg = [-b for b in bits if b < 0]
+    assert len(pos) > 200 and len(neg) > 200
+    ratio = statistics.mean(pos) / statistics.mean(neg)
+    assert 0.92 < ratio < 1.08, (
+        f"supporting evidence averages {statistics.mean(pos):.2f} bits against "
+        f"{statistics.mean(neg):.2f} opposing (ratio {ratio:.2f})"
+    )
+
+
+def test_strong_weights_are_not_rarer_than_weak_ones():
+    """The weight is log-uniform, so each half of the log range gets about half
+    the draws. The clip used to strip the top: 3.5-4.0 bits held 3.0% of
+    supporting draws where it should hold about an eighth."""
+    pos = sorted(b for b, _ in _evidence() if b > 0)
+    lo, hi = SPEC.evidence_weight_bits_range
+    top = sum(1 for b in pos if b > lo + 0.875 * (hi - lo)) / len(pos)
+    assert top > 0.09, f"top eighth of the weight range holds only {top:.1%} of draws"
+
+
+def test_a_spec_whose_ranges_cannot_both_hold_is_rejected():
+    """An anchor of 0.02 carries at most log2(0.99/0.02) = 5.63 bits. Asking for
+    8 used to silently give 5.63; it is a spec error now."""
+    with pytest.raises(ValueError, match="can carry at most"):
+        GraphSpec(structures=(StructureSpec(1, 1, 6),),
+                  evidence_weight_bits_range=(0.5, 8.0))
+    # and the message says how to fix it, in both directions
+    with pytest.raises(ValueError, match="evidence_baseline_range"):
+        GraphSpec(structures=(StructureSpec(1, 1, 6),),
+                  evidence_weight_bits_range=(0.5, 8.0))
+
+
+def test_a_loose_anchor_floor_buys_a_higher_weight_ceiling():
+    """The feasibility condition is a real trade, not a hard wall at 5.63."""
+    spec = GraphSpec(structures=(StructureSpec(1, 1, 8),),
+                     evidence_baseline_range=(0.001, 0.05),
+                     evidence_weight_bits_range=(0.5, 8.0))
+    bits = [abs(b) for b, _ in _evidence(spec, range(80))]
+    assert max(bits) > 7.5
+
+
+def test_strength_and_false_positive_rate_move_together():
+    """The fix makes the pair DEPENDENT, which is the substantive claim it
+    rests on: strong evidence is evidence with a low false-positive rate."""
+    pairs = sorted((b, a) for b, a in _evidence() if b > 0)
+    half = len(pairs) // 2
+    weak = statistics.mean(a for _, a in pairs[:half])
+    strong = statistics.mean(a for _, a in pairs[half:])
+    assert strong < weak * 0.75, (
+        f"anchors average {weak:.3f} under weak evidence and {strong:.3f} under "
+        "strong; they should fall as the weight rises"
+    )
