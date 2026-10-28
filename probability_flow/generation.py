@@ -231,8 +231,12 @@ class GraphSpec:
     # definitional_prob 0.9, and 0 of 60 in each of 24 grid cells. The entire
     # observed rejection rate, 3 of 24 canonical seeds, was that one bug.
     #
-    # Wiring it would also have changed which graph a seed produces, nine days
-    # before a freeze, with 4,800 generated graphs whose seeds are their index.
+    # Wiring it would also have changed which graph a seed produces, and 4,800
+    # generated graphs use their seed as their index. (An earlier version of this
+    # comment put that cost "nine days before a freeze". There is no such
+    # deadline -- it was withdrawn on 2026-10-27 as never having been stated --
+    # and citing it made a measured decision look like a rushed one. The 0-of-300
+    # measurement above is the whole reason; the churn is just a cost.)
     # Batch-level rejection is already handled: `generate_batch(on_failure=...)`.
     #
     # A control that cannot act is indistinguishable from one that acted and did
