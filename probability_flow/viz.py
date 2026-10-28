@@ -240,6 +240,51 @@ def text_width(s: str, size: float) -> float:
     return _WCACHE[key]
 
 
+def _axes_scale(ax, data_w, data_h):
+    """Real inches per data unit, for a drawing the caller gave an axes to.
+
+    THE LAYOUT IS COMPUTED IN INCHES AND TEXT IS DRAWN IN POINTS, and only one
+    of those two follows the axes. When `render` owns the figure the figsize IS
+    the layout extent, so the ratio is exactly 1 and this changes nothing. When a
+    caller composes panels it is not: a 18.6 inch drawing in a 6.9 inch panel has
+    its boxes scaled to 0.37 of their size while every label stays the size it
+    was, which is how a figure comes out with sentences three times wider than
+    the nodes they belong to.
+
+    Taken from the axes' ALLOTTED CELL rather than its drawn extent, because
+    `adjustable="box"` shrinks the drawn extent at draw time and the value is
+    needed before anything is drawn.
+    """
+    fig_w, fig_h = ax.figure.get_size_inches()
+    cell = ax.get_position()
+    return min((cell.width * fig_w) / max(data_w, 1e-9),
+               (cell.height * fig_h) / max(data_h, 1e-9))
+
+
+def _fit_lines(lines, avail_w, avail_h, size):
+    """Truncate wrapped label lines to a box, in real inches.
+
+    Only ever bites when the font has hit `min_fontsize` and so is larger than
+    the drawing's own scale, which is the one case where the layout's promise
+    that a label fits its box no longer holds.
+    """
+    lineh = size * LINEH_FACTOR / 72.0
+    keep = max(1, int(avail_h / lineh + 1e-9)) if lineh else len(lines)
+    out, clipped = [], len(lines) > keep
+    for line in lines[:keep]:
+        if text_width(line, size) <= avail_w:
+            out.append(line)
+            continue
+        lo = line
+        while lo and text_width(lo + "\u2026", size) > avail_w:
+            lo = lo[:-1]
+        out.append((lo + "\u2026") if lo else "\u2026")
+        clipped = True
+    if clipped and out:
+        out[-1] = out[-1] if out[-1].endswith("\u2026") else out[-1] + "\u2026"
+    return out
+
+
 def _reads_as_a_title(s) -> bool:
     """Whether a string is a NAME or a HANDLE.
 
@@ -318,6 +363,10 @@ class Style:
                                    # -- 0.68 on the generator notebook's graph --
                                    # and 37% of that figure was empty.
     fontsize: float = 9.0
+    #: Points below which text stops shrinking to fit a caller's axes. Past this
+    #: the label is truncated instead, because a drawing of 3pt text is not a
+    #: smaller drawing, it is an unreadable one.
+    min_fontsize: float = 4.5
     #: The SHAPE of a constitutive edge: how many strands and whether they are
     #: dotted. "double" reads as "=", which is identity rather than influence.
     constitutive: str = "double"   # double | triple | dotted | double-dotted
@@ -1680,9 +1729,34 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     # premise is false for exactly the callers who compose figures.
     ax.set_aspect("equal", adjustable="box")
     ax.axis("off")
+    # ...AND ONE POINT IS ONE POINT, which the line above does not buy. Equal
+    # aspect stops the drawing being STRETCHED; it does not stop it being
+    # SHRUNK, and text does not shrink with it. So every size in points gets
+    # the same factor the geometry got, down to a floor past which labels are
+    # truncated instead.
+    _scale = _axes_scale(ax, x1 - x0, y1 - y0)
+    if _scale < 0.999:
+        import dataclasses
+        import warnings
+        wanted = style.fontsize * _scale
+        style = dataclasses.replace(
+            style, fontsize=max(wanted, style.min_fontsize))
+        if wanted < style.min_fontsize:
+            warnings.warn(
+                f"this graph lays out at {x1 - x0:.1f} x {y1 - y0:.1f} inches "
+                f"and the axes gives it {_scale * (x1 - x0):.1f} x "
+                f"{_scale * (y1 - y0):.1f}. Text is held at "
+                f"{style.min_fontsize:g}pt and labels are truncated to fit. "
+                f"Give the figure more room, or render it on its own and "
+                f"place the image.", stacklevel=2)
+    # the heading takes the same factor as everything else. Its WRAP was
+    # computed at the unscaled size, so the lines come out narrower than they
+    # need to be rather than wider, which is the safe direction.
+    head_drawn = max(head_size * _scale, style.min_fontsize) if _scale < 0.999 \
+        else head_size
     for i, line in enumerate(head_lines):
         ax.text((x0 + x1) / 2, y1 - 0.20 - i * head_lineh, line,
-                fontsize=head_size, color=INK, ha="center", va="top")
+                fontsize=head_drawn, color=INK, ha="center", va="top")
     if scene.no_belief and style.show_prob != "none":
         ax.text((x0 + x1) / 2, y1 - 0.20 - title_h, scene.no_belief,
                 fontsize=style.fontsize - 1.8, color="#8a929a", ha="center", va="top")
@@ -2047,7 +2121,9 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
                                         facecolor="none", edgecolor=FRONTIER,
                                         linewidth=1.9, zorder=3.4))
 
-        ax.text(x, y + block / 2, "\n".join(lines), ha="center", va="center",
+        shown = _fit_lines(lines, _scale * (w - 2 * PADX),
+                           _scale * (h - block - 2 * PADY), style.fontsize)
+        ax.text(x, y + block / 2, "\n".join(shown), ha="center", va="center",
                 fontsize=style.fontsize,
                 color=INK if pres == "revealed" else "#7a838d",
                 alpha=al, zorder=4, linespacing=1.25)

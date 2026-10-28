@@ -637,3 +637,64 @@ def test_constitutive_shape_and_colour_are_independent_channels():
     # the strands have to read as ONE special line rather than as two lines
     # that happen to be parallel, which is a question of how far apart they are
     assert viz.CONSTIT_GAP <= 0.02, "the strands have drifted back apart"
+
+
+def test_a_caller_s_small_axes_does_not_leave_text_outside_its_box():
+    """The layout is in INCHES and text is in POINTS, and only one of the two
+    follows a caller's axes.
+
+    `set_aspect("equal")` stops the drawing being stretched. It does not stop it
+    being shrunk: a graph that lays out at 18.6 inches, given a 6.9 inch panel,
+    has every box scaled to 0.37 of its size while every label stays the size it
+    was. The result is sentences several times wider than the nodes they belong
+    to, overlapping everything, and it is silent because nothing in a layout
+    computed in inches ever measures a point.
+
+    So the fonts take the same factor the geometry took, down to a floor past
+    which the label is truncated instead. A drawing of 3pt text is not a smaller
+    drawing, it is an unreadable one.
+    """
+    _agg()
+    import matplotlib.pyplot as plt
+
+    from probability_flow import viz
+
+    g = gated()
+    try:
+        # deliberately far too little room for this graph
+        fig, ax = plt.subplots(figsize=(2.4, 2.0))
+        g.render(ax=ax)
+        x0, x1 = ax.get_xlim()
+        y0, y1 = ax.get_ylim()
+        scale = viz._axes_scale(ax, x1 - x0, y1 - y0)
+        assert scale < 0.9, "the probe axes is not actually cramped"
+
+        # match a text to a node by WHERE IT WAS DRAWN rather than by what it
+        # says, so the heading above the drawing cannot be mistaken for a label
+        placed = [(n, x, y, w, h) for n, x, y, w, h in viz.DRAWN_NODES]
+        checked = 0
+        for txt in ax.texts:
+            tx, ty = txt.get_position()
+            node = next((p for p in placed
+                         if abs(tx - p[1]) <= p[3] / 2 and abs(ty - p[2]) <= p[4] / 2),
+                        None)
+            if node is None or not txt.get_text():
+                continue
+            avail = scale * (node[3] - 2 * viz.PADX)
+            for line in txt.get_text().split("\n"):
+                assert viz.text_width(line, txt.get_fontsize()) <= avail + 1e-6, (
+                    f"{node[0]!r}: a line is "
+                    f"{viz.text_width(line, txt.get_fontsize()):.2f}in wide in a "
+                    f"box that allows {avail:.2f}in")
+            checked += 1
+        assert checked, "no node label was matched, so this test checked nothing"
+    finally:
+        plt.close("all")
+
+    # and a render that owns its figure is untouched by any of it
+    try:
+        own = g.render()
+        assert viz._axes_scale(own, *own.figure.get_size_inches()) == pytest.approx(
+            1.0, abs=1e-6), "render's own figure is no longer one inch per unit"
+    finally:
+        plt.close("all")
