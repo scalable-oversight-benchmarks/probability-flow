@@ -172,6 +172,16 @@ CONSTIT    = "#44505c"   # see `constitutive`: the DOUBLE LINE carries it now
 #: constitutive edge carries no valence to misread, so that objection does not
 #: reach here.
 CONSTIT_GREEN = "#1b7f4f"
+#: How large `grow_figure` is allowed to make a caller's figure, in inches.
+#: Past this the drawing really is too big for any page and shrinking it is the
+#: only option left, so the type floor and the truncation take over.
+MAX_FIGURE_IN = 42.0
+
+#: How close to exact counts as exact. Subplot packing routinely lands a
+#: fraction of a percent short of the drawing's own extent, and treating that
+#: as a shortfall truncates the longest line of every box on a figure that fits.
+FIT_TOL = 0.995
+
 #: Round dots, deliberately not the gate's long dash: both say "this line is
 #: special", and they have to say different specials.
 CONSTIT_DOTS = (0, (0.1, 1.9))
@@ -367,6 +377,11 @@ class Style:
     #: the label is truncated instead, because a drawing of 3pt text is not a
     #: smaller drawing, it is an unreadable one.
     min_fontsize: float = 4.5
+    #: When a caller's axes is too small for the drawing, ENLARGE THE FIGURE
+    #: rather than shrink the drawing into it. Shrinking is what makes a figure
+    #: unreadable: the boxes, the bars and the badges all go with the type.
+    #: Pass False if the figure's size is yours and must not move.
+    grow_figure: bool = True
     #: The SHAPE of a constitutive edge: how many strands and whether they are
     #: dotted. "double" reads as "=", which is identity rather than influence.
     constitutive: str = "double"   # double | triple | dotted | double-dotted
@@ -1727,33 +1742,53 @@ def render(graph, observations=None, *, styles=None, style=None, ax=None,
     # with the boxes, so the result reads as a deliberate style rather than a
     # bug. Every length in this module is in inches; without this line that
     # premise is false for exactly the callers who compose figures.
+    # GROW BEFORE FITTING. `set_aspect` shrinks the axes box to the data's
+    # aspect, so reading the box afterwards reports the already-fitted size.
+    # Measured against that, the width here looked 2.7x short when it was only
+    # 1.2x short, which asked for a 59 inch figure, hit the cap, and landed 0.2%
+    # under, which is enough to ellipsise the longest line in every box.
+    if style.grow_figure:
+        fig = ax.figure
+        fw, fh = fig.get_size_inches()
+        cell = ax.get_position()
+        cw, ch = cell.width * fw, cell.height * fh
+        want_w = min(fw * max(1.0, (x1 - x0) / max(cw, 1e-9)), MAX_FIGURE_IN)
+        want_h = min(fh * max(1.0, (y1 - y0) / max(ch, 1e-9)), MAX_FIGURE_IN)
+        if want_w > fw + 1e-9 or want_h > fh + 1e-9:
+            fig.set_size_inches(want_w, want_h)
     ax.set_aspect("equal", adjustable="box")
     ax.axis("off")
-    # ...AND ONE POINT IS ONE POINT, which the line above does not buy. Equal
-    # aspect stops the drawing being STRETCHED; it does not stop it being
-    # SHRUNK, and text does not shrink with it. So every size in points gets
-    # the same factor the geometry got, down to a floor past which labels are
-    # truncated instead.
-    _scale = _axes_scale(ax, x1 - x0, y1 - y0)
-    if _scale < 0.999:
+    # ...AND ONE POINT IS ONE POINT, which equal aspect does not buy. It stops
+    # the drawing being STRETCHED; it does not stop it being SHRUNK, and text
+    # does not shrink with it. So every size in points takes the factor the
+    # geometry took, down to a floor past which labels truncate instead.
+    _scale = min(1.0, _axes_scale(ax, x1 - x0, y1 - y0))
+    if _scale >= FIT_TOL:
+        # within a whisker of exact. Subplot packing lands a fraction of a
+        # percent short routinely, and neither scaling nor truncating for that
+        # is right: it would ellipsise the longest line of every box on a
+        # figure that visibly fits.
+        _scale = 1.0
+    else:
         import dataclasses
         import warnings
         wanted = style.fontsize * _scale
         style = dataclasses.replace(
             style, fontsize=max(wanted, style.min_fontsize))
         if wanted < style.min_fontsize:
+            where = ("even after enlarging the figure to the "
+                     f"{MAX_FIGURE_IN:g} inch limit" if style.grow_figure
+                     else "and grow_figure is off")
             warnings.warn(
-                f"this graph lays out at {x1 - x0:.1f} x {y1 - y0:.1f} inches "
-                f"and the axes gives it {_scale * (x1 - x0):.1f} x "
-                f"{_scale * (y1 - y0):.1f}. Text is held at "
-                f"{style.min_fontsize:g}pt and labels are truncated to fit. "
-                f"Give the figure more room, or render it on its own and "
-                f"place the image.", stacklevel=2)
+                f"this graph lays out at {x1 - x0:.1f} x {y1 - y0:.1f} inches, "
+                f"which does not fit the axes {where}. Text is held at "
+                f"{style.min_fontsize:g}pt and labels are truncated. Render it "
+                f"on its own and place the image.", stacklevel=2)
     # the heading takes the same factor as everything else. Its WRAP was
     # computed at the unscaled size, so the lines come out narrower than they
     # need to be rather than wider, which is the safe direction.
-    head_drawn = max(head_size * _scale, style.min_fontsize) if _scale < 0.999 \
-        else head_size
+    head_drawn = (head_size if _scale >= 1.0
+                  else max(head_size * _scale, style.min_fontsize))
     for i, line in enumerate(head_lines):
         ax.text((x0 + x1) / 2, y1 - 0.20 - i * head_lineh, line,
                 fontsize=head_drawn, color=INK, ha="center", va="top")

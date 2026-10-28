@@ -66,6 +66,7 @@ How nodes are placed and how edges get from one to another.
 | `rank_gap` | `0.45` | clear air between layers, inches |
 | `fontsize` | `9.0` | points |
 | `min_fontsize` | `4.5` | points below which labels truncate instead of shrinking |
+| `grow_figure` | `True` | enlarge a caller's figure rather than shrink the drawing |
 
 ### Which way to lay a graph out
 
@@ -119,18 +120,24 @@ not.
 `render(g, ax=...)` draws into an axes you already have, which is how you put two
 graphs side by side. One thing is worth knowing before you do.
 
-The layout is computed in inches and text is drawn in points, and only one of
-those follows your axes. If the axes is smaller than the drawing needs, every box
-is scaled down to fit and every label would stay the size it was, which is how a
-figure ends up with sentences several times wider than the nodes they belong to.
-So the type is scaled by the same factor the boxes were, down to `min_fontsize`.
-Past that floor the label is truncated with an ellipsis instead, because a
-drawing of three point text is not a smaller drawing, it is an unreadable one.
+A graph has a size it wants, and `render(g)` on its own gives it exactly that.
+If the axes you pass is smaller, **the figure is enlarged to fit rather than the
+drawing shrunk into it**. A subplot's cell is a fixed fraction of its figure, so
+growing the figure leaves every sibling axes in proportion and the panels stay
+the same relative size.
 
-When the floor is reached you get a warning naming both sizes, and it is worth
-reading rather than silencing. A graph that lays out at 19 inches tall does not
-become legible in a 7 inch panel. Render it on its own and place the image, or
-give the figure more room.
+That is the right way round because shrinking does not work. The layout is in
+inches and text is in points, and only one of those follows an axes, so a drawing
+squeezed into a small cell keeps full-size labels over quarter-size boxes. Scaling
+the type down to match looks faithful and is no better: the bar and the badge are
+geometry too, so they shrink with it, and every part of the drawing ends up
+illegible rather than one part being too big.
+
+Pass `grow_figure=False` when the figure's size is yours and must not move. Then
+the type is scaled down to match the boxes, with `min_fontsize` as the floor and
+truncation past it, and a warning naming both sizes. That warning is worth
+reading rather than silencing: a graph that lays out at 19 inches tall does not
+become legible in a 7 inch panel. Render it on its own and place the image.
 
 `rank_gap` is clear air between levels, and the default leaves less of it than a
 node box is tall, which keeps a deep graph compact. Raise it when you have turned

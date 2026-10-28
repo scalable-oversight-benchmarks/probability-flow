@@ -663,7 +663,7 @@ def test_a_caller_s_small_axes_does_not_leave_text_outside_its_box():
     try:
         # deliberately far too little room for this graph
         fig, ax = plt.subplots(figsize=(2.4, 2.0))
-        g.render(ax=ax)
+        g.render(ax=ax, grow_figure=False)
         x0, x1 = ax.get_xlim()
         y0, y1 = ax.get_ylim()
         scale = viz._axes_scale(ax, x1 - x0, y1 - y0)
@@ -696,5 +696,40 @@ def test_a_caller_s_small_axes_does_not_leave_text_outside_its_box():
         own = g.render()
         assert viz._axes_scale(own, *own.figure.get_size_inches()) == pytest.approx(
             1.0, abs=1e-6), "render's own figure is no longer one inch per unit"
+    finally:
+        plt.close("all")
+
+
+def test_a_small_axes_grows_the_figure_rather_than_shrinking_the_drawing():
+    """Scaling type down to match shrunken geometry is faithful and useless.
+
+    The bar and the badge are geometry, so they shrink with it, and a drawing
+    whose every part is illegible is not an improvement on one whose type is too
+    big. Both are the same mistake: squeezing a drawing into a cell too small
+    for it. So the figure is enlarged instead, which leaves every sibling axes
+    in proportion because a subplot's cell is a fixed FRACTION of the figure.
+    """
+    _agg()
+    import matplotlib.pyplot as plt
+
+    from probability_flow import viz
+
+    g = gated()
+    try:
+        fig, axes = plt.subplots(1, 2, figsize=(3.0, 2.0))
+        before = tuple(fig.get_size_inches())
+        for ax in axes:
+            g.render(ax=ax)
+        after = tuple(fig.get_size_inches())
+        assert after[0] > before[0] or after[1] > before[1], (
+            f"the figure stayed at {before} for a drawing that does not fit")
+
+        for ax in axes:
+            x0, x1 = ax.get_xlim()
+            y0, y1 = ax.get_ylim()
+            assert viz._axes_scale(ax, x1 - x0, y1 - y0) >= viz.FIT_TOL, (
+                "a panel is still cramped after the figure grew")
+            assert not any("…" in t.get_text() for t in ax.texts), (
+                "a label was truncated on a figure that was given the room")
     finally:
         plt.close("all")
