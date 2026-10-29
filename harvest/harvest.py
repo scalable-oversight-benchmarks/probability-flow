@@ -584,11 +584,18 @@ def measure_graph(graph, env_factory):
     return rec
 
 
-def harvest_weights(spec, seeds, prefix):
+def harvest_weights(spec, seeds, prefix, deadline=None):
     """Realised evidence strength over `seeds`, optionally with the old draw.
 
     Returns the summary only; the per-draw values live in the cell's graph
     records, so this stays small enough to read in a terminal.
+
+    IT TAKES THE CELL'S DEADLINE, because it regenerates every seed and is called
+    TWICE per cell -- so it is two thirds of a cell's work. My first version of
+    the wall-clock bound guarded only the measurement loop and left this
+    unbounded, which would have let a cell overrun its ceiling threefold while
+    reporting that it had been bounded. Bounding the part you happen to be looking
+    at is not bounding the cell.
     """
     original = _gen._evidence_pair
     if prefix:
@@ -596,6 +603,8 @@ def harvest_weights(spec, seeds, prefix):
     try:
         bits, pinned, total = [], 0, 0
         for seed in seeds:
+            if deadline is not None and time.time() > deadline:
+                break
             try:
                 graph = generate(spec, seed=seed)
             except Exception:
@@ -658,11 +667,42 @@ def _env_factory():
     return (lambda doc: CausalEnvironment(doc)), None
 
 
-def run_cell(cid, spec, seeds, env_factory, graph_dir=None):
+def run_cell(cid, spec, seeds, env_factory, graph_dir=None, budget=None):
+    """One grid cell. `budget` is a wall-clock bound IN SECONDS, and it DEGRADES
+    THE CELL RATHER THAN ENDING THE RUN.
+
+    A cell that runs out of budget is written with the seeds it finished and
+    `timed_out` set; the run moves to the next cell. A partial is a first-class
+    result, and twenty-three good cells plus one marked timeout is worth more than
+    an aborted job.
+
+    WHY THE CHECK IS BETWEEN SEEDS AND NOT A SIGNAL. `signal.alarm` and SIGALRM do
+    not exist on Windows, which is where this runs. Checking elapsed time between
+    graphs is portable and, since one graph is milliseconds, honours the bound to
+    well within a second.
+
+    WHAT IT THEREFORE CANNOT DO, stated rather than implied: it cannot interrupt a
+    single pathological `generate()` call. Nothing short of a subprocess per cell
+    can, and the realistic hang -- a spec whose graphs are individually slow, or
+    many more rejections than expected -- is caught here. If a single call ever
+    does hang, this bound will not save the run and the symptom will be a cell
+    that never completes.
+    """
     graphs, rejected = [], []
+    started = time.time()
+    timed_out = None
     if graph_dir is not None:
         graph_dir.mkdir(parents=True, exist_ok=True)
     for seed in seeds:
+        if budget is not None and time.time() - started > budget:
+            timed_out = {"after_seconds": round(time.time() - started, 1),
+                         "budget_seconds": budget,
+                         "seeds_completed": len(graphs) + len(rejected),
+                         "seeds_requested": len(seeds),
+                         "note": ("the cell ran out of wall clock and was cut; the "
+                                  "run continued. Its numbers are over the seeds "
+                                  "listed, not over `n_requested`.")}
+            break
         try:
             graph = generate(spec, seed=seed)
         except Exception as exc:
@@ -685,14 +725,18 @@ def run_cell(cid, spec, seeds, env_factory, graph_dir=None):
     legal_fail = [g["seed"] for g in graphs if not g["reveal_legal"]]
     inv = [g for g in graphs if g.get("invariant")]
     inv_fail = [g["seed"] for g in inv if not g["invariant"].get("passed")]
-    post = harvest_weights(spec, seeds, prefix=False)
-    pre = harvest_weights(spec, seeds, prefix=True)
+    deadline = (started + budget) if budget is not None else None
+    post = harvest_weights(spec, seeds, prefix=False, deadline=deadline)
+    pre = harvest_weights(spec, seeds, prefix=True, deadline=deadline)
     drift = None
-    if isinstance(pre, dict) and pre.get("pinned_at_0p99") == 0:
+    if isinstance(pre, dict) and pre.get("error"):
+        drift = None                   # cut by the deadline, not drifted
+    elif isinstance(pre, dict) and pre.get("pinned_at_0p99") == 0:
         drift = ("THE PRE-FIX ARM PRODUCED NO 0.99 PIN. Its re-implementation has "
                  "drifted from the real history and this comparison is VOID.")
-    return {
+    result = {
         "cell_id": cid,
+        "timed_out": timed_out,
         "spec": json.loads(to_json(generate(spec, seed=seeds[0])))["metadata"]["spec"]
                 if graphs else None,
         "n_requested": len(seeds),
@@ -735,6 +779,10 @@ def run_cell(cid, spec, seeds, env_factory, graph_dir=None):
         },
         "graphs": graphs,
     }
+    # logged from the first run rather than inferred later, which is the half of
+    # this that survives even when no bound is hit
+    result["wall_seconds"] = round(time.time() - started, 1)
+    return result
 
 
 def _quantiles(values, n):
@@ -754,6 +802,11 @@ def main(argv=None):
     ap.add_argument("--seed-start", type=int, default=0)
     ap.add_argument("--only", default=None,
                     help="run one cell by id, for a smoke test")
+    ap.add_argument("--cell-timeout", type=float, default=1800.0,
+                    help="wall-clock seconds per cell (default 1800). A cell that "
+                         "exceeds it is recorded as timed out WITH the seeds it "
+                         "finished and the run continues -- it is a hang detector, "
+                         "not a performance budget. 0 disables it.")
     ap.add_argument("--no-graphs", action="store_true",
                     help="measurements only; by default every graph is written")
     ap.add_argument("--fingerprint-only", action="store_true",
@@ -812,6 +865,15 @@ def main(argv=None):
         "grid": {"anchor_rules": list(ANCHOR_RULES),
                  "weight_bits_ranges": [list(r) for r in WEIGHT_RANGES]},
         "seeds_per_cell": args.seeds,
+        "cell_timeout_seconds": args.cell_timeout or None,
+        "cell_timeout_note": (
+            "A hang detector, not a performance budget. A cell that exceeds it is "
+            "cut and recorded with the seeds it finished; the run continues. "
+            "Checked BETWEEN graphs, because Windows has no SIGALRM -- so it "
+            "cannot interrupt a single pathological generate() call, only a cell "
+            "that is collectively too slow. It covers the measurement loop AND "
+            "both weight-harvest passes; the determinism check's subprocesses "
+            "carry their own 600s timeouts and are not inside it."),
         "n_cells": len(cells),
         "invariant_B_equals_A": "checked on every graph",
         "started": time.strftime("%Y-%m-%dT%H-%M-%SZ", time.gmtime()),
@@ -843,7 +905,8 @@ def main(argv=None):
             continue
         t0 = time.time()
         gdir = None if args.no_graphs else (out / "graphs" / cid)
-        result = run_cell(cid, spec, seeds, factory, gdir)
+        result = run_cell(cid, spec, seeds, factory, gdir,
+                          budget=args.cell_timeout or None)
         result["determinism"] = check_determinism(spec, seeds, out, cid)
         result["artifact_round_trip"] = (
             check_artifact_round_trip(gdir) if gdir is not None else
@@ -858,7 +921,9 @@ def main(argv=None):
               f"inv-fail {len(result['checks']['invariant_failures'])}  "
               f"deterministic {result['determinism']['stable']}  "
               f"self-describing {result['artifact_round_trip'].get('all_reproduced')}  "
-              f"{time.time() - t0:.0f}s")
+              f"{result['wall_seconds']:.0f}s"
+              + ("  TIMED OUT, cell cut and run continued" if result["timed_out"]
+                 else ""))
         if result["prefix_arm_drift_warning"]:
             print("  WARNING:", result["prefix_arm_drift_warning"])
 
@@ -885,6 +950,18 @@ def _write_summary(out):
     lines = [f"RATIO USED EVERYWHERE: {RATIO}", ""]
     lines.append(f"{len(rows)} cells, {graphs_total} graphs"
                  + (" (PARTIAL RUN)" if len(rows) < len(cell_specs()) else ""))
+    cut = [(c["cell_id"], c["timed_out"]["seeds_completed"],
+            c["timed_out"]["seeds_requested"]) for c in rows if c.get("timed_out")]
+    if cut:
+        lines.append("")
+        lines.append("  CELLS CUT BY THE WALL-CLOCK BOUND -- their numbers are over")
+        lines.append("  the seeds completed, NOT over seeds requested:")
+        for cid, done, want in cut:
+            lines.append(f"    {cid}: {done} of {want} seeds")
+    slow = sorted(((c.get("wall_seconds") or 0, c["cell_id"]) for c in rows),
+                  reverse=True)[:3]
+    if slow and slow[0][0]:
+        lines.append(f"  slowest cells: " + ", ".join(f"{n} {v:.0f}s" for v, n in slow))
     if graphs_total:
         per_1000 = bytes_total / graphs_total * 1000 / 1e6
         lines.append(f"artifact size: {per_1000:.0f} MB per 1000 graphs of "
@@ -894,8 +971,11 @@ def _write_summary(out):
     lines += ["", "YIELD -- distribution of A = P(hypothesis). No band asserted.", ""]
     if allA:
         q = _quantiles(allA, 10)
-        lines.append("  deciles of A over every cell:")
-        lines.append("    " + "  ".join(f"{v:.3f}" for v in q))
+        if q:
+            lines.append("  deciles of A over every cell:")
+            lines.append("    " + "  ".join(f"{v:.3f}" for v in q))
+        else:
+            lines.append(f"  only {len(allA)} values: too few for deciles")
         for half in (0.05, 0.10, 0.20):
             frac = sum(1 for a in allA if abs(a - 0.5) <= half) / len(allA)
             lines.append(f"  |A - 0.5| <= {half:.2f}: {frac:6.1%}")

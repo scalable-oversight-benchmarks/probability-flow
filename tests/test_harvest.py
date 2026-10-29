@@ -259,3 +259,75 @@ def test_the_document_has_no_key_this_file_has_not_considered():
     # ... while everything that describes the graph survived
     assert {"cpds", "edges", "variables", "hypothesis"} <= set(content)
     assert {"seed", "spec"} <= set(content["metadata"])
+
+
+# -- the wall-clock bound must be watched firing ----------------------------
+
+
+def test_a_cell_that_runs_out_of_budget_is_CUT_not_an_abort(tmp_path):
+    """A hang detector nobody has watched fire is this week's own lesson.
+
+    The manager settled a 30-minute per-cell ceiling as a protocol requirement
+    and I shipped the harness without it: `t0 = time.time()` MEASURED elapsed
+    time and printed it while bounding nothing. Invisible because the dispatched
+    run took 12 minutes in total and never approached it.
+
+    A partial is a first-class result, so the bound must DEGRADE the cell and let
+    the run continue -- twenty-three good cells plus one marked timeout beats an
+    aborted job.
+    """
+    cid, spec = h.cell_specs()[0]
+    seeds = list(range(60))
+    result = h.run_cell(cid, spec, seeds, None, graph_dir=tmp_path, budget=0.25)
+
+    assert result["timed_out"], "the bound did not fire on a 0.25s budget"
+    assert result["timed_out"]["seeds_requested"] == 60
+    assert 0 < result["timed_out"]["seeds_completed"] < 60, (
+        "a cut cell must keep the seeds it finished, not none and not all"
+    )
+    # the run would continue: this returned normally rather than raising
+    assert result["n_generated"] == len(result["graphs"])
+    assert result["wall_seconds"] is not None
+
+
+def test_the_budget_covers_the_whole_cell_not_only_the_measurement_loop():
+    """My first version guarded the measurement loop and left both weight-harvest
+    passes unbounded -- and each regenerates every seed, so they are two thirds of
+    a cell's work. A cell could have overrun its ceiling threefold while
+    reporting that it had been bounded. Bounding the part you are looking at is
+    not bounding the cell."""
+    import inspect
+
+    source = inspect.getsource(h.harvest_weights)
+    assert "deadline" in inspect.signature(h.harvest_weights).parameters, (
+        "harvest_weights must take the cell's deadline; it regenerates every seed "
+        "and is called twice per cell"
+    )
+    assert "time.time() > deadline" in source
+
+    # and run_cell must actually pass it
+    assert "deadline=deadline" in inspect.getsource(h.run_cell)
+
+
+def test_a_cut_prefix_arm_is_not_reported_as_drift(tmp_path):
+    """The pre-fix arm's self-check asserts it still produces the 0.99 pin, and
+    declares the comparison VOID if it does not. A cell cut before that arm drew
+    anything would otherwise report a drift that never happened -- a timeout
+    wearing a correctness failure's name."""
+    cid, spec = h.cell_specs()[0]
+    result = h.run_cell(cid, spec, list(range(60)), None, graph_dir=tmp_path,
+                        budget=0.25)
+    assert result["timed_out"]
+    assert result["prefix_arm_drift_warning"] is None
+
+
+def test_the_bound_is_off_the_critical_path_by_default():
+    """1800s is a hang detector, not a performance budget: a normal cell must not
+    come near it. Measured cells run 2-5s at these seed counts."""
+    cid, spec = h.cell_specs()[0]
+    import time as _t
+
+    start = _t.time()
+    result = h.run_cell(cid, spec, list(range(8)), None, budget=1800.0)
+    assert result["timed_out"] is None
+    assert _t.time() - start < 60, "a normal cell is nowhere near the ceiling"
