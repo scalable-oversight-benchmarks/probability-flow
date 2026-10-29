@@ -154,20 +154,30 @@ def test_the_documentation_for_THIS_VERSION_is_PUBLISHED():
     test says so rather than skipping past it.
     """
     series = ".".join(probability_flow.__version__.split(".")[:2])
-    try:
-        with urllib.request.urlopen(VERSIONS_JSON, timeout=20) as response:
-            published = json.loads(response.read())
-    except urllib.error.URLError as error:
-        if isinstance(error.reason, ssl.SSLError):
-            pytest.fail(
-                f"{VERSIONS_JSON} does not present a valid certificate: "
-                f"{error.reason}.\n"
-                "The documentation site is served by Netlify and the custom "
-                "domain has no certificate of its own, so https:// on it shows "
-                "a browser warning. Fix it in Netlify under Domain management, "
-                "HTTPS, before the PyPI page links to this host."
-            )
-        pytest.skip(f"cannot reach {VERSIONS_JSON}: {error.reason}")
+
+    # TWO SIGNALS, AND THE CERTIFICATE MUST NOT SWALLOW THE OTHER ONE. The first
+    # version failed on the TLS error before reading `versions.json` at all, so
+    # for the eight days the certificate was broken THIS CHECK NEVER RAN -- 1.4.4
+    # and 1.4.5 both shipped with it dark, and a failed docs deploy would have
+    # looked exactly the same. A guard whose own precondition is broken reports
+    # on its precondition and stops, which is the quietest way to lose a control.
+    #
+    # So the publication check falls back to http and the certificate is asserted
+    # separately, at the end, where it cannot mask anything.
+    certificate = None
+    published = None
+    for url in (VERSIONS_JSON, VERSIONS_JSON.replace("https://", "http://", 1)):
+        try:
+            with urllib.request.urlopen(url, timeout=20) as response:
+                published = json.loads(response.read())
+            break
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, ssl.SSLError):
+                certificate = error.reason
+                continue
+            pytest.skip(f"cannot reach {url}: {error.reason}")
+    if published is None:
+        pytest.skip(f"cannot reach {VERSIONS_JSON} over either scheme")
 
     names = [entry["version"] for entry in published]
     assert series in names, (
@@ -190,6 +200,16 @@ def test_the_documentation_for_THIS_VERSION_is_PUBLISHED():
         "  Fix it: add --update-aliases to the deploy, or "
         "`mike alias --remote site --branch main --deploy-prefix docs "
         f"--alias-type copy --update-aliases --push {series} latest`."
+    )
+
+    # LAST, so a broken certificate is reported without hiding whether the docs
+    # for this version are actually up.
+    assert certificate is None, (
+        f"the documentation for {series} IS published, but "
+        f"{VERSIONS_JSON} does not present a valid certificate: {certificate}.\n"
+        "Netlify serves the custom domain without a certificate of its own, so "
+        "https:// on it shows a browser warning. Fix it under Domain "
+        "management, HTTPS, before `[project.urls]` points the PyPI page here."
     )
 
 
