@@ -331,3 +331,54 @@ def test_the_bound_is_off_the_critical_path_by_default():
     result = h.run_cell(cid, spec, list(range(8)), None, budget=1800.0)
     assert result["timed_out"] is None
     assert _t.time() - start < 60, "a normal cell is nowhere near the ceiling"
+
+
+def test_the_run_deadline_fires_and_stops_cleanly_with_work_on_disk(tmp_path):
+    """A PER-ITEM BOUND IS NOT A RUN BOUND. 24 cells x 1800s is 12 HOURS worst
+    case against a 12-minute observed run -- so the per-cell ceiling alone permits
+    60x the real duration and reports the run as bounded. The unit being bounded
+    was not the unit anyone cares about.
+
+    Made to fire and asserted, because a bound can be present but INERT -- the
+    constant read, the comparison written, and still never effective. That rung is
+    invisible to a grep, since every artefact a working bound would produce is
+    there.
+    """
+    out = tmp_path / "o"
+    code = h.main(["--out", str(out), "--seeds", "2", "--run-timeout", "0.001"])
+
+    assert code == 4, "a run stopped by its deadline must not report success"
+    summary = (out / "summary.txt").read_text()
+    assert "STOPPED BY THE RUN DEADLINE" in summary
+    assert "Re-run the" in summary, "it must say how to continue"
+    # nothing half-written: the manifest exists and no cell is corrupt
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["run_timeout_seconds"] == 0.001
+    for cell in (out / "cells").glob("*.json"):
+        json.loads(cell.read_text())          # parses, so it was written whole
+
+
+def test_the_run_is_resumable_which_is_what_makes_the_deadline_free(tmp_path):
+    """The deadline can default to ON only because stopping costs one command and
+    never any work. If finished cells were not skipped, a run bound would discard
+    progress and would be the wrong design."""
+    out = tmp_path / "o"
+    one = h.cell_specs()[0][0]
+    assert h.main(["--out", str(out), "--seeds", "2", "--only", one]) == 0
+    first = (out / "cells" / f"{one}.json").read_text()
+
+    # second pass over the same --out must skip, not redo
+    assert h.main(["--out", str(out), "--seeds", "2", "--only", one]) == 0
+    assert (out / "cells" / f"{one}.json").read_text() == first
+
+
+def test_both_bounds_are_recorded_so_a_reader_can_tell_what_was_enforced(tmp_path):
+    """An artifact must say which bounds were in force. A manifest LACKING the
+    field means the run predates the bound, which is the honest signal for the two
+    runs already completed without one."""
+    out = tmp_path / "o"
+    h.main(["--out", str(out), "--seeds", "2", "--only", h.cell_specs()[0][0]])
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["cell_timeout_seconds"] == 1800.0
+    assert manifest["run_timeout_seconds"] == 14400.0
+    assert "NOT a run bound" in manifest["run_timeout_note"]

@@ -807,6 +807,11 @@ def main(argv=None):
                          "exceeds it is recorded as timed out WITH the seeds it "
                          "finished and the run continues -- it is a hang detector, "
                          "not a performance budget. 0 disables it.")
+    ap.add_argument("--run-timeout", type=float, default=14400.0,
+                    help="wall-clock seconds for the WHOLE run (default 14400 = 4h), "
+                         "checked between cells. Stops cleanly with every finished "
+                         "cell on disk; re-run the same command to continue. "
+                         "0 disables it.")
     ap.add_argument("--no-graphs", action="store_true",
                     help="measurements only; by default every graph is written")
     ap.add_argument("--fingerprint-only", action="store_true",
@@ -866,6 +871,13 @@ def main(argv=None):
                  "weight_bits_ranges": [list(r) for r in WEIGHT_RANGES]},
         "seeds_per_cell": args.seeds,
         "cell_timeout_seconds": args.cell_timeout or None,
+        "run_timeout_seconds": args.run_timeout or None,
+        "run_timeout_note": (
+            "A per-cell bound is NOT a run bound: 24 cells x 1800s is 12 hours "
+            "worst case against a 12-minute observed run. This one is checked "
+            "between cells and stops cleanly with every finished cell on disk; "
+            "re-running the same command continues, which is why it can default "
+            "to on."),
         "cell_timeout_note": (
             "A hang detector, not a performance budget. A cell that exceeds it is "
             "cut and recorded with the seeds it finished; the run continues. "
@@ -896,13 +908,33 @@ def main(argv=None):
         print("     counts mean nothing structural moved. The run continues.")
     print(f"{len(cells)} cells x {args.seeds} seeds -> {out}")
 
-    done = 0
+    # A PER-CELL BOUND IS NOT A RUN BOUND, and the arithmetic says so loudly:
+    # 24 cells x 1800s is 12 HOURS worst case against a 12-minute observed run,
+    # so the per-cell ceiling alone permits 60x the real duration and reports the
+    # run as bounded. The unit being bounded was not the unit anyone cares about.
+    #
+    # This is nearly free HERE specifically because the harness already resumes:
+    # finished cells are skipped on a re-run with the same --out. So hitting the
+    # run deadline costs one command, never any work, which is why it can default
+    # to ON. A bound that discards progress could not.
+    run_deadline = (time.time() + args.run_timeout) if args.run_timeout else None
+    done, stopped = 0, None
     for cid, spec in cells:
         done += 1
         path = out / "cells" / f"{cid}.json"
         if path.exists():
             print(f"cell {done} of {len(cells)}: {cid} already done, skipping")
             continue
+        if run_deadline is not None and time.time() > run_deadline:
+            stopped = {"after_cells": done - 1, "of_cells": len(cells),
+                       "budget_seconds": args.run_timeout,
+                       "next_cell": cid}
+            print(f"RUN DEADLINE REACHED after {done - 1} of {len(cells)} cells "
+                  f"({args.run_timeout:.0f}s).")
+            print("  Every finished cell is on disk. Nothing is lost and nothing")
+            print("  is half-written. RE-RUN THE SAME COMMAND to continue from")
+            print(f"  {cid}; finished cells are skipped.")
+            break
         t0 = time.time()
         gdir = None if args.no_graphs else (out / "graphs" / cid)
         result = run_cell(cid, spec, seeds, factory, gdir,
@@ -927,12 +959,15 @@ def main(argv=None):
         if result["prefix_arm_drift_warning"]:
             print("  WARNING:", result["prefix_arm_drift_warning"])
 
-    _write_summary(out)
+    _write_summary(out, stopped=stopped)
+    if stopped:
+        print(f"stopped early. summary at {out / 'summary.txt'}")
+        return 4
     print(f"done. summary at {out / 'summary.txt'}")
     return 0
 
 
-def _write_summary(out):
+def _write_summary(out, stopped=None):
     """Fold whatever cells exist into one report. Works on a PARTIAL run."""
     cells = sorted((out / "cells").glob("*.json"))
     rows, allA, bytes_total, graphs_total = [], [], 0, 0
@@ -950,6 +985,12 @@ def _write_summary(out):
     lines = [f"RATIO USED EVERYWHERE: {RATIO}", ""]
     lines.append(f"{len(rows)} cells, {graphs_total} graphs"
                  + (" (PARTIAL RUN)" if len(rows) < len(cell_specs()) else ""))
+    if stopped:
+        lines.append("")
+        lines.append(f"  STOPPED BY THE RUN DEADLINE after {stopped['after_cells']} "
+                     f"of {stopped['of_cells']} cells ({stopped['budget_seconds']:.0f}s).")
+        lines.append(f"  Next cell would have been {stopped['next_cell']}. Re-run the")
+        lines.append("  same command to continue; finished cells are skipped.")
     cut = [(c["cell_id"], c["timed_out"]["seeds_completed"],
             c["timed_out"]["seeds_requested"]) for c in rows if c.get("timed_out")]
     if cut:
