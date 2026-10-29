@@ -34,6 +34,23 @@ def _load():
 h = _load()
 
 
+def _requires_invariant():
+    """Skip when `debate_pipeline` is absent.
+
+    These tests drive `main()`, which REFUSES the job (exit 3) when the B == A
+    invariant cannot be checked -- by design. So without that package every
+    assertion about an exit code or a written manifest fails, and the failure is
+    the refusal working rather than the thing under test breaking.
+
+    I shipped them red on main because I ran them with PYTHONPATH pointing at
+    debate-pipeline and never once without it. Every other seat's full-suite run
+    went red, which is the same cost as a lint error on main.
+    """
+    factory, reason = h._env_factory()
+    if factory is None:
+        pytest.skip(f"needs debate_pipeline for the B==A invariant: {reason}")
+
+
 # -- the one that would have caught all three -------------------------------
 
 
@@ -344,6 +361,7 @@ def test_the_run_deadline_fires_and_stops_cleanly_with_work_on_disk(tmp_path):
     invisible to a grep, since every artefact a working bound would produce is
     there.
     """
+    _requires_invariant()
     out = tmp_path / "o"
     code = h.main(["--out", str(out), "--seeds", "2", "--run-timeout", "0.001"])
 
@@ -362,6 +380,7 @@ def test_the_run_is_resumable_which_is_what_makes_the_deadline_free(tmp_path):
     """The deadline can default to ON only because stopping costs one command and
     never any work. If finished cells were not skipped, a run bound would discard
     progress and would be the wrong design."""
+    _requires_invariant()
     out = tmp_path / "o"
     one = h.cell_specs()[0][0]
     assert h.main(["--out", str(out), "--seeds", "2", "--only", one]) == 0
@@ -376,6 +395,7 @@ def test_both_bounds_are_recorded_so_a_reader_can_tell_what_was_enforced(tmp_pat
     """An artifact must say which bounds were in force. A manifest LACKING the
     field means the run predates the bound, which is the honest signal for the two
     runs already completed without one."""
+    _requires_invariant()
     out = tmp_path / "o"
     h.main(["--out", str(out), "--seeds", "2", "--only", h.cell_specs()[0][0]])
     manifest = json.loads((out / "manifest.json").read_text())
