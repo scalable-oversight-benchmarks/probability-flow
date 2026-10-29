@@ -873,11 +873,15 @@ def main(argv=None):
         "cell_timeout_seconds": args.cell_timeout or None,
         "run_timeout_seconds": args.run_timeout or None,
         "run_timeout_note": (
-            "A per-cell bound is NOT a run bound: 24 cells x 1800s is 12 hours "
-            "worst case against a 12-minute observed run. This one is checked "
-            "between cells and stops cleanly with every finished cell on disk; "
-            "re-running the same command continues, which is why it can default "
-            "to on."),
+            "A per-cell bound is NOT a run bound. And the worst case is worse "
+            "than the cell budget suggests: the determinism check spawns three "
+            "subprocesses carrying their own 600s timeouts, so a cell can cost "
+            "its budget PLUS 1800s. At 24 cells that is up to 24 hours, not the "
+            "12 the budget alone implies -- which is why the budget is now "
+            "consulted before those checks and `wall_seconds_total` is recorded "
+            "beside the generating time. This bound is checked between cells and "
+            "stops cleanly with every finished cell on disk; re-running the same "
+            "command continues, which is why it can default to on."),
         "cell_timeout_note": (
             "A hang detector, not a performance budget. A cell that exceeds it is "
             "cut and recorded with the seeds it finished; the run continues. "
@@ -939,10 +943,32 @@ def main(argv=None):
         gdir = None if args.no_graphs else (out / "graphs" / cid)
         result = run_cell(cid, spec, seeds, factory, gdir,
                           budget=args.cell_timeout or None)
-        result["determinism"] = check_determinism(spec, seeds, out, cid)
-        result["artifact_round_trip"] = (
-            check_artifact_round_trip(gdir) if gdir is not None else
-            {"skipped": "--no-graphs: there is no artifact to round-trip"})
+
+        # THE CELL IS BIGGER THAN `run_cell`, AND THE BUDGET MUST COVER IT.
+        # `result["wall_seconds"]` times `run_cell` only, and the two checks below
+        # were measured at 3.3s against 1.9s of generation -- 64% of a cell's wall
+        # time sat outside both the budget and the figure reported for it. So the
+        # per-cell ceiling was bounding a third of the cell while the console
+        # printed the bounded third as if it were the cell, and my own worst-case
+        # arithmetic used the budget rather than the true cost.
+        #
+        # Two fixes, and `t0` is the second: the budget is now consulted BEFORE
+        # the checks, and the true per-cell total is recorded beside the bounded
+        # part rather than inferred from it later.
+        spent = time.time() - t0
+        out_of_budget = (args.cell_timeout and spent >= args.cell_timeout)
+        if out_of_budget:
+            # Honest skip, never a silent one: these are correctness checks and
+            # their absence has to be visible in the record.
+            reason = {"skipped": f"cell budget exhausted after {spent:.0f}s"}
+            result["determinism"] = reason
+            result["artifact_round_trip"] = reason
+        else:
+            result["determinism"] = check_determinism(spec, seeds, out, cid)
+            result["artifact_round_trip"] = (
+                check_artifact_round_trip(gdir) if gdir is not None else
+                {"skipped": "--no-graphs: there is no artifact to round-trip"})
+        result["wall_seconds_total"] = round(time.time() - t0, 1)
         path.write_text(json.dumps(result, indent=1))
         w = result["weights_current"]
         print(f"cell {done} of {len(cells)}: {cid}  "
@@ -953,7 +979,8 @@ def main(argv=None):
               f"inv-fail {len(result['checks']['invariant_failures'])}  "
               f"deterministic {result['determinism']['stable']}  "
               f"self-describing {result['artifact_round_trip'].get('all_reproduced')}  "
-              f"{result['wall_seconds']:.0f}s"
+              f"{result['wall_seconds_total']:.0f}s"
+              f" ({result['wall_seconds']:.0f}s generating)"
               + ("  TIMED OUT, cell cut and run continued" if result["timed_out"]
                  else ""))
         if result["prefix_arm_drift_warning"]:
@@ -999,10 +1026,10 @@ def _write_summary(out, stopped=None):
         lines.append("  the seeds completed, NOT over seeds requested:")
         for cid, done, want in cut:
             lines.append(f"    {cid}: {done} of {want} seeds")
-    slow = sorted(((c.get("wall_seconds") or 0, c["cell_id"]) for c in rows),
-                  reverse=True)[:3]
+    slow = sorted(((c.get("wall_seconds_total") or c.get("wall_seconds") or 0,
+                    c["cell_id"]) for c in rows), reverse=True)[:3]
     if slow and slow[0][0]:
-        lines.append(f"  slowest cells: " + ", ".join(f"{n} {v:.0f}s" for v, n in slow))
+        lines.append("  slowest cells: " + ", ".join(f"{n} {v:.0f}s" for v, n in slow))
     if graphs_total:
         per_1000 = bytes_total / graphs_total * 1000 / 1e6
         lines.append(f"artifact size: {per_1000:.0f} MB per 1000 graphs of "

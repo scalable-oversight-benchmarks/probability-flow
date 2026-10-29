@@ -247,16 +247,25 @@ def test_a_PATCH_release_removes_nothing_a_caller_could_be_passing():
     """
     if _git("rev-parse", "--git-dir").returncode != 0:
         pytest.skip("not a git checkout")
-    tags = _git("tag", "--list", "v*", "--sort=-v:refname").stdout.split()
-    here = f"v{probability_flow.__version__}"
-    previous = next((t for t in tags if t != here), None)
-    if previous is None:
+    # THE LAST RELEASE REACHABLE FROM HEAD, not "the newest tag that is not this
+    # version". The first version did the latter and was PERMANENTLY RED: after
+    # 1.4.5 shipped, it kept comparing against v1.4.4 and kept reporting the
+    # `GraphSpec` removal that 1.4.5 had already released. A check that is red
+    # for a reason you are supposed to ignore teaches you to ignore it, which is
+    # the failure it exists to prevent.
+    described = _git("describe", "--tags", "--abbrev=0", "--match", "v*")
+    if described.returncode != 0:
         pytest.skip("no earlier tag to compare against")
+    previous = described.stdout.strip()
 
     major, minor, patch = (int(n) for n in probability_flow.__version__.split("."))
     was = previous.lstrip("v").split(".")
+    if (int(was[0]), int(was[1]), int(was[2])) == (major, minor, patch):
+        pytest.skip(f"{previous} IS this version, so there is nothing new to "
+                    "compare; this runs on the bump")
     if (int(was[0]), int(was[1])) != (major, minor):
-        pytest.skip(f"{here} is not a patch bump over {previous}")
+        pytest.skip(f"v{probability_flow.__version__} is not a patch bump over "
+                    f"{previous}")
 
     lost = {}
     for path in SURFACE:
@@ -268,7 +277,8 @@ def test_a_PATCH_release_removes_nothing_a_caller_could_be_passing():
         if gone:
             lost[path] = sorted(gone)
     assert not lost, (
-        f"{here} is a PATCH over {previous} and drops public names:\n  "
+        f"v{probability_flow.__version__} is a PATCH over {previous} and "
+        "drops public names:\n  "
         + "\n  ".join(f"{k}: {v}" for k, v in lost.items())
         + "\n\nA caller pinned inside this series breaks. Either keep them, or "
         "bump the MINOR and say so in the release note. Check the diff between "
