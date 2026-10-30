@@ -84,7 +84,11 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #:      did. The graph was byte-identical: variables, edges, cpds and hypothesis
 #:      all matched, verified against pre-change artifacts. Only the spec record
 #:      grew by one key.
-#:   5. moved by a RELEASE, 1.4.4 -> 1.4.5, with no generator change: the schema
+#:   5. moved by 1.5.0 removing two GraphSpec fields and adding two: the spec
+#:      record is hashed on purpose, so the spike-and-slab redesign moved it. The
+#:      GRAPHS changed too this time, at gated weights, which is the first time
+#:      this constant moved for a reason that was not bookkeeping.
+#:   6. moved by a RELEASE, 1.4.4 -> 1.4.5, with no generator change: the schema
 #:      version sat outside the provenance filter. That one was a defect in what
 #:      the hash covered rather than in when it was computed, and the version is
 #:      excluded now -- so a release no longer touches this constant.
@@ -146,7 +150,7 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: The caution worth keeping: this was benign only because it landed in a stored
 #: digit. The same 1 ULP inside one of the three `min`/compare sites would move a
 #: BRANCH, and then structure diverges instead of a decimal.
-CANONICAL_SHA256 = "84c9626f6819a2f024a5f6470657d6a26888438a3403e7334ccc52295fecdd05"
+CANONICAL_SHA256 = "c11f85941904481e9987811f285bf6562db8c7a18df401afc1e5c2962f02aa3b"
 CANONICAL_SEEDS = 24
 
 
@@ -380,8 +384,21 @@ def check_artifact_round_trip(graph_dir, sample=6):
     regenerated from that plus the seed the file records. A document that cannot
     do this is not provenance no matter what it stores.
     """
+    # GLOB *.json AND REFUSE AN EMPTY MATCH. This globbed "seed-*.json", which is
+    # how the harvest names its files and is NOT how every artifact is named -- the
+    # fifty-set uses `<family>-<seed>.json`. On that directory the glob matched
+    # nothing, `out` stayed empty, and `all([])` is True, so this reported
+    # all_reproduced on ZERO FILES for fifty artifacts that genuinely do not
+    # reproduce. A check whose success case includes "I examined nothing" is a
+    # check that cannot fail, which is the family this file is otherwise full of
+    # warnings about.
+    candidates = sorted(graph_dir.glob("*.json"))[:sample]
+    if not candidates:
+        return {"sampled": 0, "all_reproduced": False,
+                "error": f"no .json artifacts found in {graph_dir}; refusing to "
+                         f"report success on an empty sample"}
     out = []
-    for path in sorted(graph_dir.glob("seed-*.json"))[:sample]:
+    for path in candidates:
         text = path.read_text(encoding="utf-8")
         record = {"file": path.name}
         try:

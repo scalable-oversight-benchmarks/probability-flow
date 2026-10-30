@@ -402,3 +402,39 @@ def test_both_bounds_are_recorded_so_a_reader_can_tell_what_was_enforced(tmp_pat
     assert manifest["cell_timeout_seconds"] == 1800.0
     assert manifest["run_timeout_seconds"] == 14400.0
     assert "NOT a run bound" in manifest["run_timeout_note"]
+
+
+def test_the_round_trip_refuses_to_report_success_on_an_empty_sample(tmp_path):
+    """`all([])` is True, and that made this check unable to fail.
+
+    It globbed `seed-*.json`, which is how the harvest names its files and is NOT
+    how every artifact is named. Pointed at a directory of `<family>-<seed>.json`
+    it matched nothing, `out` stayed empty, and it reported all_reproduced over
+    ZERO FILES -- for fifty artifacts that genuinely did not reproduce, which is
+    how a real regression stayed invisible.
+
+    A success case that includes "I examined nothing" is not a success case.
+    """
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = h.check_artifact_round_trip(empty, sample=10)
+    assert result["sampled"] == 0
+    assert result["all_reproduced"] is False, "an empty sample must not pass"
+    assert "refusing" in result["error"]
+
+
+def test_the_round_trip_finds_artifacts_whatever_they_are_named(tmp_path):
+    """The bug was the FILENAME PATTERN, so the fix has to be tested on a name
+    the harvest would never produce."""
+    from probability_flow import to_json
+
+    graph = pf.generation.generate(
+        pf.generation.GraphSpec(
+            structures=(pf.generation.StructureSpec(1, 1, 8),)), seed=2)
+    for name in ("seed-000002.json", "some-family-1234.json"):
+        where = tmp_path / name.replace(".json", "")
+        where.mkdir()
+        (where / name).write_text(to_json(graph), newline="")
+        result = h.check_artifact_round_trip(where, sample=1)
+        assert result["sampled"] == 1, f"{name} was not found"
+        assert result["all_reproduced"], name
