@@ -649,11 +649,21 @@ def test_the_schema_version_tracks_the_package_version():
     assert VERSION == probability_flow.__version__
 
 
-def test_compatibility_is_the_first_two_numbers():
-    """Within the series the third number never has to be consulted; outside it,
-    nothing is readable. Written against VERSION rather than against a literal,
-    because the previous spelling had to be edited by hand at the 1.0.1 -> 1.1.0
-    bump and an edited assertion is one nobody re-derives."""
+def test_compatibility_is_the_major_and_not_being_newer():
+    """Which documents this reader accepts, and the one case this test used to
+    leave uncovered.
+
+    It was called `test_compatibility_is_the_first_two_numbers` and asserted
+    three refusals -- a newer minor, a newer major, an older major -- all of
+    which still hold. IT NEVER COVERED AN OLDER MINOR IN THE SAME MAJOR, and
+    that gap is exactly where the gate disagreed with its own specification:
+    the comment in `serialize.py` has always said a MINOR bump "stays
+    readable", while the code refused every minor.
+
+    The gap became a blocker on 2026-10-30, when a minor spent on a generator
+    change made every 1.4.x graph and every run record unreadable. An older
+    minor is now READ, which is what the specification always promised, and the
+    third number is still never consulted."""
     g, _ = _labelled_example()
     doc = g.to_json()
     major, minor, patch = (int(n) for n in VERSION.split("."))
@@ -663,9 +673,17 @@ def test_compatibility_is_the_first_two_numbers():
     for third in (0, patch + 1, patch + 46):
         assert CausalGraph.from_json(doc.replace(here, f'"{series}.{third}"'))
 
-    for other in (f"{major}.{minor + 1}.0", f"{major + 1}.{minor}.1",
-                  f"{major - 1}.9.9"):
-        with pytest.raises(ValueError, match=f"is not in the {series} series"):
+    # THE CASE THAT WAS MISSING, and the reason the bug survived: a run record
+    # embeds the document it was produced from, so refusing this makes an
+    # archive unreadable for a change that touched no field in it.
+    if minor > 0:
+        older = f'"{major}.{minor - 1}.0"'
+        assert CausalGraph.from_json(doc.replace(here, older))
+
+    with pytest.raises(ValueError, match="NEWER than this reader"):
+        CausalGraph.from_json(doc.replace(here, f'"{major}.{minor + 1}.0"'))
+    for other in (f"{major + 1}.{minor}.1", f"{major - 1}.9.9"):
+        with pytest.raises(ValueError, match="major version"):
             CausalGraph.from_json(doc.replace(here, f'"{other}"'))
 
 

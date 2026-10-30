@@ -453,13 +453,60 @@ def from_json(text: str):
     # Compatibility is the first two numbers. 1.0.3 reads a 1.0.9 document;
     # neither reads a 1.1.0 one. The third number is for changes that cannot
     # break a reader, so it never has to be consulted.
-    series = lambda v: ".".join(str(v).split(".")[:2])          # noqa: E731
-    if series(doc.get("version", "")) != series(VERSION):
+    # THE MAJOR IS THE FORMAT. The minor is not, and gating on both was a bug
+    # that stood from the start: the comment at the top of this file has always
+    # said "readers should reject a document whose MAJOR version they do not
+    # know ... a MINOR bump STAYS READABLE", and the code three lines down
+    # rejected every minor. Nothing reconciled them.
+    #
+    # It became a blocker the moment a minor was spent on something that is not
+    # a format change at all. 1.5.0 was bumped for a generator change -- a seed
+    # no longer reproduces its old graph -- and the gate then refused every
+    # 1.4.x graph and every run record the benchmark owns, because a record
+    # embeds the document it was produced from. No field was removed or
+    # repurposed; a 1.4.3 document has exactly the fields a 1.5.0 reader wants.
+    #
+    # TWO INCOMPATIBILITIES WERE WEARING ONE NUMBER: "can this reader understand
+    # this document" and "does this generator reproduce this seed". They have
+    # different owners and different remedies, and `metadata` already carries
+    # the second as `generator_version` and `generator_commit`.
+    #
+    # So: a different MAJOR is refused, because the format is one this reader
+    # does not know. A NEWER MINOR is refused, because the document may use an
+    # optional field or a CPD type added after this reader was written, and
+    # `_reject_unknown` below would refuse it with a message about a stray key
+    # rather than about a version. An OLDER OR EQUAL MINOR IS READ, which is
+    # what "stays readable" means and what makes a run record permanent
+    # evidence rather than something to migrate.
+    def _parts(v):
+        # NO PADDING. A bare "1" is not 1.0: the format writes MAJOR.MINOR.PATCH
+        # and anything shorter is a document we cannot place, so filling the
+        # missing field with a zero would be inventing precision the author did
+        # not write and then reading on that guess.
+        got = str(v).split(".")
+        if len(got) < 2 or not all(n.isdigit() for n in got[:2]):
+            return ()
+        return (int(got[0]), int(got[1]))
+
+    theirs, mine = _parts(doc.get("version", "")), _parts(VERSION)
+    if len(theirs) < 2:
         raise ValueError(
-            f"document version {doc.get('version')!r} is not in the "
-            f"{series(VERSION)} series, which is what this reader "
-            f"({VERSION}) understands. A change to the second number means a "
-            "field was removed or repurposed."
+            f"document version {doc.get('version')!r} is not a version this "
+            f"reader can compare against its own ({VERSION})."
+        )
+    if theirs[0] != mine[0]:
+        raise ValueError(
+            f"document version {doc.get('version')!r} is major version "
+            f"{theirs[0]} and this reader ({VERSION}) is major version "
+            f"{mine[0]}. A change to the FIRST number means a field was removed "
+            "or repurposed, so this document cannot be read safely."
+        )
+    if theirs[1] > mine[1]:
+        raise ValueError(
+            f"document version {doc.get('version')!r} is NEWER than this reader "
+            f"({VERSION}). It may use a field or a CPD type added after this "
+            "version, so reading it could silently drop something. Upgrade "
+            "probability-flow to read it."
         )
 
     _reject_unknown(doc, TOP_LEVEL_KEYS, "the document")
