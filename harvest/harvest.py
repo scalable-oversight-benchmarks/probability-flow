@@ -150,7 +150,7 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: The caution worth keeping: this was benign only because it landed in a stored
 #: digit. The same 1 ULP inside one of the three `min`/compare sites would move a
 #: BRANCH, and then structure diverges instead of a decimal.
-CANONICAL_SHA256 = "c11f85941904481e9987811f285bf6562db8c7a18df401afc1e5c2962f02aa3b"
+CANONICAL_SHA256 = "13ed1937bccce71dcb2488a4bd10dd196e84cddd2445f5428f677935517a23b5"
 CANONICAL_SEEDS = 24
 
 

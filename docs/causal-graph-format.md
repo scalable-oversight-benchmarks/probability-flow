@@ -66,7 +66,7 @@ nothing may write the question down.
   "name": "Did the car exceed the speed limit?",
   "hypothesis": "v4",
   "produced_by": {
-    "library": "probability-flow 1.4.5",
+    "library": "probability-flow 1.5.0",
     "generator": "examples/speeding_camera.py"
   },
   "metadata": { },
@@ -1092,7 +1092,7 @@ documents populate it** — library version, generating script, and the external
 source where there is one:
 
 ```json
-"produced_by": {"library": "probability-flow 1.4.5",
+"produced_by": {"library": "probability-flow 1.5.0",
                 "generator": "examples/speeding_camera.py",
                 "source": "elicit/docs/speeding_figures.pdf"}
 ```

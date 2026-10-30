@@ -737,16 +737,28 @@ def _gated_weight(rng, spec, own_weight):
     modulated, which meant one setting was near-total defeat for a weak edge and a
     scratch on a strong one.
 
-    AT THE DEFAULT `p_pure = 1.0` THE SLAB DRAW IS NOT TAKEN. That is a deliberate
-    break rather than a stream optimisation: every gate in a default-spec graph is
-    now a pure undercut, and skipping the slab draw shifts every subsequent draw,
-    so documents generated before this DO NOT reproduce from their seeds. Hence
-    the version bump and the regeneration of committed artifacts.
+    THE DRAWS ARE UNCONDITIONAL, so `p_pure` does not move the stream. Two
+    numbers are consumed per gate at every setting: the slab fraction, then the
+    spike decision. The fraction is discarded when the spike wins, which is the
+    point -- a knob that changes WHICH VALUE a gate gets must not also change
+    every subsequent draw in the graph.
     """
+    lo, hi = spec.slab_fraction_range
+    # THE SLAB FRACTION IS DRAWN BEFORE THE FORK AND DISCARDED IF THE SPIKE WINS
+    # (Alex, 2026-10-30). Always consuming it means `p_pure` no longer moves the
+    # stream: changing it from 1/3 to 1.0 changes gated weights and nothing else
+    # about the graph. Skipping the draw when the spike won -- which is what this
+    # did first -- made every setting of `p_pure` produce a different downstream
+    # graph from the same seed.
+    #
+    # This SUPERSEDES the earlier "the default consumes no draw" guard. That was
+    # trying to protect the same property by never drawing; the rule is the
+    # opposite and is better, because always-consume is invariant to the knob
+    # while never-consume is invariant only at one setting of it.
+    fraction = rng.uniform(lo, hi)
     if rng.random() < spec.p_pure:
         return 0.0
-    lo, hi = spec.slab_fraction_range
-    return own_weight * rng.uniform(lo, hi)
+    return own_weight * fraction
 
 
 def _assign_cpd(var, rng, spec, graph, gated, definitional=False):

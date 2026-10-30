@@ -37,7 +37,7 @@ to the call that produced it:
 ```python
 g.metadata
 # {'seed': 7, 'generator': 'probability_flow.generate',
-#  'generator_version': '1.4.5', 'generator_commit': '...'}
+#  'generator_version': '1.5.0', 'generator_commit': '...'}
 ```
 
 The version and the commit are whichever produced the document, so a graph found

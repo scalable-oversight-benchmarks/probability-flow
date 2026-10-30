@@ -334,3 +334,43 @@ def test_the_spike_and_slab_knobs_are_validated():
     with pytest.raises(ValueError, match="slab_fraction_range"):
         GraphSpec(structures=(StructureSpec(1, 1, 6),),
                   slab_fraction_range=(1.0, 0.0))
+
+
+def test_p_pure_moves_the_gated_weights_AND_NOTHING_ELSE():
+    """THE STREAM-ALIGNMENT INVARIANT (Alex, 2026-10-30).
+
+    The slab fraction is drawn BEFORE the spike decision and discarded if the
+    spike wins, so two numbers are consumed per gate at every `p_pure`. A knob
+    that chooses WHICH VALUE a gate gets must not also change every subsequent
+    draw in the graph.
+
+    This supersedes the earlier "the default consumes no draw" guard, which was
+    protecting the same property the wrong way round: never-consume is invariant
+    at one setting of the knob, always-consume is invariant across all of them.
+
+    `metadata` is excluded because the recorded spec legitimately differs -- it
+    records `p_pure`. A first version of this check compared it and reported the
+    invariant broken.
+    """
+    import json
+
+    from probability_flow import to_json
+
+    def redacted(graph):
+        doc = json.loads(to_json(graph))
+        doc.pop("metadata")
+        for entry in doc["cpds"]:
+            for gate in ((entry.get("cpd") or {}).get("gates") or []):
+                gate["weight_when_gated"] = "REDACTED"
+        return doc
+
+    shared = dict(structures=(StructureSpec(2, 2, 16),), gate_prob=0.7)
+    for seed in range(6):
+        spike = generate(GraphSpec(**shared, p_pure=1.0), seed=seed)
+        slab = generate(GraphSpec(**shared, p_pure=0.0), seed=seed)
+        assert redacted(spike) == redacted(slab), (
+            f"seed {seed}: p_pure changed something other than a gated weight, so "
+            "it is moving the random stream"
+        )
+        # ...and it must actually change the gated weights, or this proves nothing
+        assert to_json(spike) != to_json(slab)

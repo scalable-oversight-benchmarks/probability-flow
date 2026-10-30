@@ -334,14 +334,29 @@ def test_every_version_in_a_SNIPPET_is_one_this_reader_would_accept():
     values, so the one value that decides whether a document loads at all went
     unchecked.
     """
+    # THE SERIES COMES FROM THE SCHEMA VERSION, NOT THE PACKAGE VERSION. This read
+    # `probability_flow.__version__` and the two were always equal, so it was
+    # right by coincidence. They can now differ: 1.5.0 was spent on a generator
+    # change and the DOCUMENT format did not move, so the thing that decides
+    # whether a reader accepts a snippet is `serialize.VERSION`. Asking the
+    # package version made this test fail on snippets a reader accepts perfectly
+    # well. (Whether the two numbers SHOULD be allowed to differ is Alex's open
+    # ruling; this test must track whichever number governs the reader either way.)
     import probability_flow
+    from probability_flow.serialize import VERSION
 
-    series = ".".join(probability_flow.__version__.split(".")[:2])
+    # TWO NUMBERS, TWO FIELDS, and this function checks both: a snippet's
+    # `"version"` is the DOCUMENT FORMAT and is governed by `serialize.VERSION`,
+    # while its `"library"` records WHICH LIBRARY WROTE IT and is the package
+    # version. They were always equal, so reading one for both was right by
+    # coincidence until 1.5.0 was spent on a generator change the format did not
+    # share.
+    series = ".".join(VERSION.split(".")[:2])
     for i, snippet in enumerate(_snippets()):
         for quoted in re.findall(r'"version":\s*"([^"]+)"', snippet):
             assert quoted.startswith(series + "."), (
                 f"snippet {i} shows version {quoted!r}, which this reader "
-                f"({probability_flow.__version__}) would refuse: compatibility is "
+                f"({VERSION}) would refuse: compatibility is "
                 f"the first two numbers and it is in the {series} series. A reader "
                 "copying that snippet gets a ValueError."
             )

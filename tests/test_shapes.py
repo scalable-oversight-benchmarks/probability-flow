@@ -64,29 +64,30 @@ def test_definitional_families_come_from_definition_nodes_not_a_name_filter():
 
 
 def test_a_true_undercut_is_reported_as_one():
-    """And it is UNREACHABLE at the shipped range: `weight_when_gated` is drawn
-    from a continuous uniform, so P(exactly 0.0) is zero. Measured 0 of 178 at
-    (0.0, 1.0) and 178 of 178 at (0.0, 0.0)."""
+    """Now the DEFAULT, under the spike-and-slab draw: `p_pure` is 1.0, so every
+    gate is a pure undercut. Before 1.5.0 this shape was unreachable -- the gated
+    weight came from a continuous uniform and P(exactly 0.0) is zero, which is why
+    691 generated gates contained none."""
     facts = sh.facts(generate(GraphSpec(structures=(StructureSpec(2, 1, 12),),
-                                        gate_prob=0.7,
-                                        gate_weight_bits_range=(0.0, 0.0)), seed=1))
+                                        gate_prob=0.7), seed=1))
     assert facts["gates_by_effect"].get("undercut", 0) >= 1
 
 
-def test_the_shipped_range_reports_no_undercuts_but_other_effects():
-    """The finding that makes the above matter: everything generated to date
-    contains weakening and reversal, never the undercutter proper."""
+def test_the_slab_reports_weakening_and_not_undercuts():
+    """The other arm. These two tests used to assert the OPPOSITE of each other's
+    current content, because under the retired absolute draw the undercut was the
+    unreachable case and weakening was the default. The redesign inverted which is
+    which, so the pair is kept to pin both arms rather than only the new default."""
     seen = set()
     for seed in range(25):
-        try:
-            facts = sh.facts(generate(GraphSpec(
-                structures=(StructureSpec(2, 1, 14),), gate_prob=0.6), seed=seed))
-        except Exception:
-            continue
+        facts = sh.facts(generate(GraphSpec(
+            structures=(StructureSpec(2, 1, 14),), gate_prob=0.6,
+            p_pure=0.0, slab_fraction_range=(0.0, 1.0)), seed=seed))
         seen |= set(facts["gates_by_effect"])
     assert seen, "no gates drawn at all; this test proves nothing"
-    assert "undercut" not in seen, f"got {seen}"
-    assert seen & {"weaken", "reverse", "strengthen"}, seen
+    assert "undercut" not in seen, f"a same-sign slab cannot hit zero, got {seen}"
+    assert "reverse" not in seen, f"a same-sign slab cannot reverse, got {seen}"
+    assert "weaken" in seen, seen
 
 
 def test_classify_gate_names_each_effect_from_the_two_weights():
