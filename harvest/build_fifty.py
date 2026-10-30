@@ -34,12 +34,15 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-import shapes                                                    # noqa: E402
+import shapes  # noqa: E402
 
-import probability_flow as pf                                    # noqa: E402
-from probability_flow import logical, to_json                    # noqa: E402
-from probability_flow.generation import (GraphSpec, StructureSpec,  # noqa: E402
-                                         check_reveal_legal, generate)
+from probability_flow import logical, to_json  # noqa: E402
+from probability_flow.generation import (  # noqa: E402
+    GraphSpec,
+    StructureSpec,
+    check_reveal_legal,
+    generate,
+)
 
 BASE = dict(baseline_range=(0.2, 0.5), evidence_weight_bits_range=(0.5, 4.0),
             weight_bits_range=(2.0, 5.0))
