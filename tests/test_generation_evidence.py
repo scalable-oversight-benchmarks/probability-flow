@@ -251,72 +251,86 @@ def test_no_dead_knobs_on_the_spec():
     assert not orphans, f"nothing reads these GraphSpec fields: {orphans}"
 
 
-# -- the true undercut, which a continuous range cannot reach ----------------
+# -- the gated weight is spike-and-slab -------------------------------------
 
 
-def test_a_true_undercut_is_unreachable_without_the_knob():
-    """`weight_when_gated` is drawn with `rng.uniform`, so P(exactly 0.0) is zero.
-    The undercutter of the ASPIC tradition was unreachable at every setting ever
-    shipped -- 0 of 691 generated gates, a number that sat in the record read as a
-    property of the DRAW when it is a property of the draw's DOMAIN."""
-    seen = 0
-    total = 0
-    for seed in range(40):
-        graph = generate(GraphSpec(structures=(StructureSpec(2, 1, 14),),
-                                   gate_prob=0.6), seed=seed)
+def _gates(spec, seeds=range(30)):
+    out = []
+    for seed in seeds:
+        graph = generate(spec, seed=seed)
         for v in graph.variables:
             if not v.parents:
                 continue
             for gate in getattr(v.cpd, "gates", ()) or ():
-                total += 1
-                seen += abs(gate.weight_when_gated) < 1e-12
-    assert total > 50, "no gates drawn; this proves nothing"
-    assert seen == 0, f"{seen} of {total} -- a continuous range should never hit 0"
+                own = v.cpd.weights.get(id(gate.modulates))
+                if own is not None:
+                    out.append((own, gate.weight_when_gated))
+    return out
 
 
-def test_p_hard_undercut_makes_it_reachable_and_proportionate():
-    for probability, expected in ((1.0, 1.0), (0.5, 0.5)):
-        zero = total = 0
-        for seed in range(40):
-            graph = generate(GraphSpec(structures=(StructureSpec(2, 1, 14),),
-                                       gate_prob=0.6,
-                                       p_hard_undercut=probability), seed=seed)
-            for v in graph.variables:
-                if not v.parents:
-                    continue
-                for gate in getattr(v.cpd, "gates", ()) or ():
-                    total += 1
-                    zero += abs(gate.weight_when_gated) < 1e-12
-        assert total > 50
-        assert abs(zero / total - expected) < 0.15, (probability, zero, total)
+def test_the_default_makes_every_gate_a_true_undercut():
+    """`p_pure` defaults to 1.0, so the spike takes everything. Before this the
+    undercut was unreachable: `weight_when_gated` came from a continuous uniform
+    and P(exactly 0.0) is zero, which is why 691 generated gates contained none."""
+    pairs = _gates(GraphSpec(structures=(StructureSpec(2, 1, 14),), gate_prob=0.6))
+    assert len(pairs) > 50, "no gates drawn; this proves nothing"
+    assert all(abs(gated) < 1e-12 for _, gated in pairs)
 
 
-def test_the_default_consumes_no_random_draw():
-    """THE LOAD-BEARING GUARD. Seeds are the index of 9,600 generated graphs and
-    the provenance claim made about them, so a new knob must not move the RNG
-    stream at its default. Compared against the pre-knob implementation --
-    a bare uniform draw -- rather than against a remembered hash."""
-    import probability_flow.generation as module
-    from probability_flow import to_json
-
-    spec = GraphSpec(structures=(StructureSpec(2, 1, 14),), gate_prob=0.6)
-    with_guard = [to_json(generate(spec, seed=s)) for s in range(6)]
-
-    original = module._gated_weight
-    try:
-        module._gated_weight = (
-            lambda rng, spec: rng.uniform(*spec.gate_weight_bits_range))
-        pre_knob = [to_json(generate(spec, seed=s)) for s in range(6)]
-    finally:
-        module._gated_weight = original
-
-    assert with_guard == pre_knob, (
-        "the p_hard_undercut guard consumed a draw at its default, so every "
-        "document generated before it stopped reproducing from its seed"
-    )
+def test_the_slab_is_a_fraction_of_THE_EDGES_OWN_WEIGHT():
+    """The load-bearing property. An absolute range made the gated weight
+    independent of the edge it modulated, so one setting was near-total defeat of
+    a weak edge and a scratch on a strong one. It also has to be the SAME weight
+    the document records: drawing a fresh one for the node's `weights` would make
+    the slab a fraction of a number thrown away, with nothing in the document
+    showing the mismatch."""
+    pairs = _gates(GraphSpec(structures=(StructureSpec(2, 1, 14),), gate_prob=0.6,
+                             p_pure=0.0, slab_fraction_range=(0.0, 0.5)))
+    assert len(pairs) > 50
+    for own, gated in pairs:
+        ratio = gated / own
+        assert -1e-9 <= ratio <= 0.5 + 1e-9, (own, gated, ratio)
 
 
-def test_p_hard_undercut_is_validated_like_any_probability():
+def test_the_spike_fires_at_about_its_stated_rate():
+    """Benchmark-1's override: a third pure, two thirds uniform below half."""
+    pairs = _gates(GraphSpec(structures=(StructureSpec(2, 1, 14),), gate_prob=0.6,
+                             p_pure=1 / 3, slab_fraction_range=(0.0, 0.5)))
+    pure = sum(1 for _, gated in pairs if abs(gated) < 1e-12)
+    assert len(pairs) > 50
+    assert abs(pure / len(pairs) - 1 / 3) < 0.15, (pure, len(pairs))
+
+
+def test_reversal_is_unreachable_by_default_and_switchable_without_code():
+    """A same-sign slab cannot cross zero, so the 27.8% reversal rate measured
+    under the retired absolute draw was a property of THAT draw. Whether the
+    benchmark wants reversal is an open question, so it is a knob rather than a
+    rebuild: widening the slab below zero brings it back."""
+    same_sign = _gates(GraphSpec(structures=(StructureSpec(2, 1, 14),),
+                                 gate_prob=0.6, p_pure=0.0,
+                                 slab_fraction_range=(0.0, 1.0)))
+    assert same_sign
+    assert not [1 for own, gated in same_sign if own * gated < 0], "reversal leaked"
+
+    widened = _gates(GraphSpec(structures=(StructureSpec(2, 1, 14),),
+                               gate_prob=0.6, p_pure=0.0,
+                               slab_fraction_range=(-0.5, 1.0)))
+    assert [1 for own, gated in widened if own * gated < 0], \
+        "widening the slab below zero must make reversal reachable"
+
+
+def test_the_retired_knobs_raise_rather_than_being_ignored():
+    """Silently accepting a retired knob is worse than refusing it: the caller
+    would believe a setting was in force."""
+    for dead in ("p_hard_undercut", "gate_weight_bits_range"):
+        with pytest.raises(TypeError):
+            GraphSpec(structures=(StructureSpec(1, 1, 6),), **{dead: 0.5})
+
+
+def test_the_spike_and_slab_knobs_are_validated():
     for bad in (-0.1, 1.1):
-        with pytest.raises(ValueError, match="p_hard_undercut is a probability"):
-            GraphSpec(structures=(StructureSpec(1, 1, 6),), p_hard_undercut=bad)
+        with pytest.raises(ValueError, match="p_pure is a probability"):
+            GraphSpec(structures=(StructureSpec(1, 1, 6),), p_pure=bad)
+    with pytest.raises(ValueError, match="slab_fraction_range"):
+        GraphSpec(structures=(StructureSpec(1, 1, 6),),
+                  slab_fraction_range=(1.0, 0.0))

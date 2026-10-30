@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.5.0
+
+### Changed, and this BREAKS SEED REPRODUCTION
+
+- **A gated weight is now drawn SPIKE-AND-SLAB, and the default makes every gate a
+  true undercut.** `p_pure` (default **1.0**) is the spike: with that probability
+  `weight_when_gated` is exactly 0.0, so the premise stops carrying.
+  Otherwise the slab, `w * U(*slab_fraction_range)` with
+  `slab_fraction_range` defaulting to `(0.0, 1.0)` — an attenuation by a uniform
+  fraction of **the modulated edge's own weight**.
+
+- **WHY THIS IS A MINOR BUMP AND NOT A PATCH.** At `p_pure = 1.0` the slab draw is
+  not taken, which shifts every subsequent draw in the stream. **A seed no longer
+  reproduces the graph it produced under 1.4.x.** The graphs are not wrong and
+  nothing silently changes meaning, but any artifact that records a seed under the
+  old draw must be regenerated or marked as pre-break. The previous release shipped
+  a breaking change in a patch and should not have; this one does not repeat it.
+
+- **The slab is RELATIVE to the edge's weight, which is why
+  `gate_weight_bits_range` is removed rather than kept.** An absolute range made
+  the gated weight independent of the edge it modulated, so one setting was
+  near-total defeat of a weak edge and a scratch on a strong one. A gate attenuates
+  a specific edge; "a fraction of whatever this edge was worth" is the claim.
+
+- **SIGN REVERSAL IS NO LONGER REACHABLE BY DEFAULT, deliberately and reversibly.**
+  A same-sign slab cannot cross zero. Under the retired absolute draw, 27.8% of
+  gates reversed the sign of their edge, which was a property of that draw rather
+  than a modelling choice. Widening the slab below zero — `slab_fraction_range =
+  (-0.5, 1.0)` — makes reversal reachable again with no code change.
+
+### Removed
+
+- **`GraphSpec.p_hard_undercut`**, superseded by `p_pure`. It named one case of
+  what is now a distribution, and the spike-and-slab form says what the draw is.
+- **`GraphSpec.gate_weight_bits_range`**, superseded by `slab_fraction_range`.
+  Passing either now raises.
+
 ## 1.4.5
 
 ### Removed, and this is a BREAKING CHANGE IN A PATCH RELEASE

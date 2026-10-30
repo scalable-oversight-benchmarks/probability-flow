@@ -98,28 +98,31 @@ class GraphSpec:
     #: Undercutting is the special case `weight_when_gated == 0`. Measured on
     #: this generator's own output, 31.5% of gates were not undercuts at all.
     gate_prob: float = 0.0
-    gate_weight_bits_range: tuple[float, float] = (0.0, 1.0)
 
-    #: Probability that a gate is a TRUE UNDERCUT -- `weight_when_gated` exactly
-    #: 0.0, returning the modulated edge to the prior, so the premise stops
-    #: carrying at all.
+    #: A GATED WEIGHT IS DRAWN SPIKE-AND-SLAB, and these two knobs are the
+    #: distribution. `p_pure` is the spike: with that probability the gated weight
+    #: is exactly 0.0, so the premise stops carrying and the gate is a TRUE
+    #: UNDERCUT. Otherwise the slab, which is uniform over a FRACTION OF THE
+    #: EDGE'S OWN WEIGHT rather than an absolute range -- `slab_fraction_range`
+    #: multiplies `w`, so (0.0, 1.0) is U(0, w) and is a weakening by a uniform
+    #: fraction.
     #:
-    #: IT NEEDS ITS OWN KNOB BECAUSE A CONTINUOUS RANGE CANNOT REACH IT.
-    #: `weight_when_gated` is drawn with `rng.uniform`, and the probability of
-    #: drawing exactly 0.0 from a continuous range is zero -- so the undercutter
-    #: of the ASPIC tradition was unreachable at every setting ever shipped.
-    #: Measured: 0 of 691 generated gates, and 0 of 178 at `(0.0, 1.0)` against
-    #: 178 of 178 at `(0.0, 0.0)`. That 0.0% sat in the record for weeks read as a
-    #: property of the DRAW; it is a property of the draw's DOMAIN.
+    #: WHY RELATIVE AND NOT ABSOLUTE. The thing a gate does is attenuate the edge
+    #: it modulates, and "half of whatever this edge was worth" is the claim being
+    #: made. An absolute bits range made the gated weight independent of the edge,
+    #: so the same range was a near-total defeat of a weak edge and a scratch on a
+    #: strong one. That is why `gate_weight_bits_range` is retired rather than
+    #: kept alongside.
     #:
-    #: Stated as a probability rather than arranged by narrowing the range to
-    #: `(0.0, 0.0)`, so a reader of a spec can see the shape was intended rather
-    #: than inferring it from an interval that happens to be degenerate.
-    #:
-    #: Defaults to 0.0, and at 0.0 it consumes NO random draw -- so every document
-    #: generated before this knob existed still reproduces from its seed. The
-    #: guard is the same shape as `evidence_depth_tilt`'s.
-    p_hard_undercut: float = 0.0
+    #: SIGN REVERSAL IS REACHABLE ONLY BY WIDENING THE SLAB BELOW ZERO. The
+    #: default (0.0, 1.0) keeps the slab same-sign, so it cannot cross zero and
+    #: cannot reverse. A range like (-0.5, 1.0) makes reversal reachable without a
+    #: code change, which is deliberate: reversal was 27.8% of gates under the old
+    #: absolute draw, and whether the benchmark wants it is an open question
+    #: rather than something to settle by accident.
+    p_pure: float = 1.0
+    slab_fraction_range: tuple[float, float] = (0.0, 1.0)
+
 
     # `gate_size_range: tuple[int, int] = (1, 3)` STOOD HERE AND NOTHING READ IT
     # EITHER. Found 2026-10-27 by the dead-knob test written for `max_attempts`,
@@ -325,10 +328,17 @@ class GraphSpec:
         # weight it admits. This used to be enforced by silently capping the
         # weight, which made `evidence_weight_bits_range` a range the generator
         # did not produce. It is a spec error now.
-        if not 0.0 <= self.p_hard_undercut <= 1.0:
+        if not 0.0 <= self.p_pure <= 1.0:
             raise ValueError(
-                f"p_hard_undercut is a probability (got {self.p_hard_undercut}); "
-                "it is the share of gates that zero their edge outright"
+                f"p_pure is a probability (got {self.p_pure}); it is the spike of "
+                "the spike-and-slab gated-weight draw, the share of gates that "
+                "zero their edge outright"
+            )
+        lo, hi = self.slab_fraction_range
+        if lo > hi:
+            raise ValueError(
+                f"slab_fraction_range is (lo, hi) and {lo} > {hi}; it multiplies "
+                "the modulated edge's own weight, so (0.0, 1.0) means U(0, w)"
             )
 
         lo_anchor = self.evidence_baseline_range[0]
@@ -713,18 +723,30 @@ def _definitional_cpd(var, rng, spec):
     return family(over=over, leak=leak)
 
 
-def _gated_weight(rng, spec):
-    """`weight_when_gated` for one gate: a true undercut, or a draw from the range.
+def _gated_weight(rng, spec, own_weight):
+    """`weight_when_gated` for one gate, SPIKE-AND-SLAB over the edge's own weight.
 
-    The `if spec.p_hard_undercut` guard is load-bearing, not tidiness. At the
-    default of 0.0 no random number is consumed, so the RNG stream is byte-identical
-    to before this knob existed and every document generated to date still
-    reproduces from its seed -- which matters because seeds are the index of 9,600
-    graphs and the provenance claim we make about them.
+        spike   with probability `p_pure`, exactly 0.0 -- a true undercut, the
+                premise stops carrying
+        slab    otherwise `w * U(*slab_fraction_range)` -- an attenuation by a
+                uniform fraction of what the edge was worth
+
+    THE SLAB IS RELATIVE TO `own_weight` ON PURPOSE. A gate attenuates a specific
+    edge, so the claim being made is "a fraction of whatever this edge was worth".
+    The retired absolute range made the gated weight independent of the edge it
+    modulated, which meant one setting was near-total defeat for a weak edge and a
+    scratch on a strong one.
+
+    AT THE DEFAULT `p_pure = 1.0` THE SLAB DRAW IS NOT TAKEN. That is a deliberate
+    break rather than a stream optimisation: every gate in a default-spec graph is
+    now a pure undercut, and skipping the slab draw shifts every subsequent draw,
+    so documents generated before this DO NOT reproduce from their seeds. Hence
+    the version bump and the regeneration of committed artifacts.
     """
-    if spec.p_hard_undercut and rng.random() < spec.p_hard_undercut:
+    if rng.random() < spec.p_pure:
         return 0.0
-    return rng.uniform(*spec.gate_weight_bits_range)
+    lo, hi = spec.slab_fraction_range
+    return own_weight * rng.uniform(lo, hi)
 
 
 def _assign_cpd(var, rng, spec, graph, gated, definitional=False):
@@ -740,8 +762,14 @@ def _assign_cpd(var, rng, spec, graph, gated, definitional=False):
         return
 
     parents = list(var.parents)
+    # The slab is a fraction of the modulated edge's OWN weight, so that weight
+    # has to exist before the gate is built. It is drawn here, once, and passed
+    # into the node's `weights` below rather than drawn twice.
+    own = {id(mod): _log_uniform_bits(rng, *spec.weight_bits_range,
+                                      p_negative=spec.p_attack)
+           for _, mod in gated}
     gates = [Gate(src, modulates=mod,
-                  weight_when_gated=_gated_weight(rng, spec))
+                  weight_when_gated=_gated_weight(rng, spec, own[id(mod)]))
              for src, mod in gated]
     if gates:
         # Gate sources are left OUT of `weights` rather than written as 0.0. The
@@ -753,10 +781,15 @@ def _assign_cpd(var, rng, spec, graph, gated, definitional=False):
         # wrong model, and it also makes the renderer correctly draw the gate as a
         # second direct cause.
         sources = {id(s) for s, _ in gated}
+        # A MODULATED PARENT REUSES THE WEIGHT `own` ALREADY HOLDS. Drawing a
+        # fresh one here would make the slab a fraction of a number the edge does
+        # not have: `weight_when_gated` would be "half of w" for a w that was
+        # thrown away, and nothing in the document would show the mismatch.
         var.set_cpd(IndependentEvidence(
             baseline=rng.uniform(*spec.baseline_range),
-            weights={p: _log_uniform_bits(rng, *spec.weight_bits_range,
-                                          p_negative=spec.p_attack)
+            weights={p: (own[id(p)] if id(p) in own
+                         else _log_uniform_bits(rng, *spec.weight_bits_range,
+                                                p_negative=spec.p_attack))
                      for p in parents if id(p) not in sources},
             gates=gates))
         return
