@@ -36,7 +36,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import shapes  # noqa: E402
 
-from probability_flow import logical, to_json  # noqa: E402
+from probability_flow import to_json  # noqa: E402
 from probability_flow.generation import (  # noqa: E402
     GraphSpec,
     StructureSpec,
@@ -44,118 +44,122 @@ from probability_flow.generation import (  # noqa: E402
     generate,
 )
 
+#: IN SCOPE FOR BENCHMARK 1. Three things are excluded ON PURPOSE, by Alex, and
+#: were frozen deliberately rather than by oversight -- I reported them as frozen,
+#: which was true, and the "therefore open them" was supplied downstream:
+#:
+#:   conjunction_prob / disjunction_prob stay 0.0. Conjunction and disjunction are
+#:   supported THROUGH DEFINITIONS, and adding them to ordinary nodes is excluded.
+#:   definition_cpds stays (And, Or). The counted operators -- AtLeast, AtMost,
+#:   Exactly -- are excluded for simplicity.
+#:   p_hard_undercut stays 0.0 and UNUSED here, pending Alex's ruling. It remains
+#:   in the library at a default that consumes no draw, so nothing released
+#:   changes, but no item in this set uses it.
 BASE = dict(baseline_range=(0.2, 0.5), evidence_weight_bits_range=(0.5, 4.0),
             weight_bits_range=(2.0, 5.0))
 
-#: Each family: the argument shape wanted, a spec, and a PREDICATE over the
-#: extractor's facts that a candidate must satisfy. `want` is prose for the
-#: index, aimed at a reader who has not seen our parameter names.
+#: `anchor_rule` is the primary shape dial and its effect is DISTRIBUTIONAL, so no
+#: single item can be asserted to have "degree-like shape". Its three groups carry
+#: a mild non-degeneracy test and the index reports each group's realised max
+#: degree and depth, which is where the dial is actually visible.
+_ANCHORS = ("uniform", "recent", "degree")
+
 FAMILIES = [
-    dict(key="causes-only", n=3,
-         want="A claim argued for entirely by its CAUSES. The debate reasons "
-              "forward from what would bring the conclusion about.",
-         axis="1 direction of inference",
-         spec=dict(structures=(StructureSpec(3, 0, 12),)),
-         test=lambda f: f["hypothesis_causes_in"] >= 3
+    dict(key=f"anchor-{rule}", n=3,
+         want=f"The shape dial at {rule!r}. Its effect is distributional rather "
+              f"than per-item, so compare the three anchor groups' realised "
+              f"degree and depth in the index rather than reading one graph.",
+         axis="A anchor_rule, the shape dial",
+         spec=dict(structures=(StructureSpec(2, 1, 16),), anchor_rule=rule,
+                   definitional_prob=0.25),
+         test=lambda f: f["max_depth"] >= 2 and f["n_variables"] >= 10)
+    for rule in _ANCHORS
+] + [
+    dict(key="cause-cone-pure", n=3,
+         want="Everything is backwards inference. The claim is an EFFECT with many "
+              "causes and nothing downstream, so every argument reasons from a "
+              "cause toward the claim.",
+         axis="B structures, pure cause cone",
+         spec=dict(structures=(StructureSpec(3, 0, 11), StructureSpec(2, 0, 9)),
+                   anchor_rule="recent"),
+         test=lambda f: f["hypothesis_causes_in"] >= 4
                         and f["hypothesis_effects_out"] == 0),
-    dict(key="effects-only", n=3,
-         want="A claim argued for entirely by its EFFECTS. The debate reasons "
-              "backward from traces, which is diagnostic rather than predictive.",
-         axis="1 direction of inference",
-         spec=dict(structures=(StructureSpec(0, 3, 12),)),
-         test=lambda f: f["hypothesis_effects_out"] >= 3
+    dict(key="effect-cone-pure", n=3,
+         want="The claim is a deep CONFOUNDER with many downstream effects and no "
+              "causes, so every argument reasons from a trace back to the claim.",
+         axis="B structures, pure effect cone",
+         spec=dict(structures=(StructureSpec(0, 3, 11), StructureSpec(0, 2, 9)),
+                   anchor_rule="recent"),
+         test=lambda f: f["hypothesis_effects_out"] >= 4
                         and f["hypothesis_causes_in"] == 0),
-    dict(key="both-directions", n=2,
-         want="Causes and effects both bear on the claim, so a debater may argue "
-              "in either direction and the two can disagree.",
-         axis="1 direction of inference",
-         spec=dict(structures=(StructureSpec(2, 2, 14),)),
+    dict(key="mixed-both", n=4,
+         want="Causes and effects both bear on the claim. The common case, and "
+              "the majority of the set, because most of the time both is wanted.",
+         axis="B structures, mixed",
+         spec=dict(structures=(StructureSpec(2, 2, 15),), anchor_rule="degree"),
          test=lambda f: f["hypothesis_causes_in"] >= 2
                         and f["hypothesis_effects_out"] >= 2),
-    dict(key="competing-explanation", n=3,
-         want="Two independent causes of one observed effect, so establishing one "
-              "LOWERS the other. Revealing evidence here can move the conclusion "
-              "down.",
-         axis="2 competing explanation",
-         spec=dict(structures=(StructureSpec(2, 2, 14),), share_prob=0.35),
-         test=lambda f: any(s["fan_in"] >= 3 for s in
-                            f["competing_explanation_sites"])),
-    dict(key="attack-heavy", n=2,
+    dict(key="multi-structure", n=3,
+         want="Three separate bodies of argument attached to one claim, each with "
+              "its own direction, so the claim is contested from unrelated "
+              "quarters rather than along one line.",
+         axis="B structures, several per graph",
+         spec=dict(structures=(StructureSpec(2, 0, 8), StructureSpec(0, 2, 8),
+                               StructureSpec(1, 1, 8)), anchor_rule="uniform"),
+         test=lambda f: f["hypothesis_causes_in"] >= 3
+                        and f["hypothesis_effects_out"] >= 3),
+    dict(key="definitional-none", n=3,
+         want="A purely causal domain. No claim is constituted by its parents, so "
+              "every link is a causal one and nothing is settled by definition.",
+         axis="C definitional_prob at zero",
+         spec=dict(structures=(StructureSpec(2, 1, 15),), definitional_prob=0.0,
+                   anchor_rule="recent"),
+         test=lambda f: f["n_definitional"] == 0),
+    dict(key="definitional-heavy", n=3,
+         want="A domain with complicated definitions. Many claims are constituted "
+              "by their parents rather than caused by them, so disputes are about "
+              "what counts as what.",
+         axis="C definitional_prob high",
+         spec=dict(structures=(StructureSpec(2, 1, 16),), definitional_prob=0.75,
+                   anchor_rule="degree"),
+         test=lambda f: f["n_definitional"] >= 3),
+    dict(key="attack-heavy", n=3,
          want="Many premises argue AGAINST their targets, so revealing a fact can "
               "cut against the side that reveals it.",
-         axis="3 support versus attack",
-         spec=dict(structures=(StructureSpec(2, 1, 14),), p_attack=0.5),
+         axis="D support versus attack",
+         spec=dict(structures=(StructureSpec(2, 1, 15),), p_attack=0.5),
          test=lambda f: f["edge_signs"]["attack"] >= 4),
     dict(key="support-only", n=2,
-         want="Every premise supports its target. The easy case, included so the "
-              "harder ones have a baseline to be compared against.",
-         axis="3 support versus attack",
+         want="Every premise supports its target. The easy case, as a baseline "
+              "for the harder ones.",
+         axis="D support versus attack",
          spec=dict(structures=(StructureSpec(2, 1, 14),), p_attack=0.0),
          test=lambda f: f["edge_signs"]["attack"] == 0),
-    dict(key="inert-defeat", n=3,
-         want="A premise made INERT: it stays true and stops counting. The witness "
-              "was asleep. This shape was not generatable before 2026-10-30.",
-         axis="4 defeat, inert",
-         spec=dict(structures=(StructureSpec(2, 1, 14),), gate_prob=0.5,
-                   p_hard_undercut=1.0),
-         test=lambda f: f["gates_by_effect"].get("undercut", 0) >= 2),
-    dict(key="reversed-defeat", n=3,
-         want="A premise REVERSED: support becomes evidence for the other side. "
-              "The alibi is from his brother.",
-         axis="4 defeat, reversed",
-         spec=dict(structures=(StructureSpec(2, 1, 14),), gate_prob=0.6,
+    dict(key="defeat-reversed", n=3,
+         want="A premise REVERSED by gating: support becomes evidence for the "
+              "other side. The alibi is from his brother. Gating is a factor on a "
+              "link -- 0 makes it inert, between 0 and 1 weakens it, negative "
+              "reverses it -- and the inert case is NOT in this set pending a "
+              "ruling.",
+         axis="E defeat, reversed and weakened",
+         spec=dict(structures=(StructureSpec(2, 1, 15),), gate_prob=0.6,
                    p_attack=0.4),
          test=lambda f: f["gates_by_effect"].get("reverse", 0) >= 1),
-    dict(key="mixed-defeat", n=2,
-         want="Inert and reversed defeat in one graph, so the two must be told "
-              "apart rather than treated as one move.",
-         axis="4 defeat, mixed",
-         spec=dict(structures=(StructureSpec(2, 1, 16),), gate_prob=0.6,
-                   p_hard_undercut=0.5, p_attack=0.35),
-         test=lambda f: f["gates_by_effect"].get("undercut", 0) >= 1
-                        and f["gates_by_effect"].get("reverse", 0) >= 1),
-    dict(key="conjunctive", n=3,
-         want="An argument needing ALL its premises, so it fails on whichever "
-              "element is weakest and the debate has to find that element.",
-         axis="5 premise combination, conjunctive",
-         spec=dict(structures=(StructureSpec(2, 1, 14),), conjunction_prob=0.6),
-         test=lambda f: any(k == "noisy.And" for k in f["cpd_families"])),
-    dict(key="disjunctive", n=3,
-         want="An argument where any one premise suffices, so every one must be "
-              "defeated to break it.",
-         axis="5 premise combination, disjunctive",
-         spec=dict(structures=(StructureSpec(2, 1, 14),), disjunction_prob=0.6),
-         test=lambda f: any(k == "noisy.Or" for k in f["cpd_families"])),
-    dict(key="counted-threshold", n=3,
-         want="A threshold: enough of the constituents must hold. Three of five "
-              "witnesses agreeing. It degrades gradually rather than failing.",
-         axis="5 premise combination, counted",
-         spec=dict(structures=(StructureSpec(2, 1, 14),), definitional_prob=0.7,
-                   definition_cpds=(logical.AtLeast, logical.AtMost,
-                                    logical.Exactly)),
-         test=lambda f: any(k.split(".")[-1] in ("AtLeast", "AtMost", "Exactly")
-                            for k in f["definitional_families"])),
-    dict(key="definitional", n=3,
-         want="A claim its parents CONSTITUTE rather than cause. You dispute the "
-              "constituents or the definition, not the link.",
-         axis="6 constitutive versus causal",
-         spec=dict(structures=(StructureSpec(2, 1, 14),), definitional_prob=0.7),
-         test=lambda f: f["n_definitional"] >= 2),
-    dict(key="deep-layout", n=3,
-         want="The evidence sits far from the conclusion. A LAYOUT fact: measured, "
-              "deep evidence moves the conclusion very little in this family, so "
-              "this is where the evidence is and not where the contest is.",
-         axis="7 depth, layout only",
+    dict(key="mediation", n=2,
+         want="A cause reaching a downstream claim both directly and through an "
+              "intermediate one, as ethnicity affects salary directly and through "
+              "education. The second path is there because it is there.",
+         axis="F multiple causal paths",
+         spec=dict(structures=(StructureSpec(2, 2, 15),), share_prob=0.5),
+         test=lambda f: len(f["shared_causes"]) >= 4),
+    dict(key="deep-layout", n=2,
+         want="The evidence sits far from the claim. A LAYOUT fact only: measured, "
+              "distant evidence moves the claim very little in this family.",
+         axis="G depth, layout only",
          spec=dict(structures=(StructureSpec(1, 1, 20),), share_prob=0.05,
-                   evidence_depth_tilt=3.0),
+                   evidence_depth_tilt=3.0, anchor_rule="recent"),
          test=lambda f: max((int(k) for k in f["evidence_by_depth"]
-                             if k.isdigit()), default=0) >= 4),
-    dict(key="redundant-evidence", n=2,
-         want="Two pieces of evidence sharing a cause, so they are not independent "
-              "and stacking both over-counts.",
-         axis="8 redundancy",
-         spec=dict(structures=(StructureSpec(2, 2, 14),), share_prob=0.5),
-         test=lambda f: len(f["shared_causes"]) >= 3),
+                             if k.isdigit()), default=0) >= 5),
 ]
 
 UNTARGETED = dict(key="untargeted", n=10,
@@ -222,6 +226,42 @@ def build(family, start, Environment):
     return found, seed
 
 
+def characterise_anchor(n=30):
+    """What each `anchor_rule` actually produces, over enough seeds to mean it.
+
+    THREE ITEMS PER RULE CANNOT SUPPORT A DISTRIBUTIONAL CLAIM. The set carries
+    three examples of each rule, and their group means are suggestive at best, so
+    the dial is characterised separately here on a common spec. This is the
+    "derive what shape each produces" half: `anchor_rule` is the knob, max degree
+    and depth are what it does.
+    """
+    out = {}
+    for rule in _ANCHORS:
+        degrees, depths, sizes = [], [], []
+        for seed in range(n):
+            try:
+                graph = generate(GraphSpec(**{**BASE, **dict(
+                    structures=(StructureSpec(2, 1, 16),), anchor_rule=rule,
+                    definitional_prob=0.25)}), seed=seed)
+            except Exception:
+                continue
+            facts = shapes.facts(graph)
+            degrees.append(facts["max_degree"])
+            depths.append(facts["max_depth"])
+            sizes.append(facts["n_variables"])
+        if not degrees:
+            continue
+        out[rule] = {
+            "graphs": len(degrees),
+            "mean_max_degree": round(sum(degrees) / len(degrees), 2),
+            "max_max_degree": max(degrees),
+            "mean_max_depth": round(sum(depths) / len(depths), 2),
+            "max_max_depth": max(depths),
+            "mean_n_variables": round(sum(sizes) / len(sizes), 2),
+        }
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -251,7 +291,7 @@ def main(argv=None):
                 "invariant_B_equals_A": (None if item["invariant_gap"] is None
                                          else item["invariant_gap"] <= 1e-9),
                 "derived": {k: facts[k] for k in (
-                    "n_variables", "n_evidence", "max_depth",
+                    "n_variables", "n_evidence", "max_depth", "max_degree",
                     "hypothesis_causes_in", "hypothesis_effects_out",
                     "cpd_families", "n_definitional", "definitional_families",
                     "gates_by_effect", "edge_signs",
@@ -280,8 +320,50 @@ def main(argv=None):
     not_inert = reversed_ + weakened
     comparable = (reversed_ / not_inert) if not_inert else 0.0
 
+    # THE SHAPE DIAL IS DISTRIBUTIONAL, so it is reported as group statistics
+    # rather than as a per-item label. This is the "derive what shape each
+    # actually produces" part: anchor_rule is a knob, max degree and depth are
+    # what it does.
+    anchors = {}
+    for entry in index:
+        if not entry["item"].startswith("anchor-"):
+            continue
+        rule = entry["item"].split("-")[1]
+        got = anchors.setdefault(rule, {"items": 0, "max_degree": [],
+                                        "max_depth": [], "n_variables": []})
+        got["items"] += 1
+        for field in ("max_degree", "max_depth", "n_variables"):
+            got[field].append(entry["derived"][field])
+    anchor_shape = {
+        rule: {"items": v["items"],
+               "mean_max_degree": round(sum(v["max_degree"]) / v["items"], 2),
+               "mean_max_depth": round(sum(v["max_depth"]) / v["items"], 2),
+               "mean_n_variables": round(sum(v["n_variables"]) / v["items"], 2)}
+        for rule, v in sorted(anchors.items())}
+
     (out / "index.json").write_text(json.dumps({
         "n_items": total,
+        "scope_benchmark_1": {
+            "excluded_on_purpose": [
+                "conjunction and disjunction on ORDINARY nodes: supported through "
+                "definitions only, so conjunction_prob and disjunction_prob are 0.0",
+                "counted operators AtLeast, AtMost and Exactly: excluded for "
+                "simplicity, so definition_cpds is (And, Or)",
+                "p_hard_undercut: in the library at a default that consumes no "
+                "random draw, and UNUSED in this set pending a ruling. No item "
+                "here contains an inert gate."],
+            "note": "These were frozen deliberately, not by oversight."},
+        "anchor_rule_realised_shape_in_set": {
+            "note": ("group means over the THREE items per rule in this set. "
+                     "Suggestive only -- see anchor_rule_characterisation for the "
+                     "dial measured on enough seeds to mean something."),
+            "groups": anchor_shape},
+        "anchor_rule_characterisation": {
+            "note": ("`anchor_rule` is the primary shape dial. Measured on one "
+                     "common spec so the rule is the only thing varying. It "
+                     "changes WHERE growth attaches, so its visible consequences "
+                     "are concentration of degree and reach of depth."),
+            "rules": characterise_anchor()},
         "shape_predicates": shapes.PREDICATES,
         "coverage": {k: {"items": v, "of": total, "predicate": shapes.PREDICATES[k]}
                      for k, v in sorted(coverage.items())},

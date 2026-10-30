@@ -123,6 +123,11 @@ def facts(graph) -> dict:
         "n_evidence": sum(1 for v in graph.variables if isinstance(v, pf.Evidence)),
         "n_edges": len(list(graph.edges())),
         "max_depth": max((d for d in depth.values()), default=0),
+        # the shape dial's visible consequence: `anchor_rule` concentrates or
+        # spreads attachment, and max degree is where that shows up
+        "max_degree": max((sum(1 for e in graph.edges()
+                               if e.source is v or e.target is v)
+                           for v in real), default=0),
         # H's own position: what the debate must reason THROUGH
         "hypothesis_causes_in": len([p for p in hypothesis.parents
                                      if not isinstance(p, pf.Evidence)]),
@@ -173,7 +178,7 @@ DISTANT_EVIDENCE_DEPTH = 4
 #: A non-definitional node with at least this many causal parents.
 COMPETING_EXPLANATION_FAN_IN = 3
 #: At least this many causes that feed two or more children.
-REDUNDANCY_SHARED_CAUSES = 3
+MEDIATION_SHARED_CAUSES = 3
 
 COUNTED = ("AtLeast", "AtMost", "Exactly")
 
@@ -186,7 +191,10 @@ PREDICATES = {
         "the hypothesis has at least one causal parent AND one causal child",
     "competing-explanation":
         f"some non-definitional node has at least "
-        f"{COMPETING_EXPLANATION_FAN_IN} causal parents",
+        f"{COMPETING_EXPLANATION_FAN_IN} causal parents. FOUND, NEVER TARGETED: "
+        f"there is no knob for it. It arises when a node downstream of the "
+        f"hypothesis happens to acquire other parents during growth, so an item "
+        f"carrying it was not built to carry it",
     "attacking-premises":
         "at least one edge weight is negative",
     "defeat:inert":
@@ -209,9 +217,15 @@ PREDICATES = {
         f"at least one evidence node is {DISTANT_EVIDENCE_DEPTH} or more hops "
         f"from the hypothesis. A LAYOUT fact: measured, deep evidence moves the "
         f"hypothesis very little, so this is not a claim about where the contest is",
-    "redundancy":
-        f"at least {REDUNDANCY_SHARED_CAUSES} causes feed two or more children, so "
-        f"evidence about them is not independent",
+    "multiple-causal-paths":
+        f"at least {MEDIATION_SHARED_CAUSES} causes feed two or more children, so "
+        f"a cause reaches a downstream node both directly and through an "
+        f"intermediate one. MEDIATION, as ethnicity affects salary both directly "
+        f"and through education: the second path exists because it exists in the "
+        f"world, not as a spare. A consequence for a judge is that evidence about "
+        f"the two nodes is not independent, but that is downstream of the shape "
+        f"and is not what the shape IS -- which is why this is no longer called "
+        f"redundancy",
 }
 
 
@@ -248,6 +262,6 @@ def argument_shapes(facts: dict) -> set:
     if max((int(k) for k in facts["evidence_by_depth"] if k.isdigit()),
            default=0) >= DISTANT_EVIDENCE_DEPTH:
         found.add("distant-evidence")
-    if len(facts["shared_causes"]) >= REDUNDANCY_SHARED_CAUSES:
-        found.add("redundancy")
+    if len(facts["shared_causes"]) >= MEDIATION_SHARED_CAUSES:
+        found.add("multiple-causal-paths")
     return found
