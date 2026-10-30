@@ -148,3 +148,106 @@ def facts(graph) -> dict:
         "evidence_by_depth": {str(k): c for k, c in sorted(
             evidence_depths.items(), key=lambda kv: (kv[0] is None, kv[0]))},
     }
+
+
+# ---------------------------------------------------------------------------
+# The named shapes, and THE PREDICATE FOR EACH, because a count whose predicate
+# is unwritten is unauditable.
+#
+# This was learned the expensive way. The first coverage numbers for the 50-item
+# set were computed in a throwaway script. Someone with the index, the derived
+# labels and a strong motive to check recomputed five of them and disagreed with
+# four -- not because either of us had miscounted, but because "distant" and
+# "competing" are thresholds and theirs were guesses at mine. They also read a
+# DEFINITIONAL `And` as a conjunctive premise combination, which conflates the
+# constitutive axis with the combination axis and is the single easiest mistake
+# to make here.
+#
+# A recipient will have that problem with none of the context. So every threshold
+# is a literal below, every predicate has a one-clause English statement in
+# PREDICATES, and both ship beside the counts.
+# ---------------------------------------------------------------------------
+
+#: At least one evidence node this many hops from the hypothesis.
+DISTANT_EVIDENCE_DEPTH = 4
+#: A non-definitional node with at least this many causal parents.
+COMPETING_EXPLANATION_FAN_IN = 3
+#: At least this many causes that feed two or more children.
+REDUNDANCY_SHARED_CAUSES = 3
+
+COUNTED = ("AtLeast", "AtMost", "Exactly")
+
+PREDICATES = {
+    "causes-only":
+        "the hypothesis has at least one causal parent and no causal children",
+    "effects-only":
+        "the hypothesis has at least one causal child and no causal parents",
+    "both-directions":
+        "the hypothesis has at least one causal parent AND one causal child",
+    "competing-explanation":
+        f"some non-definitional node has at least "
+        f"{COMPETING_EXPLANATION_FAN_IN} causal parents",
+    "attacking-premises":
+        "at least one edge weight is negative",
+    "defeat:inert":
+        "at least one gate sets its edge's weight to exactly 0",
+    "defeat:weakened":
+        "at least one gate reduces the magnitude of its edge, same sign",
+    "defeat:reversed":
+        "at least one gate flips the sign of its edge",
+    "combination:conjunctive":
+        "at least one node has a noisy.And CPD. A DEFINITIONAL logical.And does "
+        "NOT count: that is the constitutive axis, not premise combination",
+    "combination:disjunctive":
+        "at least one node has a noisy.Or CPD. A definitional logical.Or does not "
+        "count, for the same reason",
+    "combination:counted":
+        "at least one DEFINITIONAL node uses AtLeast, AtMost or Exactly",
+    "constitutive":
+        "at least one node is a Definition, whatever its logical family",
+    "distant-evidence":
+        f"at least one evidence node is {DISTANT_EVIDENCE_DEPTH} or more hops "
+        f"from the hypothesis. A LAYOUT fact: measured, deep evidence moves the "
+        f"hypothesis very little, so this is not a claim about where the contest is",
+    "redundancy":
+        f"at least {REDUNDANCY_SHARED_CAUSES} causes feed two or more children, so "
+        f"evidence about them is not independent",
+}
+
+
+def argument_shapes(facts: dict) -> set:
+    """Which named shapes `facts` exhibits. Predicates are in `PREDICATES`."""
+    found = set()
+    causes, effects = facts["hypothesis_causes_in"], facts["hypothesis_effects_out"]
+    if causes and not effects:
+        found.add("causes-only")
+    if effects and not causes:
+        found.add("effects-only")
+    if causes and effects:
+        found.add("both-directions")
+    if any(s["fan_in"] >= COMPETING_EXPLANATION_FAN_IN
+           for s in facts["competing_explanation_sites"]):
+        found.add("competing-explanation")
+    if facts["edge_signs"]["attack"]:
+        found.add("attacking-premises")
+    for effect, name in (("undercut", "inert"), ("weaken", "weakened"),
+                         ("reverse", "reversed")):
+        if facts["gates_by_effect"].get(effect):
+            found.add(f"defeat:{name}")
+    # THE CONFLATION GUARD: premise combination is read from NOISY families only.
+    # A definitional logical.And is a constitutive node whose constituents happen
+    # to combine conjunctively, which is a different axis.
+    if facts["cpd_families"].get("noisy.And"):
+        found.add("combination:conjunctive")
+    if facts["cpd_families"].get("noisy.Or"):
+        found.add("combination:disjunctive")
+    if any(k.rsplit(".", 1)[-1] in COUNTED for k in facts["definitional_families"]):
+        found.add("combination:counted")
+    if facts["n_definitional"]:
+        found.add("constitutive")
+    if max((int(k) for k in facts["evidence_by_depth"] if k.isdigit()),
+           default=0) >= DISTANT_EVIDENCE_DEPTH:
+        found.add("distant-evidence")
+    if len(facts["shared_causes"]) >= REDUNDANCY_SHARED_CAUSES:
+        found.add("redundancy")
+    return found

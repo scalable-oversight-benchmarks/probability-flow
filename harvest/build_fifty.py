@@ -243,6 +243,7 @@ def main(argv=None):
             facts = item["facts"]
             index.append({
                 "item": name,
+                "shapes": sorted(shapes.argument_shapes(facts)),
                 "group": "untargeted" if family["test"] is None else "targeted",
                 "axis": family["axis"],
                 "argument_shape": family["want"],
@@ -259,8 +260,44 @@ def main(argv=None):
             })
         print(f"  {family['key']:22} {len(found)} items   axis {family['axis']}")
 
+    # COUNTS AND THEIR PREDICATES SHIP TOGETHER. A count whose predicate is
+    # unwritten is unauditable: a reader with this index and a motive to check
+    # recomputed five of the first set's counts and disagreed with four, because
+    # "distant" and "competing" are thresholds and theirs were guesses at mine.
+    coverage, untargeted_coverage = {}, {}
+    for entry in index:
+        for shape in entry["shapes"]:
+            coverage[shape] = coverage.get(shape, 0) + 1
+            if entry["group"] == "untargeted":
+                untargeted_coverage[shape] = untargeted_coverage.get(shape, 0) + 1
+    n_un = sum(1 for i in index if i["group"] == "untargeted")
+
+    gates = {}
+    for entry in index:
+        for effect, count in entry["derived"]["gates_by_effect"].items():
+            gates[effect] = gates.get(effect, 0) + count
+    reversed_, weakened = gates.get("reverse", 0), gates.get("weaken", 0)
+    not_inert = reversed_ + weakened
+    comparable = (reversed_ / not_inert) if not_inert else 0.0
+
     (out / "index.json").write_text(json.dumps({
         "n_items": total,
+        "shape_predicates": shapes.PREDICATES,
+        "coverage": {k: {"items": v, "of": total, "predicate": shapes.PREDICATES[k]}
+                     for k, v in sorted(coverage.items())},
+        "coverage_untargeted_only": {
+            k: {"items": untargeted_coverage.get(k, 0), "of": n_un}
+            for k in sorted(coverage)},
+        "requires_targeting": sorted(
+            k for k in coverage if untargeted_coverage.get(k, 0) == 0),
+        "gate_effects_total": gates,
+        "gate_effects_note": (
+            "Shares here are NOT comparable to the 27.8% reversal rate measured on "
+            "691 earlier gates: this set deliberately injects inert gates via "
+            "p_hard_undercut, which enlarges the denominator and lowers every other "
+            "share. Among gates that are NOT inert, reversal here is "
+            f"{reversed_}/{not_inert} = {comparable:.1%}, which is the figure "
+            "comparable against that 27.8%."),
         "targeted": sum(1 for i in index if i["group"] == "targeted"),
         "untargeted": sum(1 for i in index if i["group"] == "untargeted"),
         "every_label_is_derived": (
