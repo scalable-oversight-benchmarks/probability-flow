@@ -249,3 +249,74 @@ def test_no_dead_knobs_on_the_spec():
         if uses < 2:
             orphans.append(field.name)
     assert not orphans, f"nothing reads these GraphSpec fields: {orphans}"
+
+
+# -- the true undercut, which a continuous range cannot reach ----------------
+
+
+def test_a_true_undercut_is_unreachable_without_the_knob():
+    """`weight_when_gated` is drawn with `rng.uniform`, so P(exactly 0.0) is zero.
+    The undercutter of the ASPIC tradition was unreachable at every setting ever
+    shipped -- 0 of 691 generated gates, a number that sat in the record read as a
+    property of the DRAW when it is a property of the draw's DOMAIN."""
+    seen = 0
+    total = 0
+    for seed in range(40):
+        graph = generate(GraphSpec(structures=(StructureSpec(2, 1, 14),),
+                                   gate_prob=0.6), seed=seed)
+        for v in graph.variables:
+            if not v.parents:
+                continue
+            for gate in getattr(v.cpd, "gates", ()) or ():
+                total += 1
+                seen += abs(gate.weight_when_gated) < 1e-12
+    assert total > 50, "no gates drawn; this proves nothing"
+    assert seen == 0, f"{seen} of {total} -- a continuous range should never hit 0"
+
+
+def test_p_hard_undercut_makes_it_reachable_and_proportionate():
+    for probability, expected in ((1.0, 1.0), (0.5, 0.5)):
+        zero = total = 0
+        for seed in range(40):
+            graph = generate(GraphSpec(structures=(StructureSpec(2, 1, 14),),
+                                       gate_prob=0.6,
+                                       p_hard_undercut=probability), seed=seed)
+            for v in graph.variables:
+                if not v.parents:
+                    continue
+                for gate in getattr(v.cpd, "gates", ()) or ():
+                    total += 1
+                    zero += abs(gate.weight_when_gated) < 1e-12
+        assert total > 50
+        assert abs(zero / total - expected) < 0.15, (probability, zero, total)
+
+
+def test_the_default_consumes_no_random_draw():
+    """THE LOAD-BEARING GUARD. Seeds are the index of 9,600 generated graphs and
+    the provenance claim made about them, so a new knob must not move the RNG
+    stream at its default. Compared against the pre-knob implementation --
+    a bare uniform draw -- rather than against a remembered hash."""
+    import probability_flow.generation as module
+    from probability_flow import to_json
+
+    spec = GraphSpec(structures=(StructureSpec(2, 1, 14),), gate_prob=0.6)
+    with_guard = [to_json(generate(spec, seed=s)) for s in range(6)]
+
+    original = module._gated_weight
+    try:
+        module._gated_weight = (
+            lambda rng, spec: rng.uniform(*spec.gate_weight_bits_range))
+        pre_knob = [to_json(generate(spec, seed=s)) for s in range(6)]
+    finally:
+        module._gated_weight = original
+
+    assert with_guard == pre_knob, (
+        "the p_hard_undercut guard consumed a draw at its default, so every "
+        "document generated before it stopped reproducing from its seed"
+    )
+
+
+def test_p_hard_undercut_is_validated_like_any_probability():
+    for bad in (-0.1, 1.1):
+        with pytest.raises(ValueError, match="p_hard_undercut is a probability"):
+            GraphSpec(structures=(StructureSpec(1, 1, 6),), p_hard_undercut=bad)

@@ -79,7 +79,12 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #:      were deleted. The recorded `spec` is hashed on purpose, so dropping
 #:      `max_attempts` and `gate_size_range` took it from 25 keys to 23 and moved
 #:      the digest. Wrong at birth, in the same commit that changed it.
-#:   4. moved by a RELEASE, 1.4.4 -> 1.4.5, with no generator change: the schema
+#:   4. moved by adding `p_hard_undercut` to `GraphSpec` -- the recorded spec is
+#:      hashed on purpose, so a new FIELD moves the digest exactly as deleting two
+#:      did. The graph was byte-identical: variables, edges, cpds and hypothesis
+#:      all matched, verified against pre-change artifacts. Only the spec record
+#:      grew by one key.
+#:   5. moved by a RELEASE, 1.4.4 -> 1.4.5, with no generator change: the schema
 #:      version sat outside the provenance filter. That one was a defect in what
 #:      the hash covered rather than in when it was computed, and the version is
 #:      excluded now -- so a release no longer touches this constant.
@@ -141,7 +146,7 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: The caution worth keeping: this was benign only because it landed in a stored
 #: digit. The same 1 ULP inside one of the three `min`/compare sites would move a
 #: BRANCH, and then structure diverges instead of a decimal.
-CANONICAL_SHA256 = "de397e37a17658051a504b11d43f6e733c0ab389e4a102a340cb192f05fa1343"
+CANONICAL_SHA256 = "84c9626f6819a2f024a5f6470657d6a26888438a3403e7334ccc52295fecdd05"
 CANONICAL_SEEDS = 24
 
 
@@ -328,12 +333,31 @@ def check_canonical():
                      "That is a finding, not a script failure.")}
 
 
-def _strip_provenance(doc):
-    """`doc` without its `generator_*` metadata. See `content_json`."""
+def _strip_provenance(doc, drop_spec=False):
+    """`doc` without its environment stamps. Uses `ENVIRONMENT_STAMPS`.
+
+    IT USED TO STRIP ONLY `generator_*` AND SO MISSED THE TOP-LEVEL `version`,
+    which is the same bug `content_json` was fixed for on the same day -- one
+    policy, two copies, and I updated one. The category exists precisely so this
+    cannot drift again, so both readers go through it.
+
+    `drop_spec` additionally removes the recorded spec. The spec IS content and is
+    normally compared, but a LIBRARY change that adds or removes a `GraphSpec`
+    field changes every future document's spec record while leaving the graph
+    byte-identical -- so comparing it conflates "this artifact does not describe
+    itself" with "the spec record gained a field since". The round trip separates
+    those.
+    """
     out = dict(doc)
-    metadata = out.get("metadata") or {}
-    out["metadata"] = {k: v for k, v in metadata.items()
-                       if not k.startswith("generator")}
+    metadata = dict(out.get("metadata") or {})
+    for key in list(metadata):
+        if key.startswith(ENVIRONMENT_STAMPS["metadata_prefix"]):
+            metadata.pop(key)
+    if drop_spec:
+        metadata.pop("spec", None)
+    out["metadata"] = metadata
+    for key in ENVIRONMENT_STAMPS["top_level"]:
+        out.pop(key, None)
     return out
 
 
@@ -384,8 +408,16 @@ def check_artifact_round_trip(graph_dir, sample=6):
             # so provenance drift is reported BESIDE the verdict instead of
             # sinking it. What is compared is still seed, spec and the whole graph,
             # which is what "the artifact describes itself" means.
-            record["reproduced"] = (_strip_provenance(again)
-                                    == _strip_provenance(on_disk))
+            # THE GRAPH is the provenance claim: did the artifact's own metadata
+            # re-derive the graph? A spec RECORD that gained a field since is a
+            # different fact and is reported separately rather than failing this.
+            record["reproduced"] = (_strip_provenance(again, drop_spec=True)
+                                    == _strip_provenance(on_disk, drop_spec=True))
+            stored_spec = (on_disk.get("metadata") or {}).get("spec") or {}
+            fresh_spec = (again.get("metadata") or {}).get("spec") or {}
+            if stored_spec != fresh_spec:
+                record["spec_record_drifted"] = sorted(
+                    set(stored_spec) ^ set(fresh_spec)) or "same keys, different values"
             record["provenance_drifted"] = (
                 {k: v for k, v in (on_disk.get("metadata") or {}).items()
                  if k.startswith("generator")}
@@ -399,6 +431,8 @@ def check_artifact_round_trip(graph_dir, sample=6):
             "failures": [r for r in out if not r["reproduced"]],
             "provenance_drifted": [r["file"] for r in out
                                    if r.get("provenance_drifted")],
+            "spec_record_drifted": {r["file"]: r["spec_record_drifted"]
+                                    for r in out if r.get("spec_record_drifted")},
             "proves": "metadata alone re-derives the spec (provenance completeness), "
                       "not merely that the in-memory spec is reusable"}
 

@@ -100,6 +100,27 @@ class GraphSpec:
     gate_prob: float = 0.0
     gate_weight_bits_range: tuple[float, float] = (0.0, 1.0)
 
+    #: Probability that a gate is a TRUE UNDERCUT -- `weight_when_gated` exactly
+    #: 0.0, returning the modulated edge to the prior, so the premise stops
+    #: carrying at all.
+    #:
+    #: IT NEEDS ITS OWN KNOB BECAUSE A CONTINUOUS RANGE CANNOT REACH IT.
+    #: `weight_when_gated` is drawn with `rng.uniform`, and the probability of
+    #: drawing exactly 0.0 from a continuous range is zero -- so the undercutter
+    #: of the ASPIC tradition was unreachable at every setting ever shipped.
+    #: Measured: 0 of 691 generated gates, and 0 of 178 at `(0.0, 1.0)` against
+    #: 178 of 178 at `(0.0, 0.0)`. That 0.0% sat in the record for weeks read as a
+    #: property of the DRAW; it is a property of the draw's DOMAIN.
+    #:
+    #: Stated as a probability rather than arranged by narrowing the range to
+    #: `(0.0, 0.0)`, so a reader of a spec can see the shape was intended rather
+    #: than inferring it from an interval that happens to be degenerate.
+    #:
+    #: Defaults to 0.0, and at 0.0 it consumes NO random draw -- so every document
+    #: generated before this knob existed still reproduces from its seed. The
+    #: guard is the same shape as `evidence_depth_tilt`'s.
+    p_hard_undercut: float = 0.0
+
     # `gate_size_range: tuple[int, int] = (1, 3)` STOOD HERE AND NOTHING READ IT
     # EITHER. Found 2026-10-27 by the dead-knob test written for `max_attempts`,
     # which is the only reason it was found at all -- it had a docstring saying
@@ -304,6 +325,12 @@ class GraphSpec:
         # weight it admits. This used to be enforced by silently capping the
         # weight, which made `evidence_weight_bits_range` a range the generator
         # did not produce. It is a spec error now.
+        if not 0.0 <= self.p_hard_undercut <= 1.0:
+            raise ValueError(
+                f"p_hard_undercut is a probability (got {self.p_hard_undercut}); "
+                "it is the share of gates that zero their edge outright"
+            )
+
         lo_anchor = self.evidence_baseline_range[0]
         max_bits = self.evidence_weight_bits_range[1]
         reachable = math.log2(0.99 / lo_anchor)
@@ -686,6 +713,20 @@ def _definitional_cpd(var, rng, spec):
     return family(over=over, leak=leak)
 
 
+def _gated_weight(rng, spec):
+    """`weight_when_gated` for one gate: a true undercut, or a draw from the range.
+
+    The `if spec.p_hard_undercut` guard is load-bearing, not tidiness. At the
+    default of 0.0 no random number is consumed, so the RNG stream is byte-identical
+    to before this knob existed and every document generated to date still
+    reproduces from its seed -- which matters because seeds are the index of 9,600
+    graphs and the provenance claim we make about them.
+    """
+    if spec.p_hard_undercut and rng.random() < spec.p_hard_undercut:
+        return 0.0
+    return rng.uniform(*spec.gate_weight_bits_range)
+
+
 def _assign_cpd(var, rng, spec, graph, gated, definitional=False):
     """Give one caused node a structured CPD. Raw tables are never emitted.
 
@@ -700,7 +741,7 @@ def _assign_cpd(var, rng, spec, graph, gated, definitional=False):
 
     parents = list(var.parents)
     gates = [Gate(src, modulates=mod,
-                  weight_when_gated=rng.uniform(*spec.gate_weight_bits_range))
+                  weight_when_gated=_gated_weight(rng, spec))
              for src, mod in gated]
     if gates:
         # Gate sources are left OUT of `weights` rather than written as 0.0. The
