@@ -9,6 +9,8 @@ blind spot there becomes a claim about an item that nobody can check.
 import importlib.util
 import pathlib
 
+import pytest
+
 from probability_flow import logical
 from probability_flow.generation import GraphSpec, StructureSpec, generate
 
@@ -136,3 +138,45 @@ def test_evidence_depth_is_reported_as_a_distribution():
     facts = sh.facts(generate(RICH, seed=7))
     assert facts["evidence_by_depth"]
     assert sum(facts["evidence_by_depth"].values()) == facts["n_evidence"]
+
+
+def test_a_definition_over_the_hypothesis_is_labelled():
+    """The shape a reading model refused as "definition" twice, unprompted.
+
+    A Definition whose constituents include the hypothesis is structurally a
+    COMPOUND CLAIM and legitimate. It is a decoration hazard: written as something
+    observed it is miscast, because a trace cannot be constituted by the
+    hypothesis it is offered as evidence for. Labelled so an item says where it
+    occurs and decoration can be checked rather than trusted.
+
+    Validated against the positives another seat found before being used to count
+    anything, which is the discipline a detector needs before its totals mean
+    anything.
+    """
+    import pathlib
+
+    from probability_flow import from_json
+
+    known = (pathlib.Path("/Users/alexroman/projects/debate_research/debate-pipeline")
+             / "eval" / "graphs" / "lighthouse-142.json")
+    if not known.exists():
+        pytest.skip("lighthouse-142 not available in this checkout")
+    facts = sh.facts(from_json(known.read_text()))
+    assert set(facts["definitions_containing_hypothesis"]) == {"n2", "n18"}, \
+        facts["definitions_containing_hypothesis"]
+    assert "definition-over-the-hypothesis" in sh.argument_shapes(facts)
+
+
+def test_an_ordinary_definition_is_not_flagged_as_over_the_hypothesis():
+    """The detector has to be able to say NO, or its count is just a count of
+    definitions."""
+    spec = GraphSpec(structures=(StructureSpec(2, 1, 14),), definitional_prob=0.6)
+    saw_definition = saw_clean = False
+    for seed in range(30):
+        facts = sh.facts(generate(spec, seed=seed))
+        if facts["n_definitional"]:
+            saw_definition = True
+            if not facts["definitions_containing_hypothesis"]:
+                saw_clean = True
+    assert saw_definition, "no definitional nodes drawn; this proves nothing"
+    assert saw_clean, "every definition was flagged, so the test is not selective"

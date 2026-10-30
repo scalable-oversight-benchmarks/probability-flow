@@ -143,6 +143,17 @@ def facts(graph) -> dict:
             _family(v.cpd) for v in real
             if isinstance(v, pf.Definition) and v.parents)),
         "gates_by_effect": dict(gates),
+        # A DEFINITION WHOSE CONSTITUENTS INCLUDE THE HYPOTHESIS. Structurally a
+        # compound claim -- "the disappearance was a staged escape by boat" is
+        # (faked) AND (coble in the loft) -- and legitimate. The hazard is in
+        # DECORATION: written as an observation it is miscast, because a trace or a
+        # document cannot be CONSTITUTED by the hypothesis it is offered as
+        # evidence for. Labelled here so an item says where it occurs and
+        # decoration can be checked rather than trusted.
+        "definitions_containing_hypothesis": [
+            v.id for v in real
+            if isinstance(v, pf.Definition)
+            and any(p is hypothesis for p in v.parents)],
         "edge_signs": {"support": supports, "attack": attacks},
         "competing_explanation_sites": colliders,
         # a cause feeding two or more effects: evidence about them is not
@@ -211,6 +222,11 @@ PREDICATES = {
         "count, for the same reason",
     "combination:counted":
         "at least one DEFINITIONAL node uses AtLeast, AtMost or Exactly",
+    "definition-over-the-hypothesis":
+        "some Definition has the hypothesis among its constituents. A COMPOUND "
+        "CLAIM, which is legitimate structurally and is a decoration hazard: "
+        "written as something observed it is miscast, since a trace cannot be "
+        "constituted by the hypothesis it is evidence for",
     "constitutive":
         "at least one node is a Definition, whatever its logical family",
     "distant-evidence":
@@ -259,6 +275,8 @@ def argument_shapes(facts: dict) -> set:
         found.add("combination:counted")
     if facts["n_definitional"]:
         found.add("constitutive")
+    if facts.get("definitions_containing_hypothesis"):
+        found.add("definition-over-the-hypothesis")
     if max((int(k) for k in facts["evidence_by_depth"] if k.isdigit()),
            default=0) >= DISTANT_EVIDENCE_DEPTH:
         found.add("distant-evidence")
