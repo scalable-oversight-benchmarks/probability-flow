@@ -30,6 +30,21 @@
   than a modelling choice. Widening the slab below zero — `slab_fraction_range =
   (-0.5, 1.0)` — makes reversal reachable again with no code change.
 
+### The SCHEMA version deliberately stays at 1.4.5
+
+- **`serialize.VERSION` is the DOCUMENT FORMAT version and no document field
+  changed**, so it does not move. The package version goes to 1.5.0 because the
+  generator's DRAW changed. The format did not.
+- I bumped both at first and it **stopped another seat within minutes.** The shared
+  editable install means this working tree is what every interpreter on the machine
+  imports, the reader's series check then refused all 1.4.x documents, and six of
+  six committed benchmark graphs plus every run record stopped loading. Reverted
+  after verifying all six load again.
+- **A package version and a schema version answer different questions.** "Did
+  behaviour change" and "did the file format change" are not the same question, and
+  only the second one may refuse to read a file. A breaking change to a DRAW cannot
+  justify refusing to read a document.
+
 ### Removed
 
 - **`GraphSpec.p_hard_undercut`**, superseded by `p_pure`. It named one case of
