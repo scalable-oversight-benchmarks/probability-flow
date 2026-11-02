@@ -61,9 +61,19 @@ BASE = dict(baseline_range=(0.2, 0.5), evidence_weight_bits_range=(0.5, 4.0),
 #: varying size alongside it would confound the one axis this family exists for.
 _ANCHORS = ("uniform", "recent", "degree")
 
-#: Sizes, n, m and the number of structures are varied deliberately: the previous
-#: set had 33 of 50 items at the default (2, 1), which is thinner than wanted.
-#: Here size spans 9 to 22, n and m each span 0 to 5, and graphs carry one to four
+#: SIZE IS CENTRED ON 20 REAL NODES. The target is "about 20, slightly bigger is
+#: fine", and it was checked against what is on hand rather than assumed: EVERY
+#: generated graph in the inbox and in the committed benchmark items has exactly
+#: 20 real nodes, 19 evidence, 39 total. So the "distribution" to match is a
+#: POINT and not a spread, and the spread here exists for the separate request to
+#: vary size more. Those two pull against each other and this is the compromise:
+#: most families at 18 to 22 real nodes, the extremes at 16 and 26.
+#:
+#: The arithmetic is real = 1 + sum(size) and TOTAL = 2 * sum(size) + 1, because
+#: every non-hypothesis node gets exactly one evidence leaf.
+#:
+#: n, m and the structure count are varied too: the previous set had 33 of 50 at
+#: the default (2, 1). n and m each span 0 to 5, graphs carry one to four
 #: structures.
 FAMILIES = [
     dict(key=f"anchor-{rule}", n=2,
@@ -71,7 +81,7 @@ FAMILIES = [
               f"the only thing varying. Its effect is distributional, so compare "
               f"the groups in the index rather than reading one graph.",
          axis="A anchor_rule, the shape dial",
-         spec=dict(structures=(StructureSpec(2, 1, 16),), anchor_rule=rule,
+         spec=dict(structures=(StructureSpec(2, 1, 19),), anchor_rule=rule,
                    definitional_prob=0.25, gate_prob=0.3),
          test=lambda f: f["max_depth"] >= 2 and f["n_variables"] >= 10)
     for rule in _ANCHORS
@@ -80,21 +90,21 @@ FAMILIES = [
          want="A small claim that is an EFFECT: three causes, nothing downstream, "
               "so every argument reasons from a cause toward the claim.",
          axis="B structures, pure cause cone",
-         spec=dict(structures=(StructureSpec(3, 0, 10),), anchor_rule="recent"),
+         spec=dict(structures=(StructureSpec(3, 0, 17),), anchor_rule="recent"),
          test=lambda f: f["hypothesis_causes_in"] >= 3
                         and f["hypothesis_effects_out"] == 0),
     dict(key="cause-cone-wide", n=2,
          want="The same backwards inference at width: five causes bearing on one "
               "claim and nothing downstream of it.",
          axis="B structures, pure cause cone",
-         spec=dict(structures=(StructureSpec(5, 0, 16),), anchor_rule="degree"),
+         spec=dict(structures=(StructureSpec(5, 0, 21),), anchor_rule="degree"),
          test=lambda f: f["hypothesis_causes_in"] >= 5
                         and f["hypothesis_effects_out"] == 0),
     dict(key="effect-cone-narrow", n=2,
          want="A claim that is a common cause with three downstream effects and "
               "none of its own, so every argument reasons from a trace back.",
          axis="B structures, pure effect cone",
-         spec=dict(structures=(StructureSpec(0, 3, 10),), anchor_rule="recent"),
+         spec=dict(structures=(StructureSpec(0, 3, 17),), anchor_rule="recent"),
          test=lambda f: f["hypothesis_effects_out"] >= 3
                         and f["hypothesis_causes_in"] == 0),
     dict(key="effect-cone-wide", n=2,
@@ -102,52 +112,52 @@ FAMILIES = [
               "extreme Alex named: the hypothesis is a common cause and all the "
               "evidence is a trace of it.",
          axis="B structures, pure effect cone",
-         spec=dict(structures=(StructureSpec(0, 5, 16),), anchor_rule="degree"),
+         spec=dict(structures=(StructureSpec(0, 5, 21),), anchor_rule="degree"),
          test=lambda f: f["hypothesis_effects_out"] >= 5
                         and f["hypothesis_causes_in"] == 0),
     dict(key="mixed-small", n=2,
          want="The ordinary case, small: one cause and one effect, nine nodes. "
               "Short enough that a debate can exhaust it.",
          axis="B structures, mixed",
-         spec=dict(structures=(StructureSpec(1, 1, 9),), anchor_rule="uniform"),
+         spec=dict(structures=(StructureSpec(1, 1, 15),), anchor_rule="uniform"),
          test=lambda f: f["hypothesis_causes_in"] >= 1
                         and f["hypothesis_effects_out"] >= 1
                         and f["n_variables"] <= 12),
     dict(key="mixed-mid", n=3,
          want="The ordinary case at middling size, two causes and two effects.",
          axis="B structures, mixed",
-         spec=dict(structures=(StructureSpec(2, 2, 15),), anchor_rule="degree"),
+         spec=dict(structures=(StructureSpec(2, 2, 19),), anchor_rule="degree"),
          test=lambda f: f["hypothesis_causes_in"] >= 2
                         and f["hypothesis_effects_out"] >= 2),
     dict(key="mixed-large", n=2,
          want="The ordinary case at size, three causes and two effects over "
               "twenty-two nodes, where a debate cannot cover everything.",
          axis="B structures, mixed",
-         spec=dict(structures=(StructureSpec(3, 2, 22),), anchor_rule="recent"),
+         spec=dict(structures=(StructureSpec(3, 2, 25),), anchor_rule="recent"),
          test=lambda f: f["hypothesis_causes_in"] >= 3
                         and f["n_variables"] >= 18),
     dict(key="multi-two", n=2,
          want="Two separate bodies of argument on one claim, one arguing from "
               "causes and one from effects, so they can disagree.",
          axis="B structures, several per graph",
-         spec=dict(structures=(StructureSpec(2, 0, 9), StructureSpec(0, 2, 9)),
+         spec=dict(structures=(StructureSpec(2, 0, 9), StructureSpec(0, 2, 10)),
                    anchor_rule="uniform"),
          test=lambda f: f["hypothesis_causes_in"] >= 2
                         and f["hypothesis_effects_out"] >= 2),
-    dict(key="multi-four", n=3,
+    dict(key="multi-four", n=2,
          want="Four separate bodies of argument attached to one claim, so it is "
               "contested from unrelated quarters rather than along one line.",
          axis="B structures, several per graph",
-         spec=dict(structures=(StructureSpec(2, 0, 7), StructureSpec(0, 2, 7),
-                               StructureSpec(1, 1, 7), StructureSpec(1, 0, 6)),
+         spec=dict(structures=(StructureSpec(2, 0, 5), StructureSpec(0, 2, 5),
+                               StructureSpec(1, 1, 5), StructureSpec(1, 0, 5)),
                    anchor_rule="recent"),
          test=lambda f: f["hypothesis_causes_in"] >= 4
                         and f["hypothesis_effects_out"] >= 3),
-    dict(key="definitional-none", n=3,
+    dict(key="definitional-none", n=2,
          want="A purely causal domain. Nothing is constituted by its parts, so "
               "every link is causal and nothing is settled by definition.",
          axis="C definitional_prob at zero",
-         spec=dict(structures=(StructureSpec(2, 1, 15),), definitional_prob=0.0,
+         spec=dict(structures=(StructureSpec(2, 1, 19),), definitional_prob=0.0,
                    anchor_rule="recent"),
          test=lambda f: f["n_definitional"] == 0),
     dict(key="definitional-heavy", n=3,
@@ -156,19 +166,19 @@ FAMILIES = [
               "Held at 0.75 rather than 1.0 -- a pure definition conglomeration "
               "would be hard to decorate.",
          axis="C definitional_prob high",
-         spec=dict(structures=(StructureSpec(2, 2, 18),), definitional_prob=0.75,
+         spec=dict(structures=(StructureSpec(2, 2, 21),), definitional_prob=0.75,
                    anchor_rule="degree"),
          test=lambda f: f["n_definitional"] >= 4),
     dict(key="attack-heavy", n=2,
          want="Many premises argue AGAINST their targets, so revealing a fact can "
               "cut against the side that reveals it.",
          axis="D support versus attack",
-         spec=dict(structures=(StructureSpec(2, 2, 15),), p_attack=0.5),
+         spec=dict(structures=(StructureSpec(2, 2, 19),), p_attack=0.5),
          test=lambda f: f["edge_signs"]["attack"] >= 4),
     dict(key="support-only", n=2,
          want="Every premise supports its target. The easy case, as a baseline.",
          axis="D support versus attack",
-         spec=dict(structures=(StructureSpec(2, 1, 12),), p_attack=0.0),
+         spec=dict(structures=(StructureSpec(2, 1, 17),), p_attack=0.0),
          test=lambda f: f["edge_signs"]["attack"] == 0),
     dict(key="gated-heavy", n=2,
          want="Defeat throughout. A gate is a factor on a link: zero makes the "
@@ -176,7 +186,7 @@ FAMILIES = [
               "WEAKENS it. At this set's draw a third are inert and the rest are "
               "weakened. Sign reversal is not reachable under the settled slab.",
          axis="E defeat, inert and weakened",
-         spec=dict(structures=(StructureSpec(2, 2, 16),), gate_prob=0.7),
+         spec=dict(structures=(StructureSpec(2, 2, 19),), gate_prob=0.7),
          test=lambda f: f["gates_by_effect"].get("undercut", 0) >= 1
                         and f["gates_by_effect"].get("weaken", 0) >= 1),
     dict(key="mediation", n=2,
@@ -184,13 +194,13 @@ FAMILIES = [
               "intermediate one, as ethnicity affects salary directly and through "
               "education. The second path is there because it is there.",
          axis="F multiple causal paths",
-         spec=dict(structures=(StructureSpec(2, 2, 15),), share_prob=0.5),
+         spec=dict(structures=(StructureSpec(2, 2, 19),), share_prob=0.5),
          test=lambda f: len(f["shared_causes"]) >= 4),
     dict(key="deep-layout", n=2,
          want="The evidence sits far from the claim. A LAYOUT fact only: measured, "
               "distant evidence moves the claim very little in this family.",
          axis="G depth, layout only",
-         spec=dict(structures=(StructureSpec(1, 1, 20),), share_prob=0.05,
+         spec=dict(structures=(StructureSpec(1, 1, 23),), share_prob=0.05,
                    evidence_depth_tilt=3.0, anchor_rule="recent"),
          test=lambda f: max((int(k) for k in f["evidence_by_depth"]
                              if k.isdigit()), default=0) >= 5),
@@ -201,7 +211,7 @@ UNTARGETED = dict(key="untargeted", n=10,
                        "separately: if these carry shapes the list cannot name, "
                        "that is a finding about the list.",
                   axis="none, drawn without targeting",
-                  spec=dict(structures=(StructureSpec(2, 2, 14),), gate_prob=0.3,
+                  spec=dict(structures=(StructureSpec(2, 2, 19),), gate_prob=0.3,
                             definitional_prob=0.25),
                   test=None)
 
@@ -275,7 +285,7 @@ def characterise_anchor(n=30):
         for seed in range(n):
             try:
                 graph = generate(GraphSpec(**{**BASE, **dict(
-                    structures=(StructureSpec(2, 1, 16),), anchor_rule=rule,
+                    structures=(StructureSpec(2, 1, 19),), anchor_rule=rule,
                     definitional_prob=0.25)}), seed=seed)
             except Exception:
                 continue

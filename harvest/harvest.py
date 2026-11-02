@@ -150,7 +150,7 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: The caution worth keeping: this was benign only because it landed in a stored
 #: digit. The same 1 ULP inside one of the three `min`/compare sites would move a
 #: BRANCH, and then structure diverges instead of a decimal.
-CANONICAL_SHA256 = "13ed1937bccce71dcb2488a4bd10dd196e84cddd2445f5428f677935517a23b5"
+CANONICAL_SHA256 = "acd9c59cf73356b7d4ad2d0eea934ce45efd5ff02921ce6b17acd9a1b9aff8d7"
 CANONICAL_SEEDS = 24
 
 
@@ -269,10 +269,18 @@ def _fingerprint(spec, seeds):
 #: run, on the machine it was computed on. Same failure as a known-answer hash
 #: that cannot match: a gate that always fires is a line people learn to skip.
 #: "A" is ambiguous at this precision, so the accessor is named, not implied.
+#:
+#: IT MOVED ON 2026-11-02 when the hypothesis was banned from being a Definition's
+#: constituent, from 0.49670139761124193 to this value. The SHAPE held -- 21
+#: variables and 24 edges, so the gate correctly called it a finding and not a
+#: stop. The jump looks alarming at 0.31 and is single-seed noise: measured over
+#: 40 seeds the ban moves median A only 0.372 to 0.414 and IMPROVES the count
+#: within 0.10 of a coin flip from 8 to 10, while removing about a quarter of
+#: definitional nodes (1.55 to 1.18 per graph). One seed is not a distribution.
 CELL_ZERO = {"structures": (2, 2, 10), "baseline_range": (0.2, 0.5), "seed": 2,
              "expected_variables": 21, "expected_edges": 24,
              "accessor": "hypothesis.posterior().p_true",
-             "expected_A": 0.49670139761124193}
+             "expected_A": 0.8074890943071632}
 
 
 def check_cell_zero():

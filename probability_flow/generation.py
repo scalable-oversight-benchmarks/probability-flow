@@ -638,11 +638,30 @@ def _assign_types(nodes, edges, gates, spec, rng):
     causal too. Ordinary-ness propagates outward from gated edges; it is not
     rolled for. Only what is left undetermined is rolled, at `definitional_prob`.
 
-    Three exclusions, each for its own reason:
+    Four exclusions, each for its own reason:
       - `H` is excluded (Alex: "for now, H is excluded from being definitional").
+      - A NODE WITH `H` AMONG ITS PARENTS is excluded, so the hypothesis is never a
+        CONSTITUENT of a definition either. Requested by the downstream consumer
+        rather than decided on the merits: the shape is structurally legitimate --
+        a Definition over {H, X} downstream of H is a compound claim, "the
+        disappearance was a staged escape by boat" being (faked) AND (coble in the
+        loft) -- but it is a known weakness of the natural-language wrapper, which
+        writes such a node as something OBSERVED and so miscasts it. A trace
+        cannot be constituted by the hypothesis it is offered as evidence for.
+        Banned for benchmark 1 to avoid the category.
+        It was occurring by construction: 9 of 56 definitional nodes, about one in
+        six, across a fifty-item set. `harvest/shapes.py` labels the shape as
+        `definition-over-the-hypothesis` and that label is now the test the ban
+        holds rather than a description of a thing we ship.
       - a node with fewer than TWO parents, because a one-parent definition is an
         identity (Alex: "the role does require at least two constituents").
       - roots, which fall outside this entirely: no real CPD, just a prior.
+
+    A NOTE ON THE DRAW, not acted on here. All four exclusions `continue` BEFORE
+    the roll, so the stream depends on which nodes are excluded. Rolling first and
+    excluding after would make it invariant to the exclusion set, which is the
+    shape Alex ruled for the gated weight -- always consume, never skip. That is a
+    separate change to the draw and is not bundled into a ban.
     """
     parents: dict = {}
     for source, target in edges:
@@ -653,6 +672,9 @@ def _assign_types(nodes, edges, gates, spec, rng):
     definitional = set()
     for name in nodes:
         if name == spec.hypothesis_name or name in ordinary:
+            continue
+        # H is never a CONSTITUENT of a definition either. See the docstring.
+        if spec.hypothesis_name in parents.get(name, ()):
             continue
         if len(parents.get(name, ())) < 2:
             continue

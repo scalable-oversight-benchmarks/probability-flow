@@ -374,3 +374,71 @@ def test_p_pure_moves_the_gated_weights_AND_NOTHING_ELSE():
         )
         # ...and it must actually change the gated weights, or this proves nothing
         assert to_json(spike) != to_json(slab)
+
+
+def test_the_hypothesis_is_never_a_constituent_of_a_definition():
+    """Banned for benchmark 1 at the downstream consumer's request.
+
+    The shape is structurally legitimate: a Definition over {H, X} downstream of H
+    is a compound claim. It is a known weakness of the natural-language wrapper,
+    which writes such a node as something OBSERVED and so miscasts it, since a
+    trace cannot be constituted by the hypothesis it is evidence for. So the ban is
+    by request rather than on the merits.
+
+    It was happening by construction -- about one definitional node in six -- so
+    this is a real constraint and not a formality. Tested across the spec space
+    rather than one spec, because the exclusion lives in type assignment and every
+    knob that changes which nodes are candidates could reach it.
+    """
+    import itertools
+
+    grid = itertools.product(
+        ((StructureSpec(2, 1, 14),), (StructureSpec(2, 2, 18),),
+         (StructureSpec(3, 0, 12),), (StructureSpec(0, 3, 12),),
+         (StructureSpec(2, 0, 8), StructureSpec(0, 2, 8))),
+        ("uniform", "recent", "degree"), (0.25, 0.75), (0.0, 0.5))
+    definitional = violations = graphs = 0
+    for structures, anchor, definitional_prob, gate_prob in grid:
+        for seed in range(4):
+            try:
+                graph = generate(GraphSpec(
+                    structures=structures, anchor_rule=anchor,
+                    definitional_prob=definitional_prob, gate_prob=gate_prob,
+                    share_prob=0.3), seed=seed)
+            except Exception:
+                continue
+            graphs += 1
+            hypothesis = graph.hypothesis
+            for v in graph.variables:
+                if not isinstance(v, pf.Definition):
+                    continue
+                definitional += 1
+                if any(p is hypothesis for p in v.parents):
+                    violations += 1
+    assert graphs > 100, graphs
+    assert definitional > 50, f"only {definitional} definitional nodes; proves little"
+    assert violations == 0, f"{violations} definitions have H as a constituent"
+
+
+def test_the_ban_actually_excludes_something():
+    """A ban that removes nothing is decoration, and the test above would pass
+    either way. Counts the nodes that WOULD have been eligible: at least two
+    causal parents, one of which is the hypothesis."""
+    excluded = graphs = 0
+    for anchor in ("uniform", "recent", "degree"):
+        for seed in range(8):
+            graph = generate(GraphSpec(structures=(StructureSpec(2, 2, 18),),
+                                       anchor_rule=anchor, share_prob=0.3,
+                                       definitional_prob=0.5), seed=seed)
+            graphs += 1
+            hypothesis = graph.hypothesis
+            for v in graph.variables:
+                if isinstance(v, pf.Evidence) or v is hypothesis:
+                    continue
+                causal = [p for p in v.parents if not isinstance(p, pf.Evidence)]
+                if len(causal) >= 2 and any(p is hypothesis for p in causal):
+                    excluded += 1
+    assert excluded > 0, (
+        f"over {graphs} graphs the ban excluded nothing, so the test above cannot "
+        "distinguish a working ban from an absent one"
+    )
