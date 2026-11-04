@@ -37,7 +37,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import shapes  # noqa: E402
 
-from probability_flow import to_json  # noqa: E402
+from probability_flow import Evidence, to_json  # noqa: E402
 from probability_flow.generation import (  # noqa: E402
     GraphSpec,
     StructureSpec,
@@ -74,9 +74,19 @@ BAND_BITS_IF_PERCENTAGES_GOVERN = (0.585, 3.17)
 ALLOWED_CPDS = frozenset({"independent.IndependentEvidence", "logical.And",
                           "logical.Or"})
 
+#: EVERY MIXTURE PROBABILITY IS NAMED HERE, including the ones that merely restate
+#: a field default. The previous base carried five keys and all of them were RANGES,
+#: so the mixture knobs fell through to their defaults -- which was harmless for
+#: `definitional_prob` and `p_attack` at 0.25 and silently fatal for `gate_prob`,
+#: whose default is 0.0. Defeat therefore reached only the untargeted items and the
+#: anchor families, 31 of 60 gates in the untargeted ten, and never co-occurred with
+#: a definitional, attacking, cone, mediation or size extreme. Found from a drawing
+#: of the whole set, not from any per-graph check. Ruled inherited rather than
+#: deliberate (manager, 2026-11-04). Name them all so the next omission is visible.
 BASE = dict(baseline_range=(0.2, 0.5), evidence_weight_bits_range=(0.5, 4.0),
             weight_bits_range=(2.0, 5.0),
-            p_pure=1 / 3, slab_fraction_range=(0.0, 0.5))
+            p_pure=1 / 3, slab_fraction_range=(0.0, 0.5),
+            gate_prob=0.3, definitional_prob=0.25, p_attack=0.25)
 
 #: `anchor_rule` is the primary shape dial. Its three groups hold SIZE FIXED at 16
 #: so the rule is the only thing varying -- the comparison is the point, and
@@ -280,6 +290,21 @@ def build(family, start, Environment):
         except Exception:
             continue
         facts = shapes.facts(graph)
+        # THE CONVENTION: every virtual-evidence reading is TRUE. Alex, 2026-11-04,
+        # "we want all of the virtual evidence to be true. It's all going to be
+        # observed as true." The reading is the REPORT and the likelihood ratio
+        # carries whether it helps or hurts, so this removes no evidence against
+        # the hypothesis: 224 of the 964 channels in the previous set still argue
+        # against their parent under it. Asserted per item rather than once at the
+        # end, because the whole previous set of fifty satisfied it nowhere (264
+        # True against 700 False) and nothing noticed until Alex said the words.
+        unread = [v.id for v in graph.variables
+                  if isinstance(v, Evidence) and v.observed is not True]
+        if unread:
+            raise SystemExit(
+                f"{family['key']} seed {this}: {len(unread)} evidence channels are "
+                f"not observed TRUE, first {unread[:3]}. The convention is that "
+                f"every reading is true; set GraphSpec.evidence_observed=True.")
         leaked = set(facts["cpd_families"]) - ALLOWED_CPDS
         if leaked:
             raise SystemExit(

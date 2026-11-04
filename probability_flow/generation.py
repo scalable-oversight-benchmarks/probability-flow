@@ -193,14 +193,31 @@ class GraphSpec:
     #: THE DEFAULT IS "world" AND THE COST OF LEAVING IT IS WORTH KNOWING. Only
     #: under "world" is an observation a READING OF something: it is drawn at
     #: `p_if` when the node is true and `p_if_not` when it is false, so the
-    #: instrument is wrong exactly as often as its own two numbers say. Set a
-    #: fixed value or a flat probability and the reading no longer depends on the
-    #: node at all, while the CPD still claims it does -- the document then says
-    #: "this instrument has likelihood ratio 5" about a value a coin chose. The
-    #: graph still validates and still infers; metric A is simply no longer the
-    #: posterior given a sample from the model. That is a fine trade for an
-    #: authored demo graph and a bad one for a benchmark item.
-    evidence_observed: object = "world"
+    #: instrument is wrong exactly as often as its own two numbers say.
+    #:
+    #: THE DEFAULT IS NOW `True`, REVERSING THE 2026-10-12 RULING. Alex,
+    #: 2026-11-04: "a convention here is that we want all of the virtual evidence
+    #: to be true. It's all going to be observed as true." Routed via manager.
+    #: The reading is the REPORT ("the record says this holds") and the likelihood
+    #: ratio carries whether that helps or hurts the parent.
+    #:
+    #: The cost named on 2026-10-12 is real and narrower than it was written.
+    #: A FLAT PROBABILITY does sever the reading from the node, so the document
+    #: claims a likelihood ratio about a value a coin chose. A FIXED True does
+    #: not: it is a deliberate conditioning, and A becomes P(hypothesis | every
+    #: report positive), which is still a posterior of the model and is the one a
+    #: judge shown asserted facts is actually holding. What it is NOT is the
+    #: posterior given a SAMPLE from the joint, so a set built this way is not a
+    #: sample of worlds and must not be described as one.
+    #:
+    #: What the reversal also fixes, measured on the fifty-set: under "world" the
+    #: realised rate of evidence ARGUING AGAINST its parent was 530 of 964
+    #: channels, 55%, while `p_evidence_against` asked for 25%. The readings, not
+    #: the knob, were setting the attack rate, because most nodes are false and a
+    #: false node mostly reads False, which inverts a supporting channel. Under
+    #: `True` it is 224 of 964, 23%, which is the knob. So this default makes
+    #: `p_evidence_against` mean what it says.
+    evidence_observed: object = True
 
     #: Tilt evidence strength by DEPTH from the hypothesis. Alex, 2026-10-23,
     #: naming one of two structures he wants: "a situation where all the

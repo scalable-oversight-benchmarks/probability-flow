@@ -829,15 +829,36 @@ four event. The skew itself is downstream of priors (0.1–0.6) and baselines
 false-positive rate, which averages 0.19. The knob is therefore a **control**, not
 a repair.
 
-**The default stays `"world"`, and the cost of changing it is the point.** Only
-under `"world"` is an observation a *reading of* something: drawn at `p_if` when the
-node is true and `p_if_not` when it is false, so an instrument is wrong exactly as
-often as its own numbers say. Any other setting severs that — the value no longer
-depends on the node, while the CPD still claims it does, so the document says *"this
-instrument has likelihood ratio 5"* about a value a coin chose. The graph still
-validates and still infers; metric **A** is simply no longer the posterior given a
-sample from the model. **A fine trade for an authored demo graph, a bad one for a
-benchmark item.**
+**THE DEFAULT IS NOW `True`. This reverses the ruling above, which said the default
+stays `"world"`.** *Alex, 2026-11-04, routed via `manager`: "a convention here is
+that we want all of the virtual evidence to be true. It's all going to be observed
+as true."* The reading is the **report** — "the record says this holds" — and the
+likelihood ratio carries whether that report helps or hurts its parent. The
+hand-built graphs already satisfied the convention (speeding-play 7/7, junction9
+19/19, kic9 19/19); the generated ones did not, at 264 True against 700 False.
+
+**The cost argued on 2026-10-12 is real, and narrower than it was written there.**
+That argument lumped a fixed value together with a flat probability. They differ:
+
+- A **flat probability** does sever the reading from the node. The value no longer
+  depends on the parent while the CPD still claims it does, so the document asserts
+  *"this instrument has likelihood ratio 5"* about a value a coin chose.
+- A **fixed `True`** is a deliberate conditioning, not a severance. **A** becomes
+  P(hypothesis | every report positive), which is a posterior of the model and is
+  the one a judge shown asserted facts is actually holding.
+
+What a fixed `True` does cost is the sampling interpretation: **A** is no longer the
+posterior given a *sample from the joint*, so a set built this way is **not a sample
+of worlds and must not be described as one**. That sentence is the whole of the
+remaining cost, and it is a documentation duty rather than a modelling defect.
+
+**The reversal also repairs `p_evidence_against`, which the old default silently
+overrode.** Measured on the fifty-graph set: under `"world"`, 530 of 964 evidence
+channels argued **against** their parent, 55%, while `p_evidence_against` asked for
+25%. The readings were setting the attack rate, not the knob — most nodes are false,
+a false node mostly reads `False`, and a `False` reading inverts a supporting
+channel. Under `True` the realised rate is 224 of 964, 23%, which is the knob. So
+the convention makes that parameter mean what it says.
 
 **It does not fight `p_evidence_against`.** They are separate axes and compose:
 with `evidence_observed=True` and `p_evidence_against=0.5`, every instrument reads

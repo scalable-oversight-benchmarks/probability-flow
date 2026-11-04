@@ -150,7 +150,13 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: The caution worth keeping: this was benign only because it landed in a stored
 #: digit. The same 1 ULP inside one of the three `min`/compare sites would move a
 #: BRANCH, and then structure diverges instead of a decimal.
-CANONICAL_SHA256 = "acd9c59cf73356b7d4ad2d0eea934ce45efd5ff02921ce6b17acd9a1b9aff8d7"
+#: MOVED 2026-11-04 by the evidence_observed default going from "world" to True
+#: (Alex's all-virtual-evidence-true convention, reversing his 2026-10-12 ruling).
+#: The readings are the ONLY thing that changed: verified on 12 seeds that a graph
+#: generated under either setting is byte-identical once the `observed` fields are
+#: stripped, because `_observe_evidence` is the last step and consumes no draws
+#: under a fixed value. So this digest moved while every topology stayed put.
+CANONICAL_SHA256 = "df5f6543a7e96649b91ba6a101c6aad63c1058e2f62d4f60c21920481474cf12"
 CANONICAL_SEEDS = 24
 
 
@@ -280,7 +286,10 @@ def _fingerprint(spec, seeds):
 CELL_ZERO = {"structures": (2, 2, 10), "baseline_range": (0.2, 0.5), "seed": 2,
              "expected_variables": 21, "expected_edges": 24,
              "accessor": "hypothesis.posterior().p_true",
-             "expected_A": 0.8074890943071632}
+             # 0.8074890943071632 until 2026-11-04. Moved by the
+             # evidence_observed default, not by anything structural: the shape
+             # gate beside it still matches 21 variables and 24 edges.
+             "expected_A": 0.6882044739185336}
 
 
 def check_cell_zero():
