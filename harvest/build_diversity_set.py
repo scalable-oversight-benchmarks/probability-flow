@@ -342,6 +342,11 @@ def _invariant(doc, Environment):
     return abs(env.judge_posterior - env.true_posterior)
 
 
+def _pct(bits):
+    """Bits of log odds as a percentage, the inverse of `_logit2`."""
+    return 100.0 / (1.0 + 2.0 ** -bits)
+
+
 def _logit2(p):
     p = min(max(p, 1e-12), 1 - 1e-12)
     return math.log2(p / (1 - p))
@@ -550,7 +555,17 @@ def main(argv=None):
         "n_items": total,
         "acceptance_band": {
             "applied_bits": list(BAND_BITS),
-            "as_probability": "outside 55.2% / 44.8%, inside 90% / 10%",
+            # DERIVED from applied_bits above, not typed beside it. It read
+            # "outside 55.2% / 44.8%, inside 90% / 10%" as a literal, which is
+            # correct for (0.3, 3.17) and silently wrong for any other band. The
+            # bits moved once today already, and a restatement of a value that
+            # sits two lines under the value itself is the cheapest possible
+            # place for the two to disagree.
+            "as_probability": (
+                f"outside {_pct(BAND_BITS[0]):.1f}% / "
+                f"{100 - _pct(BAND_BITS[0]):.1f}%, "
+                f"inside {_pct(BAND_BITS[1]):.0f}% / "
+                f"{100 - _pct(BAND_BITS[1]):.0f}%"),
             "rule": ("A FILTER, not a target. Items are drawn, measured on the "
                      "UNDECORATED graph, and rejected if outside. Nothing aims at "
                      "a shape. Governing principle: not so decisive that the other "
