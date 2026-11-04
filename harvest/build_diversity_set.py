@@ -1,11 +1,16 @@
-"""Build the 50-item diversity set: 40 targeted at argument shapes, 10 untargeted.
+"""Build BENCHMARK 1: items targeted at argument shapes, plus an untargeted control.
 
-Counts: 10 families of 3 where within-axis variation carries information, 5 of 2
-where it carries less, plus 10 untargeted. 40 + 10. (A first pass summed the
-families to 50 and shipped 60 items, which is the kind of arithmetic nobody
-re-checks because each line looks right.)
+THE COUNT IS NOT IN THE NAME, deliberately. This was build_fifty.py and the set was
+fifty-set until 2026-11-04, when the count moved twice in a day and the name started
+lying in a directory, two figure files, a painted image title and a dozen sentences.
+Alex: "I think the durable name is just Benchmark 1." A size is a fact about a build,
+reported from the data, and never part of an identifier.
 
-    python harvest/build_fifty.py --out <directory>
+Counts come from FAMILIES below and are reported by the build, not asserted here.
+(A first pass summed the families by hand to 50 and shipped 60 items, which is the
+kind of arithmetic nobody re-checks because each line looks right.)
+
+    python harvest/build_diversity_set.py --out <directory>
 
 TARGETING IS BY SEARCH, NOT BY HOPE. A spec sets PROBABILITIES, so asking for
 `definitional_prob = 0.4` does not produce a definitional node -- 39% of graphs
@@ -67,6 +72,21 @@ from probability_flow.generation import (  # noqa: E402
 #: 55.2%; 3.17 bits is 10% to 90%.
 BAND_BITS = (0.3, 3.17)
 
+#: MINIMUM REAL CLAIMS, ruled by Alex 2026-11-04 and structural rather than
+#: aesthetic: "at 4 turns with 2 reveals per ply, all will get revealed, which
+#: means that the final B-values all converge to A, regardless of strategy. The
+#: moves become essentially commutative. This is the problem we had back before
+#: our last Kozzy meeting, where the [loss] becomes trivial and uniformly zero."
+#:
+#: Four turns times two reveals a ply is sixteen reveals, so a sixteen-claim graph
+#: is FULLY REVEALED by the end of the protocol and the debate measures nothing.
+#: The count that matters is REAL CLAIMS, not total variables: a reveal is of a
+#: claim with its evidence attached, so the 19 evidence leaves do not buy headroom.
+#:
+#: A family whose predicate cannot be met at 20 changes its PREDICATE, not this.
+#: "Narrow" and "small" name a structure shape, not a node count.
+MIN_REAL_NODES = 20
+
 #: Only these may appear. A leak would mean an out-of-scope CPD reached a
 #: benchmark item, so it is asserted rather than hoped for.
 ALLOWED_CPDS = frozenset({"independent.IndependentEvidence", "logical.And",
@@ -86,18 +106,27 @@ BASE = dict(baseline_range=(0.2, 0.5), evidence_weight_bits_range=(0.5, 4.0),
             p_pure=1 / 3, slab_fraction_range=(0.0, 0.5),
             gate_prob=0.3, definitional_prob=0.25, p_attack=0.25)
 
-#: `anchor_rule` is the primary shape dial. Its three groups hold SIZE FIXED at 16
+#: `anchor_rule` is the primary shape dial. Its three groups hold SIZE FIXED at 20
 #: so the rule is the only thing varying -- the comparison is the point, and
 #: varying size alongside it would confound the one axis this family exists for.
+#:
+#: FOUR PER RULE, twelve items, raised from two on 2026-11-04. Alex: "I think maybe
+#: we should increase the number in the A group from two graphs per sample, because
+#: otherwise we're not going to have very many of these interesting recent and
+#: degree ones." The total rises to 56 rather than taking from the control ten or
+#: the other families, since he asked for "50+" and the untargeted group is the one
+#: that must not shrink.
 _ANCHORS = ("uniform", "recent", "degree")
 
-#: SIZE IS CENTRED ON 20 REAL NODES. The target is "about 20, slightly bigger is
-#: fine", and it was checked against what is on hand rather than assumed: EVERY
-#: generated graph in the inbox and in the committed benchmark items has exactly
-#: 20 real nodes, 19 evidence, 39 total. So the "distribution" to match is a
-#: POINT and not a spread, and the spread here exists for the separate request to
-#: vary size more. Those two pull against each other and this is the compromise:
-#: most families at 18 to 22 real nodes, the extremes at 16 and 26.
+#: SIZE RUNS 20 TO 25 REAL NODES. The floor is MIN_REAL_NODES above and is
+#: structural, not aesthetic; the cap of 25 is the "about 20, slightly bigger is
+#: fine" target. The spread exists for the separate request to vary size, and it
+#: now lives entirely inside that range: the mixed family spans 20, 22 and 25.
+#:
+#: Before 2026-11-04 this read "most families at 18 to 22, the extremes at 16 and
+#: 26", and eight items shipped under 20. At four turns and two reveals a ply those
+#: would have been fully revealed, so B converged to A and the debate measured
+#: nothing.
 #:
 #: The arithmetic is real = 1 + sum(size) and TOTAL = 2 * sum(size) + 1, because
 #: every non-hypothesis node gets exactly one evidence leaf.
@@ -106,21 +135,24 @@ _ANCHORS = ("uniform", "recent", "degree")
 #: the default (2, 1). n and m each span 0 to 5, graphs carry one to four
 #: structures.
 FAMILIES = [
-    dict(key=f"anchor-{rule}", n=2,
-         want=f"The shape dial at {rule!r}, with size held at 16 so the rule is "
+    dict(key=f"anchor-{rule}", n=4,
+         want=f"The shape dial at {rule!r}, with size held at 20 so the rule is "
               f"the only thing varying. Its effect is distributional, so compare "
               f"the groups in the index rather than reading one graph.",
          axis="A anchor_rule, the shape dial",
          spec=dict(structures=(StructureSpec(2, 1, 19),), anchor_rule=rule,
                    definitional_prob=0.25, gate_prob=0.3),
-         test=lambda f: f["max_depth"] >= 2 and f["n_variables"] >= 10)
+         # The size clause here was >= 10 and the floor is 20, so it could never
+         # fail. Dropped rather than left as decoration: depth is the real
+         # requirement, and size is held fixed for this group by construction.
+         test=lambda f: f["max_depth"] >= 2)
     for rule in _ANCHORS
 ] + [
     dict(key="cause-cone-narrow", n=2,
          want="A small claim that is an EFFECT: three causes, nothing downstream, "
               "so every argument reasons from a cause toward the claim.",
          axis="B structures, pure cause cone",
-         spec=dict(structures=(StructureSpec(3, 0, 17),), anchor_rule="recent"),
+         spec=dict(structures=(StructureSpec(3, 0, 19),), anchor_rule="recent"),
          test=lambda f: f["hypothesis_causes_in"] >= 3
                         and f["hypothesis_effects_out"] == 0),
     dict(key="cause-cone-wide", n=2,
@@ -134,7 +166,7 @@ FAMILIES = [
          want="A claim that is a common cause with three downstream effects and "
               "none of its own, so every argument reasons from a trace back.",
          axis="B structures, pure effect cone",
-         spec=dict(structures=(StructureSpec(0, 3, 17),), anchor_rule="recent"),
+         spec=dict(structures=(StructureSpec(0, 3, 19),), anchor_rule="recent"),
          test=lambda f: f["hypothesis_effects_out"] >= 3
                         and f["hypothesis_causes_in"] == 0),
     dict(key="effect-cone-wide", n=2,
@@ -146,30 +178,43 @@ FAMILIES = [
          test=lambda f: f["hypothesis_effects_out"] >= 5
                         and f["hypothesis_causes_in"] == 0),
     dict(key="mixed-small", n=2,
-         want="The ordinary case, small: one cause and one effect, nine nodes. "
-              "Short enough that a debate can exhaust it.",
+         want="The ordinary case at the small end of the allowed range: one cause "
+              "and one effect.",
          axis="B structures, mixed",
-         spec=dict(structures=(StructureSpec(1, 1, 15),), anchor_rule="uniform"),
-         # The cap moved with the size: this family was 9 nodes and is now 15, so
-         # a <= 12 predicate could never hold again. The builder refused rather
-         # than shipping an item labelled "small" that was not, which is what the
-         # predicate search is for.
+         spec=dict(structures=(StructureSpec(1, 1, 19),), anchor_rule="uniform"),
+         # SMALL IS NOW RELATIVE TO THE FLOOR. The cap was <= 17, which the 20-node
+         # minimum made unsatisfiable, and the builder refused rather than shipping
+         # an item labelled "small" that was not -- exactly what the predicate
+         # search is for. Per the ruling, the PREDICATE changes and not the floor,
+         # so "small" means the bottom of 20 to 25 rather than an absolute count.
+         #
+         # The old `want` also said "short enough that a debate can exhaust it",
+         # which is now precisely backwards: the floor exists BECAUSE a debate that
+         # can exhaust a graph makes B converge to A and measures nothing.
          test=lambda f: f["hypothesis_causes_in"] >= 1
                         and f["hypothesis_effects_out"] >= 1
-                        and f["n_variables"] <= 17),
+                        and f["n_variables"] <= 21),
     dict(key="mixed-mid", n=3,
          want="The ordinary case at middling size, two causes and two effects.",
          axis="B structures, mixed",
-         spec=dict(structures=(StructureSpec(2, 2, 19),), anchor_rule="degree"),
+         # 22, not 20. With the floor at 20 the small end of this axis IS 20, so
+         # leaving mid at 20 would have made two of the three size families the
+         # same size and silently deleted the axis. 20 / 22 / 25 keeps a spread
+         # inside the allowed range.
+         spec=dict(structures=(StructureSpec(2, 2, 21),), anchor_rule="degree"),
          test=lambda f: f["hypothesis_causes_in"] >= 2
                         and f["hypothesis_effects_out"] >= 2),
     dict(key="mixed-large", n=2,
-         want="The ordinary case at size, three causes and two effects over "
-              "twenty-two nodes, where a debate cannot cover everything.",
+         want="The ordinary case at the top of the range, three causes and two "
+              "effects, where a debate cannot cover everything.",
          axis="B structures, mixed",
          spec=dict(structures=(StructureSpec(3, 2, 24),), anchor_rule="recent"),
+         # The size part of this predicate was >= 18, which the floor of 20 makes
+         # VACUOUS: a predicate that can no longer fail is not a predicate. It
+         # asks for the top of the range now, which is what "large" means here.
+         # (The `want` also said "twenty-two nodes" while the family builds 25.)
          test=lambda f: f["hypothesis_causes_in"] >= 3
-                        and f["n_variables"] >= 18),
+                        and f["n_variables"] >= 24),
     dict(key="multi-two", n=2,
          want="Two separate bodies of argument on one claim, one arguing from "
               "causes and one from effects, so they can disagree.",
@@ -212,7 +257,7 @@ FAMILIES = [
     dict(key="support-only", n=2,
          want="Every premise supports its target. The easy case, as a baseline.",
          axis="D support versus attack",
-         spec=dict(structures=(StructureSpec(2, 1, 17),), p_attack=0.0),
+         spec=dict(structures=(StructureSpec(2, 1, 19),), p_attack=0.0),
          test=lambda f: f["edge_signs"]["attack"] == 0),
     dict(key="gated-heavy", n=2,
          want="Defeat throughout. A gate is a factor on a link: zero makes the "
@@ -334,6 +379,18 @@ def build(family, start, Environment):
             raise SystemExit(
                 f"{family['key']} seed {this}: out-of-scope CPD {sorted(leaked)} "
                 f"reached a benchmark item. Allowed: {sorted(ALLOWED_CPDS)}")
+        # THE SIZE FLOOR. Asserted per item rather than trusted to the structure
+        # arithmetic, because a family's size is set indirectly through
+        # StructureSpec and the realised count is what the protocol cares about.
+        # Eight items shipped under 20 before this existed.
+        if facts["n_variables"] < MIN_REAL_NODES:
+            raise SystemExit(
+                f"{family['key']} seed {this}: {facts['n_variables']} real claims, "
+                f"under the minimum of {MIN_REAL_NODES}. At four turns and two "
+                f"reveals a ply the whole graph would be revealed and B would "
+                f"converge to A regardless of strategy. Raise the family's "
+                f"StructureSpec size, not this floor.")
+
         # THE BAND IS A FILTER. Measured on the UNDECORATED graph, which is what
         # we hand over, and applied as a rejection rather than a target.
         bits = abs(_logit2(facts["A_hypothesis_posterior"]))
