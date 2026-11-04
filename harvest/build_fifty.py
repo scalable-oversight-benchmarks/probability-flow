@@ -60,14 +60,12 @@ from probability_flow.generation import (  # noqa: E402
 #: are drawn, measured, and REJECTED if outside; the histogram of what remains is
 #: reported rather than engineered.
 #:
-#: THE TWO STATEMENTS OF THE RULE DISAGREE AT THE LOWER BOUND, and this uses the
-#: numeric one. "Inside 10-90%" is |logit2| < 3.170, which 3.17 matches exactly.
-#: "Outside 40-60%" is |logit2| > 0.585, but the bits were given as 0.3, which is
-#: 55.2% rather than 60%. 0.3 is the more permissive and is what is applied; the
-#: index reports the pass rate under BOTH so the question can be settled without a
-#: rebuild.
+#: RULED, Alex 2026-11-04: the inner limit is PLUS OR MINUS 0.3 BITS around even,
+#: and the "outside 40 to 60 percent" phrasing was a slip. The question that used
+#: to live here, whether percentages or bits governed the lower bound, is closed,
+#: so the second constant and the dual reporting are gone. 0.3 bits is 44.8% to
+#: 55.2%; 3.17 bits is 10% to 90%.
 BAND_BITS = (0.3, 3.17)
-BAND_BITS_IF_PERCENTAGES_GOVERN = (0.585, 3.17)
 
 #: Only these may appear. A leak would mean an out-of-scope CPD reached a
 #: benchmark item, so it is asserted rather than hoped for.
@@ -494,15 +492,12 @@ def main(argv=None):
                      "UNDECORATED graph, and rejected if outside. Nothing aims at "
                      "a shape. Governing principle: not so decisive that the other "
                      "side has no plausible strategy."),
-            "note": ("The rule was given two ways and they disagree at the lower "
-                     "bound. 'Inside 10-90%' is |logit2| < 3.170, which the stated "
-                     "3.17 matches exactly. 'Outside 40-60%' is |logit2| > 0.585, "
-                     "but the stated bits were 0.3, which is 55.2% not 60%. The "
-                     "more permissive 0.3 is applied and the pass rate under 0.585 "
-                     "is reported, so the question can be settled without a "
-                     "rebuild."),
-            "stricter_lower_bound_if_percentages_govern":
-                BAND_BITS_IF_PERCENTAGES_GOVERN[0],
+            "note": ("RULED 2026-11-04: the inner limit is plus or minus 0.3 "
+                     "bits around even odds, and the 'outside 40 to 60 percent' "
+                     "phrasing was a slip. The lower bound was open until then "
+                     "and this index used to report a second pass rate under "
+                     "0.585 bits so it could be settled without a rebuild. It is "
+                     "settled, so that count is gone."),
         },
         "cpd_scope_asserted": sorted(ALLOWED_CPDS),
         "built_under": ("the draw committed at 68a1576 + ee927dd. PROVISIONAL: the "
