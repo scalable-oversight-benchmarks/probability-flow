@@ -260,10 +260,15 @@ FAMILIES = [
          spec=dict(structures=(StructureSpec(2, 1, 19),), p_attack=0.0),
          test=lambda f: f["edge_signs"]["attack"] == 0),
     dict(key="gated-heavy", n=2,
-         want="Defeat throughout. A gate is a factor on a link: zero makes the "
-              "premise INERT so it stays true and stops counting, and a fraction "
-              "WEAKENS it. At this set's draw a third are inert and the rest are "
-              "weakened. Sign reversal is not reachable under the settled slab.",
+         # IN BITS, not factors. Alex, 2026-11-04. This string is published in
+         # index.json, and the ruling was applied to the document everyone was
+         # reading while the data file beside it still said "factor".
+         want="Defeat throughout. A gate REPLACES THE WEIGHT on a link: a gated "
+              "weight of zero makes the premise INERT so it stays true and stops "
+              "counting, and a smaller weight of the same sign WEAKENS it. At "
+              "this set's draw one gate in three is inert and the rest are "
+              "weakened. The opposite sign, which would make the premise argue "
+              "the other way, is not reachable under the settled slab.",
          axis="E defeat, inert and weakened",
          spec=dict(structures=(StructureSpec(2, 2, 19),), gate_prob=0.7),
          test=lambda f: f["gates_by_effect"].get("undercut", 0) >= 1
@@ -458,6 +463,35 @@ def characterise_anchor(n=30):
     return out
 
 
+def _record(index, name, family, seed, facts, gap):
+    """One definition of an index entry, used by BOTH the build and the reindex.
+
+    Two code paths writing the same record is the same defect as two people
+    writing the same field: they agree when written and drift later. There is one
+    author here too.
+    """
+    index.append({
+        "item": name,
+        "shapes": sorted(shapes.argument_shapes(facts)),
+        "group": "untargeted" if family["test"] is None else "targeted",
+        "axis": family["axis"],
+        "argument_shape": family["want"],
+        "seed": seed,
+        "invariant_B_equals_A": None if gap is None else gap <= 1e-9,
+        "derived": {k: facts[k] for k in (
+            # A first: it is what the acceptance band filters on, so an item that
+            # does not carry it cannot be checked against the band it was
+            # admitted by.
+            "A_hypothesis_posterior",
+            "n_variables", "n_evidence", "max_depth", "max_degree",
+            "hypothesis_causes_in", "hypothesis_effects_out",
+            "cpd_families", "n_definitional", "definitional_families",
+            "gates_by_effect", "edge_signs",
+            "competing_explanation_sites", "shared_causes",
+            "evidence_by_depth")},
+    })
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -465,6 +499,12 @@ def main(argv=None):
                     help="build without checking B == A at full reveal; the index "
                          "then records that it was not checked and the set is not "
                          "shippable")
+    ap.add_argument("--reindex", action="store_true",
+                    help="rebuild index.json FROM the graphs already in --out, "
+                         "without regenerating them. Use when an index field has "
+                         "to be corrected on a PUBLISHED set: a full rebuild "
+                         "restamps every graph with the current commit, so the "
+                         "files would change under a link promised to be stable.")
     ap.add_argument("--out", required=True, type=pathlib.Path)
     args = ap.parse_args(argv)
     out = args.out
@@ -473,7 +513,8 @@ def main(argv=None):
 
     index, seed, total = [], 1000, 0
     commits = set()
-    for family in FAMILIES + [UNTARGETED]:
+    by_key = {f["key"]: f for f in FAMILIES + [UNTARGETED]}
+    for family in ([] if args.reindex else FAMILIES + [UNTARGETED]):
         found, seed = build(family, seed, Environment)
         for item in found:
             total += 1
@@ -486,29 +527,48 @@ def main(argv=None):
             # shipped set was generated at 44947ac and the index said otherwise,
             # in the one field whose entire job is to say what built this.
             commits.add((item["doc"].get("metadata") or {}).get("generator_commit"))
-            facts = item["facts"]
-            index.append({
-                "item": name,
-                "shapes": sorted(shapes.argument_shapes(facts)),
-                "group": "untargeted" if family["test"] is None else "targeted",
-                "axis": family["axis"],
-                "argument_shape": family["want"],
-                "seed": item["seed"],
-                "invariant_B_equals_A": (None if item["invariant_gap"] is None
-                                         else item["invariant_gap"] <= 1e-9),
-                "derived": {k: facts[k] for k in (
-                    # A first: it is what the acceptance band filters on, so an
-                    # item that does not carry it cannot be checked against the
-                    # band it was admitted by.
-                    "A_hypothesis_posterior",
-                    "n_variables", "n_evidence", "max_depth", "max_degree",
-                    "hypothesis_causes_in", "hypothesis_effects_out",
-                    "cpd_families", "n_definitional", "definitional_families",
-                    "gates_by_effect", "edge_signs",
-                    "competing_explanation_sites", "shared_causes",
-                    "evidence_by_depth")},
-            })
+            _record(index, name, family, item["seed"],
+                    item["facts"], item["invariant_gap"])
         print(f"  {family['key']:22} {len(found)} items   axis {family['axis']}")
+
+    if args.reindex:
+        # READ the published graphs rather than regenerating them. Everything the
+        # index holds about an item is derived from its file: the family from the
+        # name, the seed from the suffix, the facts from the graph itself. So the
+        # index can be rebuilt with the data untouched, which is the only way to
+        # correct an index field on a set whose bytes are promised stable.
+        from probability_flow import serialize
+        # ORDERED AS THE BUILD ORDERS IT: family declaration order, then seed.
+        # A plain alphabetical glob reorders 52 of the 56 entries, which rewrites
+        # most of a published file to correct one string and buries the real
+        # change in the diff.
+        _order = {f["key"]: n for n, f in enumerate(FAMILIES + [UNTARGETED])}
+
+        def _position(path):
+            key, _, seed_text = path.stem.rpartition("-")
+            return (_order.get(key, len(_order)), int(seed_text))
+
+        for path in sorted((out / "graphs").glob("*.json"), key=_position):
+            name = path.stem
+            key, _, seed_text = name.rpartition("-")
+            family = by_key.get(key)
+            if family is None:
+                raise SystemExit(
+                    f"{path.name}: no family named {key!r}. The index cannot be "
+                    f"rebuilt for an item whose family has been renamed or "
+                    f"removed, because its axis and description live there.")
+            doc = json.loads(path.read_text())
+            facts = shapes.facts(serialize.from_json(json.dumps(doc)))
+            gap = _invariant(doc, Environment)
+            if gap is not None and gap > 1e-9:
+                raise SystemExit(
+                    f"{path.name}: B != A at full reveal by {gap:.3e}. A published "
+                    f"item must satisfy the invariant, so this refuses rather than "
+                    f"writing an index that says it does.")
+            total += 1
+            commits.add((doc.get("metadata") or {}).get("generator_commit"))
+            _record(index, name, family, int(seed_text), facts, gap)
+        print(f"  reindexed {total} published items, graphs untouched")
 
     # COUNTS AND THEIR PREDICATES SHIP TOGETHER. A count whose predicate is
     # unwritten is unauditable: a reader with this index and a motive to check

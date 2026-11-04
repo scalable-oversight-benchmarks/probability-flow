@@ -162,9 +162,17 @@ def facts(graph) -> dict:
         "competing_explanation_sites": colliders,
         # a cause feeding two or more effects: evidence about them is not
         # independent, so a debater may be able to double-count
-        "shared_causes": [{"node": v.id, "children": c}
-                          for v, c in children.items() if c >= 2
-                          and v is not hypothesis],
+        # SORTED BY ID. `children` is keyed by Variable objects, so its order
+        # follows graph traversal, which differs between a graph just built and
+        # the same graph loaded from its file. The index was therefore not a pure
+        # function of the data: reindexing a published set reordered this list on
+        # 48 of 56 items with identical content. Numeric where the id is nN, so
+        # n2 sorts before n14 as a reader expects.
+        "shared_causes": sorted(
+            [{"node": v.id, "children": c}
+             for v, c in children.items() if c >= 2 and v is not hypothesis],
+            key=lambda d: (int(d["node"][1:]) if d["node"][1:].isdigit() else 0,
+                           d["node"])),
         "evidence_by_depth": {str(k): c for k, c in sorted(
             evidence_depths.items(), key=lambda kv: (kv[0] is None, kv[0]))},
     }
