@@ -119,6 +119,10 @@ def facts(graph) -> dict:
         depth.get(v.about) for v in graph.variables if isinstance(v, pf.Evidence))
 
     return {
+        # The hypothesis posterior on the UNDECORATED graph. A structural fact
+        # about the item and the quantity the acceptance band filters on, so it
+        # belongs beside the counts rather than being recomputed by each caller.
+        "A_hypothesis_posterior": hypothesis.posterior().p_true,
         "n_variables": len(real),
         "n_evidence": sum(1 for v in graph.variables if isinstance(v, pf.Evidence)),
         "n_edges": len(list(graph.edges())),

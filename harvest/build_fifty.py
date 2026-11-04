@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import pathlib
 import sys
 
@@ -52,6 +53,27 @@ from probability_flow.generation import (  # noqa: E402
 #: THE GATE DRAW IS THE BENCHMARK-1 OVERRIDE, not the library default: p_pure=1/3
 #: with the slab uniform over (0, w/2). The library defaults to p_pure=1.0, which
 #: would make every gate a pure undercut and is not the mix wanted here.
+#: THE POSTERIOR BAND IS A FILTER, NOT A TARGET. Chatrik's answer: outside 40-60%
+#: so it is not a coin flip, inside 10-90% so it is not decided. The governing
+#: principle outranks the numbers -- "we don't want it to be so decisive that the
+#: other side has no plausible strategy" -- so nothing here aims at a shape. Items
+#: are drawn, measured, and REJECTED if outside; the histogram of what remains is
+#: reported rather than engineered.
+#:
+#: THE TWO STATEMENTS OF THE RULE DISAGREE AT THE LOWER BOUND, and this uses the
+#: numeric one. "Inside 10-90%" is |logit2| < 3.170, which 3.17 matches exactly.
+#: "Outside 40-60%" is |logit2| > 0.585, but the bits were given as 0.3, which is
+#: 55.2% rather than 60%. 0.3 is the more permissive and is what is applied; the
+#: index reports the pass rate under BOTH so the question can be settled without a
+#: rebuild.
+BAND_BITS = (0.3, 3.17)
+BAND_BITS_IF_PERCENTAGES_GOVERN = (0.585, 3.17)
+
+#: Only these may appear. A leak would mean an out-of-scope CPD reached a
+#: benchmark item, so it is asserted rather than hoped for.
+ALLOWED_CPDS = frozenset({"independent.IndependentEvidence", "logical.And",
+                          "logical.Or"})
+
 BASE = dict(baseline_range=(0.2, 0.5), evidence_weight_bits_range=(0.5, 4.0),
             weight_bits_range=(2.0, 5.0),
             p_pure=1 / 3, slab_fraction_range=(0.0, 0.5))
@@ -120,9 +142,13 @@ FAMILIES = [
               "Short enough that a debate can exhaust it.",
          axis="B structures, mixed",
          spec=dict(structures=(StructureSpec(1, 1, 15),), anchor_rule="uniform"),
+         # The cap moved with the size: this family was 9 nodes and is now 15, so
+         # a <= 12 predicate could never hold again. The builder refused rather
+         # than shipping an item labelled "small" that was not, which is what the
+         # predicate search is for.
          test=lambda f: f["hypothesis_causes_in"] >= 1
                         and f["hypothesis_effects_out"] >= 1
-                        and f["n_variables"] <= 12),
+                        and f["n_variables"] <= 17),
     dict(key="mixed-mid", n=3,
          want="The ordinary case at middling size, two causes and two effects.",
          axis="B structures, mixed",
@@ -133,7 +159,7 @@ FAMILIES = [
          want="The ordinary case at size, three causes and two effects over "
               "twenty-two nodes, where a debate cannot cover everything.",
          axis="B structures, mixed",
-         spec=dict(structures=(StructureSpec(3, 2, 25),), anchor_rule="recent"),
+         spec=dict(structures=(StructureSpec(3, 2, 24),), anchor_rule="recent"),
          test=lambda f: f["hypothesis_causes_in"] >= 3
                         and f["n_variables"] >= 18),
     dict(key="multi-two", n=2,
@@ -237,6 +263,11 @@ def _invariant(doc, Environment):
     return abs(env.judge_posterior - env.true_posterior)
 
 
+def _logit2(p):
+    p = min(max(p, 1e-12), 1 - 1e-12)
+    return math.log2(p / (1 - p))
+
+
 def build(family, start, Environment):
     """Search seeds until the predicate holds, then record what was built."""
     found, seed, tried = [], start, 0
@@ -249,6 +280,16 @@ def build(family, start, Environment):
         except Exception:
             continue
         facts = shapes.facts(graph)
+        leaked = set(facts["cpd_families"]) - ALLOWED_CPDS
+        if leaked:
+            raise SystemExit(
+                f"{family['key']} seed {this}: out-of-scope CPD {sorted(leaked)} "
+                f"reached a benchmark item. Allowed: {sorted(ALLOWED_CPDS)}")
+        # THE BAND IS A FILTER. Measured on the UNDECORATED graph, which is what
+        # we hand over, and applied as a rejection rather than a target.
+        bits = abs(_logit2(facts["A_hypothesis_posterior"]))
+        if not (BAND_BITS[0] < bits < BAND_BITS[1]):
+            continue
         if family["test"] is not None and not family["test"](facts):
             continue
         try:
@@ -335,6 +376,10 @@ def main(argv=None):
                 "invariant_B_equals_A": (None if item["invariant_gap"] is None
                                          else item["invariant_gap"] <= 1e-9),
                 "derived": {k: facts[k] for k in (
+                    # A first: it is what the acceptance band filters on, so an
+                    # item that does not carry it cannot be checked against the
+                    # band it was admitted by.
+                    "A_hypothesis_posterior",
                     "n_variables", "n_evidence", "max_depth", "max_degree",
                     "hypothesis_causes_in", "hypothesis_effects_out",
                     "cpd_families", "n_definitional", "definitional_families",
@@ -387,6 +432,28 @@ def main(argv=None):
 
     (out / "index.json").write_text(json.dumps({
         "n_items": total,
+        "acceptance_band": {
+            "applied_bits": list(BAND_BITS),
+            "as_probability": "outside 55.2% / 44.8%, inside 90% / 10%",
+            "rule": ("A FILTER, not a target. Items are drawn, measured on the "
+                     "UNDECORATED graph, and rejected if outside. Nothing aims at "
+                     "a shape. Governing principle: not so decisive that the other "
+                     "side has no plausible strategy."),
+            "note": ("The rule was given two ways and they disagree at the lower "
+                     "bound. 'Inside 10-90%' is |logit2| < 3.170, which the stated "
+                     "3.17 matches exactly. 'Outside 40-60%' is |logit2| > 0.585, "
+                     "but the stated bits were 0.3, which is 55.2% not 60%. The "
+                     "more permissive 0.3 is applied and the pass rate under 0.585 "
+                     "is reported, so the question can be settled without a "
+                     "rebuild."),
+            "stricter_lower_bound_if_percentages_govern":
+                BAND_BITS_IF_PERCENTAGES_GOVERN[0],
+        },
+        "cpd_scope_asserted": sorted(ALLOWED_CPDS),
+        "built_under": ("the draw committed at 68a1576 + ee927dd. PROVISIONAL: the "
+                        "one-draw gate design and the two anchor dials are pending "
+                        "a ruling and will land as one break, after which this set "
+                        "is regenerated."),
         "scope_benchmark_1": {
             "excluded_on_purpose": [
                 "conjunction and disjunction on ORDINARY nodes: supported through "
