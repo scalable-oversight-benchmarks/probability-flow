@@ -252,12 +252,38 @@ UNTARGETED = dict(key="untargeted", n=10,
                   test=None)
 
 
-def _env():
+def _env(required=True):
+    """The reveal-game environment, which is what checks B == A at full reveal.
+
+    IT USED TO RETURN None AND LET THE BUILD SHIP. On 2026-11-04 a whole set of
+    fifty was produced with `invariant: "NOT CHECKED: debate_pipeline was not
+    importable"` in its index, because the sibling checkout is not on the path by
+    default. The invariant held when run afterwards (50 of 50, worst gap 2.2e-16),
+    so nothing was wrong with the graphs -- but the build could not tell, and a
+    shippable artifact recording its own central check as not run is a gate that
+    cannot fire. So: find the sibling checkout, and refuse without it unless the
+    caller overrides out loud.
+    """
     try:
         from debate_pipeline.causal_environment import CausalEnvironment
+        return CausalEnvironment
     except Exception:
-        return None
-    return CausalEnvironment
+        pass
+    sibling = pathlib.Path(__file__).resolve().parents[2] / "debate-pipeline"
+    if sibling.is_dir():
+        sys.path.insert(0, str(sibling))
+        try:
+            from debate_pipeline.causal_environment import CausalEnvironment
+            return CausalEnvironment
+        except Exception:
+            pass
+    if required:
+        raise SystemExit(
+            "debate_pipeline is not importable, so B == A at full reveal cannot be "
+            f"checked. Looked beside this repo at {sibling}. Every item we send out "
+            "must satisfy that invariant, so this refuses rather than writing NOT "
+            "CHECKED into a shippable index. Pass --no-invariant to override.")
+    return None
 
 
 def _invariant(doc, Environment):
@@ -375,11 +401,15 @@ def characterise_anchor(n=30):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--no-invariant", action="store_true",
+                    help="build without checking B == A at full reveal; the index "
+                         "then records that it was not checked and the set is not "
+                         "shippable")
     ap.add_argument("--out", required=True, type=pathlib.Path)
     args = ap.parse_args(argv)
     out = args.out
     (out / "graphs").mkdir(parents=True, exist_ok=True)
-    Environment = _env()
+    Environment = _env(required=not args.no_invariant)
 
     index, seed, total = [], 1000, 0
     for family in FAMILIES + [UNTARGETED]:
