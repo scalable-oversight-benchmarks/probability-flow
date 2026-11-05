@@ -87,3 +87,50 @@ def test_tuning_is_deterministic_so_the_item_still_reproduces():
 def test_the_target_is_recorded_in_the_spec_so_the_item_says_what_it_aimed_at():
     g = generate(GraphSpec(**BASE, target_A=(0.6375, 0.725)), seed=5013)
     assert g.metadata["spec"]["target_A"] == [0.6375, 0.725]
+
+
+# -- the start tuner, which frees families the structure had confined ---------
+
+
+SLICE_LOW, SLICE_MID, SLICE_HIGH = (0.10, 0.3667), (0.3667, 0.6333), (0.6333, 0.90)
+
+
+def test_the_start_lands_in_its_target_slice():
+    g = generate(GraphSpec(**BASE, target_start=SLICE_LOW), seed=8002)
+    assert SLICE_LOW[0] <= _start(g) < SLICE_LOW[1]
+
+
+def test_both_tuners_together_hit_both_axes():
+    """The start pass moves A as well; the A pass cannot move the start. So the
+    order converges and the reverse would not."""
+    target = (0.275, 0.3625)
+    g = generate(GraphSpec(**BASE, target_start=SLICE_HIGH, target_A=target),
+                 seed=8002)
+    assert SLICE_HIGH[0] <= _start(g) < SLICE_HIGH[1]
+    assert target[0] <= float(g.hypothesis.posterior()) <= target[1]
+
+
+def test_a_cause_less_hypothesis_is_tuned_on_its_PRIOR_not_its_baseline():
+    """An effect cone has no causes into H, so H takes a prior. Shifting a
+    baseline there does nothing at all: measured as byte-identical slice counts
+    at every shift, which is how the two cases were told apart."""
+    spec = dict(BASE)
+    spec["structures"] = (StructureSpec(0, 3, 19),)
+    g = generate(GraphSpec(**spec, target_start=SLICE_HIGH), seed=8022)
+    assert not [p for p in g.hypothesis.parents if not isinstance(p, Evidence)]
+    assert SLICE_HIGH[0] <= _start(g) < SLICE_HIGH[1]
+
+
+def test_an_unreachable_start_is_REFUSED():
+    with pytest.raises(GenerationError, match="start credence could not be moved"):
+        generate(GraphSpec(**BASE, target_start=(0.999, 0.9999)), seed=8002)
+
+
+def test_the_start_tuner_is_deterministic():
+    import json
+    from probability_flow import serialize
+    a = generate(GraphSpec(**BASE, target_start=SLICE_LOW), seed=8002)
+    b = generate(GraphSpec(**BASE, target_start=SLICE_LOW), seed=8002)
+    da, db = json.loads(serialize.to_json(a)), json.loads(serialize.to_json(b))
+    for key in ("variables", "edges", "cpds", "hypothesis"):
+        assert da[key] == db[key]

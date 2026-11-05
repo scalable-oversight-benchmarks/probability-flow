@@ -217,6 +217,28 @@ class GraphSpec:
     #: false node mostly reads False, which inverts a supporting channel. Under
     #: `True` it is 224 of 964, 23%, which is the knob. So this default makes
     #: `p_evidence_against` mean what it says.
+    #: TARGET INTERVAL FOR THE START CREDENCE, the hypothesis posterior with
+    #: ONLY the hypothesis revealed, or None for the untuned draw.
+    #:
+    #: WHY THIS NEEDS ITS OWN LEVER: a family's predicate constrains the
+    #: structure around H, and the structure decides the start. Measured over 24
+    #: draws each, `support-only` put 21 of 24 in the top third and none in the
+    #: other two, because nothing attacks H so its parents all push up; both
+    #: effect cones put NONE in the top third, because H has no causes at all
+    #: there and nothing can push it up. 7 of 60 family-and-slice pairs never
+    #: appeared. That is structure, not scarcity, so no draw budget frees it.
+    #:
+    #: THE LEVER IS H'S OWN NUMBER, and which number depends on whether H has
+    #: causes: a BASELINE when it does, a PRIOR when it does not. Shifting the
+    #: baseline of a cause-less H does nothing whatsoever, measured as
+    #: byte-identical slice counts at every shift, which is how the distinction
+    #: was found.
+    #:
+    #: Runs BEFORE `target_A`. It moves A as well as the start, and the virtual
+    #: evidence pass afterwards moves A without moving the start, so that order
+    #: converges and the other does not.
+    target_start: object = None
+
     #: TARGET INTERVAL FOR A, the fully revealed posterior, or None for the
     #: untuned draw. When set, the generator moves A into this interval by
     #: changing the STRENGTH of virtual evidence, never its direction.
@@ -240,6 +262,9 @@ class GraphSpec:
     #: scanning is indifferent to that where bisection is not.
     tuning_scan: int = 12
     tuning_max_gain: float = 6.0
+
+    #: How far H's own number may be shifted, in bits of log odds, each way.
+    start_shift_bits: float = 4.0
 
     #: Which links between two constituents of one definition are refused. See
     #: `check_reveal_legal`. "no_constitutive" bans a part built out of another
@@ -1211,6 +1236,11 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
         # cluster, and a consumer walking every variable should not meet a hole.
         observation.metadata["cluster"] = node.metadata["cluster"]
     _observe_evidence(graph, world, rng, spec)
+    # ORDER MATTERS. The start pass moves A too; the A pass cannot move the
+    # start, because H has no evidence node of its own. So start first, then A,
+    # converges, and the reverse does not.
+    if spec.target_start is not None:
+        _tune_start(graph, spec)
     if spec.target_A is not None:
         _tune_A(graph, spec)
 
@@ -1241,6 +1271,59 @@ def generate_batch(spec: GraphSpec | None = None, n: int = 100,
 # --------------------------------------------------------------------------
 # the reveal-legality checklist, as one assertion. docs/generation.md §8.
 # --------------------------------------------------------------------------
+
+def _start_credence(graph) -> float:
+    """The hypothesis posterior with only the hypothesis revealed."""
+    from . import reveal
+
+    h = graph.hypothesis
+    return float(reveal.induce(graph, revealed={h}).by_id(h.id).posterior())
+
+
+def _tune_start(graph, spec) -> None:
+    """Move the start credence into `spec.target_start` using H's own number.
+
+    Deterministic given the graph, like the A tuner, so a tuned item still
+    rebuilds from its seed and spec.
+    """
+    lo, hi = spec.target_start
+    h = graph.hypothesis
+    causal = [p for p in h.parents if not isinstance(p, Evidence)]
+    cpd = graph._cpd(h)
+    origin = getattr(cpd, "baseline", None) if causal else None
+    if causal and origin is None:
+        raise GenerationError(
+            f"{h.name} has causes but no baseline to move, so the start cannot "
+            "be tuned on this node")
+    if not causal:
+        origin = float(h.posterior())
+
+    def place(shift):
+        odds = math.log2(origin / (1 - origin)) + shift
+        value = min(max(1 / (1 + 2.0 ** -odds), 1e-4), 1 - 1e-4)
+        if causal:
+            h.set_baseline(value)
+        else:
+            h.set_prior(value)
+
+    best = None
+    for step in range(spec.tuning_scan * 2 + 1):
+        shift = -spec.start_shift_bits + (2 * spec.start_shift_bits) * step / (
+            spec.tuning_scan * 2)
+        place(shift)
+        value = _start_credence(graph)
+        if lo <= value <= hi:
+            return
+        miss = lo - value if value < lo else value - hi
+        if best is None or miss < best[0]:
+            best = (miss, shift)
+    place(best[1])
+    raise GenerationError(
+        f"the start credence could not be moved into {spec.target_start}: "
+        f"closest was {_start_credence(graph):.4f}, missing by {best[0]:.4f}. "
+        f"Shifting H's own number is the only lever that does not touch the "
+        f"family's structure, so a graph it cannot reach is redrawn.")
+
 
 def _channel_bits(evidence) -> float:
     return math.log2(evidence.p_if / evidence.p_if_not)
