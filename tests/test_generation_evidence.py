@@ -23,7 +23,12 @@ import pytest
 
 import probability_flow as pf
 from probability_flow import logical
-from probability_flow.generation import GraphSpec, StructureSpec, generate
+from probability_flow.generation import (
+    GenerationError,
+    GraphSpec,
+    StructureSpec,
+    generate,
+)
 
 SPEC = GraphSpec(structures=(StructureSpec(2, 1, 12), StructureSpec(1, 1, 8)))
 
@@ -201,11 +206,29 @@ def test_at_most_is_never_drawn_as_a_tautology():
     spec = GraphSpec(structures=(StructureSpec(2, 1, 14),),
                      definitional_prob=0.9,
                      definition_cpds=(logical.AtMost,))
-    made = 0
+    made = refused = 0
     for seed in range(200):
-        made += 1
-        generate(spec, seed=seed)       # a tautology raises inside the library
-    assert made == 200
+        try:
+            generate(spec, seed=seed)   # a tautology raises inside the library
+            made += 1
+        except GenerationError as exc:
+            # The constituent rule is a SEPARATE, legitimate refusal added later:
+            # a definition built out of one of its own constituents. This test is
+            # about tautologies, so that one is skipped and every other refusal
+            # still fails the test, which is what it was always asserting.
+            if "does no work" not in str(exc):
+                raise
+            refused += 1
+    assert made + refused == 200
+    # MEASURED, 2026-11-04: 131 of 200 build and 69 are refused by the
+    # constituent rule, 34.5%. That is far above the 9.75% the same rule costs
+    # at definitional_prob 0.75 with And/Or, because dense counted operators
+    # nest definitions much more often. Benchmark 1 excludes counted operators,
+    # so this configuration is not one we ship. The floor is set well under the
+    # measured value so ordinary drift does not trip it, and a collapse does.
+    assert made >= 100, (
+        f"only {made} of 200 seeds built, so this no longer demonstrates that "
+        "AtMost is buildable rather than merely unraised")
 
 
 def test_the_other_counted_operators_are_meaningful_at_both_ends():
@@ -215,8 +238,24 @@ def test_the_other_counted_operators_are_meaningful_at_both_ends():
     for family in (logical.AtLeast, logical.Exactly):
         spec = GraphSpec(structures=(StructureSpec(2, 1, 14),),
                          definitional_prob=0.9, definition_cpds=(family,))
+        made = 0
         for seed in range(80):
-            generate(spec, seed=seed)
+            try:
+                generate(spec, seed=seed)
+                made += 1
+            except GenerationError as exc:
+                # As above: the constituent rule is a different refusal and not
+                # what this test is about. Anything else still fails.
+                if "does no work" not in str(exc):
+                    raise
+        # MEASURED, 2026-11-04: AtLeast builds 48 of 80, so the constituent rule
+        # costs 40% here. Counted operators at definitional_prob 0.9 nest
+        # definitions heavily and this is the densest configuration in the
+        # suite; Benchmark 1 ships neither counted operators nor 0.9. Floor set
+        # under the measurement so drift does not trip it and a collapse does.
+        assert made >= 30, (
+            f"{family.__name__}: only {made} of 80 seeds built, so this shows "
+            "little about the operator being meaningful")
 
 
 def test_the_default_pool_never_reaches_the_counted_branch():
@@ -427,9 +466,16 @@ def test_the_ban_actually_excludes_something():
     excluded = graphs = 0
     for anchor in ("uniform", "recent", "degree"):
         for seed in range(8):
-            graph = generate(GraphSpec(structures=(StructureSpec(2, 2, 18),),
-                                       anchor_rule=anchor, share_prob=0.3,
-                                       definitional_prob=0.5), seed=seed)
+            try:
+                graph = generate(GraphSpec(structures=(StructureSpec(2, 2, 18),),
+                                           anchor_rule=anchor, share_prob=0.3,
+                                           definitional_prob=0.5), seed=seed)
+            except GenerationError:
+                # A seed can now be REFUSED: the generator rejects a definition
+                # built out of one of its own constituents. A loop over seeds
+                # has to tolerate that, and the floor assertions below are what
+                # stop the skip from making this a measurement of nothing.
+                continue
             graphs += 1
             hypothesis = graph.hypothesis
             for v in graph.variables:
@@ -438,6 +484,10 @@ def test_the_ban_actually_excludes_something():
                 causal = [p for p in v.parents if not isinstance(p, pf.Evidence)]
                 if len(causal) >= 2 and any(p is hypothesis for p in causal):
                     excluded += 1
+    assert graphs >= 16, (
+        f"only {graphs} of 24 seeds produced a graph, so this is no longer a "
+        "population and the count below means little"
+    )
     assert excluded > 0, (
         f"over {graphs} graphs the ban excluded nothing, so the test above cannot "
         "distinguish a working ban from an absent one"

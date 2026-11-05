@@ -12,7 +12,7 @@ import pathlib
 import pytest
 
 from probability_flow import logical
-from probability_flow.generation import GraphSpec, StructureSpec, generate
+from probability_flow.generation import GenerationError, GraphSpec, StructureSpec, generate
 
 SHAPES = pathlib.Path(__file__).resolve().parent.parent / "harvest" / "shapes.py"
 
@@ -172,11 +172,21 @@ def test_an_ordinary_definition_is_not_flagged_as_over_the_hypothesis():
     definitions."""
     spec = GraphSpec(structures=(StructureSpec(2, 1, 14),), definitional_prob=0.6)
     saw_definition = saw_clean = False
+    built = 0
     for seed in range(30):
-        facts = sh.facts(generate(spec, seed=seed))
+        try:
+            graph = generate(spec, seed=seed)
+        except GenerationError:
+            # A seed can be refused: the generator rejects a definition built out
+            # of one of its own constituents. The built count below keeps the
+            # skip from turning this into a test over an empty population.
+            continue
+        built += 1
+        facts = sh.facts(graph)
         if facts["n_definitional"]:
             saw_definition = True
             if not facts["definitions_containing_hypothesis"]:
                 saw_clean = True
+    assert built >= 20, f"only {built} of 30 seeds built, so this proves little"
     assert saw_definition, "no definitional nodes drawn; this proves nothing"
     assert saw_clean, "every definition was flagged, so the test is not selective"

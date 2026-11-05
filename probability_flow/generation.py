@@ -1220,6 +1220,62 @@ def check_reveal_legal(graph: CausalGraph) -> None:
     if hypothesis is None:
         raise GenerationError("no hypothesis: a hypothesis-less graph is not an item")
 
+    # NO CONSTITUENT OF A DEFINITION MAY BE CONSTITUTED BY ANOTHER OF ITS OWN
+    # CONSTITUENTS. Found by Chatrik reading the published v2 off the zoo.
+    #
+    # The defect is ENTAILMENT, not adjacency. If one part of a definition is
+    # built out of another part, the definition is degenerate by absorption:
+    #     n1 = OR[n2, n4]  with n4 = AND[n2, n11]   is just   n1 = n2
+    #     n1 = AND[n2, n3] with n3 = AND[n2, n8]    already requires n2 via n3
+    # Measured on the first: n11 moves n1 by 6.89e-05, against 0.697 for a part
+    # of an ordinary definition. The definition names two constituents and
+    # behaves as one, so a debater revealing the idle part sees nothing move and
+    # has no way to learn why.
+    #
+    # A CAUSAL edge between constituents is NOT this and is allowed. A definition
+    # aggregates claims; a causal link between two of them is a fact about the
+    # world and leaves the aggregation intact, the CPD is a table over the joint
+    # so there is no independence assumption to break, and the dependence it
+    # creates is the same inference axis F targets on purpose. Six definitions in
+    # published v2 are that case and they stay.
+    #
+    # Tested by PATH rather than by edge: a longer constitutive chain between two
+    # constituents does identical damage. On v2 the two predicates agree at 2,
+    # but the path form stays right if nesting ever deepens.
+    constitutive_out = {}
+    for edge in graph.edges():
+        if getattr(edge, "kind", None) == "constitutive":
+            constitutive_out.setdefault(edge.source, set()).add(edge.target)
+
+    def _constitutes(start, goal):
+        seen, stack = set(), [start]
+        while stack:
+            node = stack.pop()
+            for nxt in constitutive_out.get(node, ()):
+                if nxt is goal:
+                    return True
+                if nxt not in seen:
+                    seen.add(nxt)
+                    stack.append(nxt)
+        return False
+
+    for v in graph.variables:
+        if not isinstance(v, Definition):
+            continue
+        parts = list(v.parents)
+        for a in parts:
+            for b in parts:
+                if a is b:
+                    continue
+                if _constitutes(a, b):
+                    raise GenerationError(
+                        f"{v.name} is defined over {[p.name for p in parts]}, but "
+                        f"{a.name} constitutes {b.name}, so one part of the "
+                        f"definition is built out of another. The definition is "
+                        f"degenerate by absorption and states a constituent that "
+                        f"does no work. A CAUSAL edge between constituents is "
+                        f"allowed and is a different thing.")
+
     variables = list(graph.variables)
     real = [v for v in variables if not isinstance(v, Evidence)]
 
