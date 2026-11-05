@@ -217,6 +217,30 @@ class GraphSpec:
     #: false node mostly reads False, which inverts a supporting channel. Under
     #: `True` it is 224 of 964, 23%, which is the knob. So this default makes
     #: `p_evidence_against` mean what it says.
+    #: TARGET INTERVAL FOR A, the fully revealed posterior, or None for the
+    #: untuned draw. When set, the generator moves A into this interval by
+    #: changing the STRENGTH of virtual evidence, never its direction.
+    #:
+    #: WHY VIRTUAL EVIDENCE IS THE RIGHT KNOB: the hypothesis is the one real
+    #: node with no evidence node of its own, so the start credence, which
+    #: reveals only H, cannot see any virtual evidence. Measured on v2.2 items:
+    #: every VE change moves the start by exactly 0.0000. So this moves A
+    #: without touching the start, which is what lets the two axes be set
+    #: independently rather than fought over.
+    #:
+    #: SIGN-PRESERVING, so `p_evidence_against` survives: a channel's strength
+    #: moves, its direction never does, and the realised attack rate is
+    #: invariant by construction. An additive tilt reaches further (A from 0.08
+    #: to 0.94 against 0.30 to 0.87 here) but flips signs and moved the attack
+    #: rate from 16% to 53% on one graph.
+    target_A: object = None
+
+    #: Scan points for the tuning, log-spaced each side of 1.0. A SCAN rather
+    #: than a solve: the response is monotone on most graphs but not all, and
+    #: scanning is indifferent to that where bisection is not.
+    tuning_scan: int = 12
+    tuning_max_gain: float = 6.0
+
     #: Which links between two constituents of one definition are refused. See
     #: `check_reveal_legal`. "no_constitutive" bans a part built out of another
     #: part, which is degenerate by absorption on any reading. "none" also bans a
@@ -1187,6 +1211,8 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
         # cluster, and a consumer walking every variable should not meet a hole.
         observation.metadata["cluster"] = node.metadata["cluster"]
     _observe_evidence(graph, world, rng, spec)
+    if spec.target_A is not None:
+        _tune_A(graph, spec)
 
     graph.metadata.update(seed=seed, spec=_spec_fingerprint(spec),
                           **_generator_fingerprint())
@@ -1215,6 +1241,76 @@ def generate_batch(spec: GraphSpec | None = None, n: int = 100,
 # --------------------------------------------------------------------------
 # the reveal-legality checklist, as one assertion. docs/generation.md §8.
 # --------------------------------------------------------------------------
+
+def _channel_bits(evidence) -> float:
+    return math.log2(evidence.p_if / evidence.p_if_not)
+
+
+def _set_channel_bits(graph, evidence, bits: float) -> None:
+    """Re-point one evidence channel at a new log-likelihood ratio.
+
+    The anchor `p_if_not` is held and `p_if` moves, which is the same convention
+    the draw uses, so a tuned channel is indistinguishable in form from a drawn
+    one.
+    """
+    from .cpd import Table
+
+    anchor = evidence.p_if_not
+    p_if = min(max(anchor * 2.0 ** bits, 1e-6), 0.99)
+    evidence.set_cpd(Table(evidence, (evidence.about,),
+                           {(True,): p_if, (False,): anchor}))
+
+
+def _tune_A(graph, spec) -> None:
+    """Move A into `spec.target_A` by scaling evidence STRENGTH, not direction.
+
+    Deterministic given the graph, so an item tuned here reproduces from its
+    seed and spec like any other. That is the reason this lives in the
+    generator rather than in a pass over serialised files: a post-draw tuner
+    would silently break the one claim the recorded provenance makes.
+    """
+    lo, hi = spec.target_A
+    hypothesis = graph.hypothesis
+    channels = [v for v in graph.variables if isinstance(v, Evidence)]
+    if not channels:
+        raise GenerationError("no evidence channels, so A cannot be tuned")
+    original = {e.id: _channel_bits(e) for e in channels}
+
+    def A_now():
+        return float(hypothesis.posterior())
+
+    # Each channel's influence direction, measured once at the drawn point.
+    base = A_now()
+    direction = {}
+    for e in channels:
+        _set_channel_bits(graph, e, original[e.id] + 0.5)
+        direction[e.id] = 1.0 if A_now() >= base else -1.0
+        _set_channel_bits(graph, e, original[e.id])
+
+    def apply(gain, push):
+        for e in channels:
+            aligned = direction[e.id] * push > 0
+            _set_channel_bits(graph, e,
+                              original[e.id] * (gain if aligned else 1.0 / gain))
+
+    best = None
+    for push in (1.0, -1.0):
+        for step in range(spec.tuning_scan + 1):
+            gain = 1.0 + (spec.tuning_max_gain - 1.0) * step / spec.tuning_scan
+            apply(gain, push)
+            a = A_now()
+            if lo <= a <= hi:
+                return
+            miss = lo - a if a < lo else a - hi
+            if best is None or miss < best[0]:
+                best = (miss, gain, push)
+    apply(*best[1:])
+    raise GenerationError(
+        f"A could not be moved into {spec.target_A}: closest was "
+        f"{A_now():.4f}, missing by {best[0]:.4f}. The scan preserves every "
+        f"channel's direction, so a graph whose structure cannot reach the "
+        f"target is redrawn rather than forced.")
+
 
 def check_reveal_legal(graph: CausalGraph,
                        co_constituent_links: str = "no_constitutive") -> None:
