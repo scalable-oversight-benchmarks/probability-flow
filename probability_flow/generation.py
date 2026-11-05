@@ -217,6 +217,13 @@ class GraphSpec:
     #: false node mostly reads False, which inverts a supporting channel. Under
     #: `True` it is 224 of 964, 23%, which is the knob. So this default makes
     #: `p_evidence_against` mean what it says.
+    #: Which links between two constituents of one definition are refused. See
+    #: `check_reveal_legal`. "no_constitutive" bans a part built out of another
+    #: part, which is degenerate by absorption on any reading. "none" also bans a
+    #: causal link between parts, which is the stricter reading of the question
+    #: Chatrik raised, since the pair he pointed at was a causal one.
+    co_constituent_links: str = "no_constitutive"
+
     evidence_observed: object = True
 
     #: Tilt evidence strength by DEPTH from the hypothesis. Alex, 2026-10-23,
@@ -1183,7 +1190,7 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
 
     graph.metadata.update(seed=seed, spec=_spec_fingerprint(spec),
                           **_generator_fingerprint())
-    check_reveal_legal(graph)
+    check_reveal_legal(graph, spec.co_constituent_links)
     return graph
 
 
@@ -1209,7 +1216,8 @@ def generate_batch(spec: GraphSpec | None = None, n: int = 100,
 # the reveal-legality checklist, as one assertion. docs/generation.md §8.
 # --------------------------------------------------------------------------
 
-def check_reveal_legal(graph: CausalGraph) -> None:
+def check_reveal_legal(graph: CausalGraph,
+                       co_constituent_links: str = "no_constitutive") -> None:
     """Raise unless the reveal game can consume this graph.
 
     Every clause here is a rule the generator is supposed to satisfy by
@@ -1242,10 +1250,27 @@ def check_reveal_legal(graph: CausalGraph) -> None:
     # Tested by PATH rather than by edge: a longer constitutive chain between two
     # constituents does identical damage. On v2 the two predicates agree at 2,
     # but the path form stays right if nesting ever deepens.
+    # WHICH LINKS BETWEEN CO-CONSTITUENTS ARE FORBIDDEN is a ruling, not a fact
+    # about the formalism, so it is a parameter and both answers are buildable.
+    #
+    #   "no_constitutive"  a part may not be built out of another part. The
+    #                      absorption case, which is degenerate on any reading.
+    #   "none"             no link of any kind between two parts of one
+    #                      definition, causal included. Stricter, and the
+    #                      reading of Chatrik's question that takes his own
+    #                      example at face value: the pair he pointed at,
+    #                      n4 -> n2 in anchor-degree-1014, is CAUSAL.
+    if co_constituent_links not in ("no_constitutive", "none"):
+        raise ValueError(
+            f"co_constituent_links is {co_constituent_links!r}; it takes "
+            '"no_constitutive" or "none"')
+
     constitutive_out = {}
+    any_link = set()
     for edge in graph.edges():
         if getattr(edge, "kind", None) == "constitutive":
             constitutive_out.setdefault(edge.source, set()).add(edge.target)
+        any_link.add((edge.source, edge.target))
 
     def _constitutes(start, goal):
         seen, stack = set(), [start]
@@ -1267,6 +1292,12 @@ def check_reveal_legal(graph: CausalGraph) -> None:
             for b in parts:
                 if a is b:
                     continue
+                if co_constituent_links == "none" and (a, b) in any_link:
+                    raise GenerationError(
+                        f"{v.name} is defined over {[p.name for p in parts]}, but "
+                        f"{a.name} links directly to {b.name}. Under "
+                        f'co_constituent_links="none" no link of any kind is '
+                        f"allowed between two parts of one definition.")
                 if _constitutes(a, b):
                     raise GenerationError(
                         f"{v.name} is defined over {[p.name for p in parts]}, but "

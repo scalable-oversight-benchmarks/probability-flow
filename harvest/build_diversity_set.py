@@ -105,7 +105,15 @@ ALLOWED_CPDS = frozenset({"independent.IndependentEvidence", "logical.And",
 BASE = dict(baseline_range=(0.2, 0.5), evidence_weight_bits_range=(0.5, 4.0),
             weight_bits_range=(2.0, 5.0),
             p_pure=1 / 3, slab_fraction_range=(0.0, 0.5),
-            gate_prob=0.3, definitional_prob=0.25, p_attack=0.25)
+            gate_prob=0.3, definitional_prob=0.25, p_attack=0.25,
+            # NAMED HERE even though it is the benchmark's choice rather than the
+            # library default, for the same reason as the mixture probabilities
+            # above: a rule this set depends on must be visible in the spec it
+            # ships rather than inherited silently. Alex, 2026-11-05, to Chatrik:
+            # v2.1 'gets rid of both', so no link of ANY kind is allowed between
+            # two constituents of one definition. The library default stays the
+            # narrower no_constitutive and relaxing is a later version.
+            co_constituent_links='none')
 
 #: `anchor_rule` is the primary shape dial. Its three groups hold SIZE FIXED at 20
 #: so the rule is the only thing varying -- the comparison is the point, and
