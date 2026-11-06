@@ -30,6 +30,19 @@
   than a modelling choice. Widening the slab below zero ,  `slab_fraction_range =
   (-0.5, 1.0)`, makes reversal reachable again with no code change.
 
+### Changed, and this also changes every generated graph
+
+- **`GraphSpec.evidence_observed` now defaults to `True` rather than `"world"`.**
+  Every virtual-evidence node in a generated graph is observed TRUE, instead of
+  being observed according to the world the generator sampled. A reader of a
+  generated document therefore starts with every instrument having reported,
+  rather than with the subset the sampled world happened to trigger.
+
+  This is a generation default, not a format change: `observed` was already a
+  document field and still is. But it moves the numbers in every graph drawn
+  after it, so a set built before and a set built after are not comparable even
+  at the same seed.
+
 ### The SCHEMA version deliberately stays at 1.4.5
 
 - **`serialize.VERSION` is the DOCUMENT FORMAT version and no document field

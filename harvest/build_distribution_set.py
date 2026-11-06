@@ -24,14 +24,25 @@ THIS FILE WAS A SCRATCH SCRIPT until 2026-11-06, which meant the set it built
 could not be rebuilt by anyone else. That is the same defect as a figure script
 reading a session scratchpad, and it is committed here for the same reason.
 """
-import collections, json, math, pathlib, shutil, sys, time
+import collections
+import json
+import os
+import pathlib
+import shutil
+import sys
+import time
+
 sys.path.insert(0, "/Users/alexroman/projects/debate_research/probability-flow-v1/harvest")
 sys.path.insert(0, "/Users/alexroman/projects/debate_research/debate-pipeline")
-import build_diversity_set as B, shapes
-from probability_flow import to_json, reveal
-from probability_flow.generation import GraphSpec, generate, GenerationError
+import build_diversity_set as B
+import shapes
 
-OUT = pathlib.Path(__import__("os").environ.get("DIST_OUT", "/Users/alexroman/projects/debate_research/agents/state/generation/benchmark-1-v2.4"))
+from probability_flow import reveal, to_json
+from probability_flow.generation import GenerationError, GraphSpec, generate
+
+_DEFAULT_OUT = ("/Users/alexroman/projects/debate_research/agents"
+                "/state/generation/benchmark-1-v2.4")
+OUT = pathlib.Path(os.environ.get("DIST_OUT", _DEFAULT_OUT))
 # COMPUTED, not typed. These were 0.3667 and 0.6333, which made slice 1
 # narrower than the other two by 3.3e-5 so "three equal bands" was not quite
 # true of the construction. The error is immaterial to any item's placement and
@@ -66,10 +77,15 @@ def main():
     build_distribution_set` starts a 159-second build: I hit that importing it
     to check a constant, which is also what anyone writing a test would do.
     The sibling builder has had a guard all along."""
+    # TOPS UP THE SMALLEST FAMILIES until the set reaches 60. It looked more
+    # considered than it is: there was a proportional-scaling expression here
+    # whose result was computed and then thrown away, so the loop has always
+    # just incremented whichever family currently has fewest. Removed rather
+    # than kept, because a reader would reasonably assume the arithmetic
+    # mattered. A `total` holding the before-count went the same way: it was
+    # for a report that never got written.
     counts = {f["key"]: f["n"] for f in FAMS}
-    total = sum(counts.values())
     while sum(counts.values()) < 60:
-        k = max(counts, key=lambda x: counts[x] / max(1, dict((f["key"], f["n"]) for f in FAMS)[x]))
         counts[min(counts, key=lambda x: counts[x])] += 1
     need_cell = {(s, b): QUOTA[b] for s in range(3) for b in range(8)}
     # PER-ITEM SUB-INTERVALS. Twenty items a slice, so the slice is cut into twenty
@@ -83,7 +99,8 @@ def main():
                 for k in range(20)] for s in range(3)}
     free_sub = {s: list(range(20)) for s in range(3)}
     need_fam = dict(counts)
-    print(f"families {len(need_fam)}, items {sum(need_fam.values())}, cells {sum(need_cell.values())}")
+    print(f"families {len(need_fam)}, items {sum(need_fam.values())}, "
+          f"cells {sum(need_cell.values())}")
     if OUT.exists():
         shutil.rmtree(OUT)
     (OUT / "graphs").mkdir(parents=True)
@@ -100,9 +117,12 @@ def main():
         fam = by_key[key]
         seed, tried = 11000, 0
         while need_fam[key] and tried < 3000:
-            tried += 1; s = seed; seed += 1
+            tried += 1
+            s = seed
+            seed += 1
             wanted = [c for c, n in need_cell.items() if n]
-            if not wanted: break
+            if not wanted:
+                break
             try:
                 g = generate(GraphSpec(**{**B.BASE, **fam["spec"]}), seed=s)
             except GenerationError:
@@ -133,18 +153,23 @@ def main():
                 if got is None:
                     continue
                 f = shapes.facts(g)
-                if fam["test"] is not None and not fam["test"](f): break
-                if f["n_variables"] < B.MIN_REAL_NODES: break
-                if set(f["cpd_families"]) - B.ALLOWED_CPDS: break
+                if fam["test"] is not None and not fam["test"](f):
+                    break
+                if f["n_variables"] < B.MIN_REAL_NODES:
+                    break
+                if set(f["cpd_families"]) - B.ALLOWED_CPDS:
+                    break
                 doc = json.loads(to_json(g))
                 gap = B._invariant(doc, Env)
                 if gap is not None and gap > 1e-9:
-                    stats["invariant refused"] += 1; break
+                    stats["invariant refused"] += 1
+                    break
                 st = start_of(g)
                 name = f"{key}-s{sl}b{b}-{s}"
                 (OUT / "graphs" / f"{name}.json").write_text(
                     json.dumps(doc, indent=1), encoding="utf-8", newline="")
-                need_cell[(sl, b)] -= 1; need_fam[key] -= 1
+                need_cell[(sl, b)] -= 1
+                need_fam[key] -= 1
                 free_sub[sl].remove(got)
                 items.append(dict(item=name, family=key, seed=s, slice=sl, bin=b,
                                   start=st, A=f["A_hypothesis_posterior"],
@@ -154,7 +179,8 @@ def main():
                                   invariant_B_equals_A=(gap is not None and gap <= 1e-9),
                                   n_variables=f["n_variables"],
                                   commit=doc["metadata"]["generator_commit"]))
-                placed = True; stats["placed"] += 1
+                placed = True
+                stats["placed"] += 1
                 break
             if not placed:
                 stats[f"no cell: {key}"] += 1
