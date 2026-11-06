@@ -16,7 +16,10 @@ import pytest
 
 from probability_flow import Evidence, reveal
 from probability_flow.generation import (
-    GenerationError, GraphSpec, StructureSpec, generate,
+    GenerationError,
+    GraphSpec,
+    StructureSpec,
+    generate,
 )
 
 BASE = dict(structures=(StructureSpec(2, 2, 19),), baseline_range=(0.2, 0.5),
@@ -159,6 +162,7 @@ def test_an_unreachable_start_is_REFUSED():
 
 def test_the_start_tuner_is_deterministic():
     import json
+
     from probability_flow import serialize
     a = generate(GraphSpec(**BASE, target_start=SLICE_LOW), seed=8002)
     b = generate(GraphSpec(**BASE, target_start=SLICE_LOW), seed=8002)
