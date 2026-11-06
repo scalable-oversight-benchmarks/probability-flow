@@ -268,6 +268,15 @@ class GraphSpec:
 
     #: Bisection steps for the start. Twelve halvings of an eight-bit range
     #: resolve about 0.002 bits, far finer than any target we set.
+    #:
+    #: NEXT OPTIMISATION, recorded here rather than built: a caller filling many
+    #: narrow targets should offer each draw the target it CAN REACH rather than
+    #: the targets in order. Measured when the sub-interval targets landed, a
+    #: full build went from 53 seconds to 447 because a strip is twenty times
+    #: narrower than a slice, so late in a slice most draws fail every remaining
+    #: strip in turn. The A bins are cheap for exactly the opposite reason: the
+    #: builder there picks the nearest bin a draw can reach. Worth doing if
+    #: strips ever go finer than twenty, not before.
     start_bisection_steps: int = 24
 
     #: Which links between two constituents of one definition are refused. See
