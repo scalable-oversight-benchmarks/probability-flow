@@ -31,7 +31,7 @@ import build_diversity_set as B, shapes
 from probability_flow import to_json, reveal
 from probability_flow.generation import GraphSpec, generate, GenerationError
 
-OUT = pathlib.Path("/Users/alexroman/projects/debate_research/agents/state/generation/benchmark-1-v2.4")
+OUT = pathlib.Path(__import__("os").environ.get("DIST_OUT", "/Users/alexroman/projects/debate_research/agents/state/generation/benchmark-1-v2.4"))
 # COMPUTED, not typed. These were 0.3667 and 0.6333, which made slice 1
 # narrower than the other two by 3.3e-5 so "three equal bands" was not quite
 # true of the construction. The error is immaterial to any item's placement and
@@ -60,30 +60,30 @@ FAMS = B.FAMILIES + [B.UNTARGETED]
 Env = B._env()
 
 # 60 items over 20 families: each family's v2.2 count, scaled to 60.
-counts = {f["key"]: f["n"] for f in FAMS}
-total = sum(counts.values())
-while sum(counts.values()) < 60:
-    k = max(counts, key=lambda x: counts[x] / max(1, dict((f["key"], f["n"]) for f in FAMS)[x]))
-    counts[min(counts, key=lambda x: counts[x])] += 1
-need_cell = {(s, b): QUOTA[b] for s in range(3) for b in range(8)}
-# PER-ITEM SUB-INTERVALS. Twenty items a slice, so the slice is cut into twenty
-# equal strips and each item is given one. Uniform-in-x becomes a TARGET in the
-# same way the A marginal is, rather than something hoped for from a tuner that
-# was never asked for it. The old per-slice target let the tuner stop at the
-# slice's lower edge: mean position 0.19 across v2.3, 6 of 60 in the upper half
-# against 30 for a uniform spread.
-SUBS = {s: [(SLICES[s][0] + k * (SLICES[s][1] - SLICES[s][0]) / 20,
-             SLICES[s][0] + (k + 1) * (SLICES[s][1] - SLICES[s][0]) / 20)
-            for k in range(20)] for s in range(3)}
-free_sub = {s: list(range(20)) for s in range(3)}
-need_fam = dict(counts)
-print(f"families {len(need_fam)}, items {sum(need_fam.values())}, cells {sum(need_cell.values())}")
 
 def main():
     """Run the build. BEHIND A GUARD, because without one `import
     build_distribution_set` starts a 159-second build: I hit that importing it
     to check a constant, which is also what anyone writing a test would do.
     The sibling builder has had a guard all along."""
+    counts = {f["key"]: f["n"] for f in FAMS}
+    total = sum(counts.values())
+    while sum(counts.values()) < 60:
+        k = max(counts, key=lambda x: counts[x] / max(1, dict((f["key"], f["n"]) for f in FAMS)[x]))
+        counts[min(counts, key=lambda x: counts[x])] += 1
+    need_cell = {(s, b): QUOTA[b] for s in range(3) for b in range(8)}
+    # PER-ITEM SUB-INTERVALS. Twenty items a slice, so the slice is cut into twenty
+    # equal strips and each item is given one. Uniform-in-x becomes a TARGET in the
+    # same way the A marginal is, rather than something hoped for from a tuner that
+    # was never asked for it. The old per-slice target let the tuner stop at the
+    # slice's lower edge: mean position 0.19 across v2.3, 6 of 60 in the upper half
+    # against 30 for a uniform spread.
+    SUBS = {s: [(SLICES[s][0] + k * (SLICES[s][1] - SLICES[s][0]) / 20,
+                 SLICES[s][0] + (k + 1) * (SLICES[s][1] - SLICES[s][0]) / 20)
+                for k in range(20)] for s in range(3)}
+    free_sub = {s: list(range(20)) for s in range(3)}
+    need_fam = dict(counts)
+    print(f"families {len(need_fam)}, items {sum(need_fam.values())}, cells {sum(need_cell.values())}")
     if OUT.exists():
         shutil.rmtree(OUT)
     (OUT / "graphs").mkdir(parents=True)
