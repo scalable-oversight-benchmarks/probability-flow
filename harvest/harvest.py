@@ -156,12 +156,14 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: generated under either setting is byte-identical once the `observed` fields are
 #: stripped, because `_observe_evidence` is the last step and consumes no draws
 #: under a fixed value. So this digest moved while every topology stayed put.
-#: MOVED TWICE on 2026-11-05 by new GraphSpec fields: target_A with its two
-#: scan knobs, then target_start with its shift bound. The digest covers the recorded SPEC, so adding a field moves it
+#: MOVED THREE TIMES on 2026-11-05, each by a new GraphSpec field and never
+#: by a graph changing: target_A with its two scan knobs, target_start with its
+#: shift bound, then the bisection step count. The digest covers the recorded
+#: SPEC, so a field that these canonical items do not even use still moves it. The digest covers the recorded SPEC, so adding a field moves it
 #: even when no graph changes: the three tuning fields are absent from these
 #: canonical items, which do not tune. Recomputed here in the same change as
 #: the field, which is what the assertion beside it asks for.
-CANONICAL_SHA256 = "2e197ca71b4e1c0b2bc0ab2e36f06132efc0aeaf45fd7f6874ea064de33f35ca"
+CANONICAL_SHA256 = "092b82715a3049ec4628717fd566dbb22407ad9242d243c320482a3016003dc9"
 CANONICAL_SEEDS = 24
 
 

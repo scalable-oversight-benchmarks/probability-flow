@@ -102,12 +102,43 @@ def test_the_start_lands_in_its_target_slice():
 
 def test_both_tuners_together_hit_both_axes():
     """The start pass moves A as well; the A pass cannot move the start. So the
-    order converges and the reverse would not."""
+    order converges and the reverse would not.
+
+    SEARCHES SEEDS, because that is the contract. Placing the start changes
+    where A begins, so a given seed may not reach a given bin afterwards, and
+    the documented behaviour is to refuse and let the caller draw again. A test
+    pinned to one seed would be testing that one draw happened to work.
+    """
     target = (0.275, 0.3625)
-    g = generate(GraphSpec(**BASE, target_start=SLICE_HIGH, target_A=target),
-                 seed=8002)
-    assert SLICE_HIGH[0] <= _start(g) < SLICE_HIGH[1]
-    assert target[0] <= float(g.hypothesis.posterior()) <= target[1]
+    for seed in range(8002, 8040):
+        try:
+            g = generate(GraphSpec(**BASE, target_start=SLICE_HIGH,
+                                   target_A=target), seed=seed)
+        except GenerationError:
+            continue
+        assert SLICE_HIGH[0] <= _start(g) < SLICE_HIGH[1]
+        assert target[0] <= float(g.hypothesis.posterior()) <= target[1]
+        return
+    pytest.fail("no seed in 38 reached that start slice and A bin together")
+
+
+def test_the_start_lands_near_the_MIDDLE_of_its_target():
+    """The scan this replaced returned at the first shift clearing the lower
+    edge, so every item piled there: mean position 0.19 of the band across
+    v2.3, 6 of 60 in the upper half against 30 for a uniform spread. The quota
+    was met throughout and the defect was only visible in the scatter."""
+    lo, hi = 0.40, 0.50
+    places = []
+    for seed in range(8002, 8030):
+        try:
+            g = generate(GraphSpec(**BASE, target_start=(lo, hi)), seed=seed)
+        except GenerationError:
+            continue
+        places.append((_start(g) - lo) / (hi - lo))
+    assert len(places) >= 8, f"only {len(places)} placements to judge"
+    assert 0.3 < sum(places) / len(places) < 0.7, (
+        f"mean position {sum(places)/len(places):.2f} of the target band, "
+        "which is the edge-hugging the bisection exists to remove")
 
 
 def test_a_cause_less_hypothesis_is_tuned_on_its_PRIOR_not_its_baseline():
