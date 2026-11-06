@@ -483,15 +483,30 @@ def _cell_key(item):
     return (tuple(item.get("target_start") or ()), tuple(item.get("target_A") or ()))
 
 
-#: The three start slices the set is laid out in. An item's `target_start` is a
-#: per-item SUB-INTERVAL of one of these, not the slice itself, so the slice has
-#: to be recovered from where the start falls.
-START_SLICES = [(0.10 + k * 0.8 / 3, 0.10 + (k + 1) * 0.8 / 3) for k in range(3)]
+def _start_slices(index):
+    """The three slices, DERIVED FROM THE ITEMS rather than from a constant.
+
+    An item's `target_start` is a per-item strip, and the strips tile their
+    slice exactly, so sorting the strips and taking them in equal groups
+    recovers the bounds the set was actually BUILT against.
+
+    A module constant was used here first and it was wrong within the hour: the
+    builder's bounds were corrected from the rounded 0.3667 to exact thirds,
+    and reindexing an older set then wrote bounds that set had never been built
+    against. That is the same defect as a provenance string naming a commit
+    that did not produce the file, and it has the same fix, which is to read
+    the artifact instead of trusting a constant beside it.
+    """
+    strips = sorted(tuple(i["target_start"]) for i in index if i.get("target_start"))
+    if not strips or len(strips) % 3:
+        return []
+    per = len(strips) // 3
+    return [(strips[k * per][0], strips[(k + 1) * per - 1][1]) for k in range(3)]
 
 
-def _slice_of(item):
-    for n, (lo, hi) in enumerate(START_SLICES):
-        if lo <= item.get("start", -1) < hi:
+def _slice_of(item, slices):
+    for n, (lo, hi) in enumerate(slices):
+        if lo <= item.get("start", -1) <= hi:
             return n
     return None
 
@@ -504,16 +519,17 @@ def _cell_table(index):
     mostly zeros, which still looked like a table and shipped in v2.4.
     """
     bins = sorted({tuple(i["target_A"]) for i in index if i.get("target_A")})
+    slices = _start_slices(index)
     rows = collections.Counter()
     for i in index:
         if not i.get("target_A"):
             continue
-        sl = _slice_of(i)
+        sl = _slice_of(i, slices)
         if sl is not None:
             rows[(sl, tuple(i["target_A"]))] += 1
-    return {"slices": [list(x) for x in START_SLICES],
+    return {"slices": [list(x) for x in slices],
             "A_bins": [list(b) for b in bins],
-            "counts": [[rows[(sl, b)] for sl in range(3)] for b in bins]}
+            "counts": [[rows[(sl, b)] for sl in range(len(slices))] for b in bins]}
 
 
 def _family_cells(index):
