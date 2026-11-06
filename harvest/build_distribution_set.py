@@ -32,7 +32,18 @@ from probability_flow import to_json, reveal
 from probability_flow.generation import GraphSpec, generate, GenerationError
 
 OUT = pathlib.Path("/Users/alexroman/projects/debate_research/agents/state/generation/benchmark-1-v2.4")
-SLICES = [(0.10, 0.3667), (0.3667, 0.6333), (0.6333, 0.90)]
+# COMPUTED, not typed. These were 0.3667 and 0.6333, which made slice 1
+# narrower than the other two by 3.3e-5 so "three equal bands" was not quite
+# true of the construction. The error is immaterial to any item's placement and
+# it cost a reconciliation anyway: two people measured the same items against
+# lattices defined on rounded and on exact bounds and got 3.6e-6 and 1.2e-4,
+# a factor of thirty five, with neither measurement wrong.
+#
+# A boundary that a reader will recompute must be computed here too, or the two
+# disagree in the last digits and the disagreement looks like drift.
+_START_LO, _START_HI = 0.10, 0.90
+SLICES = [(_START_LO + k * (_START_HI - _START_LO) / 3,
+           _START_LO + (k + 1) * (_START_HI - _START_LO) / 3) for k in range(3)]
 EDGES = [0.10, 0.1875, 0.275, 0.3625, 0.45, 0.55, 0.6375, 0.725, 0.8125, 0.90]
 _RAW = [(EDGES[i], EDGES[i+1]) for i in (0, 1, 2, 3, 5, 6, 7, 8)]
 # CLIPPED TO THE ACCEPTANCE BAND. The spec's inner bin edges are 0.45 and 0.55;
@@ -68,104 +79,113 @@ free_sub = {s: list(range(20)) for s in range(3)}
 need_fam = dict(counts)
 print(f"families {len(need_fam)}, items {sum(need_fam.values())}, cells {sum(need_cell.values())}")
 
-if OUT.exists():
-    shutil.rmtree(OUT)
-(OUT / "graphs").mkdir(parents=True)
-by_key = {f["key"]: f for f in FAMS}
-items, stats = [], collections.Counter()
-t0 = time.time()
+def main():
+    """Run the build. BEHIND A GUARD, because without one `import
+    build_distribution_set` starts a 159-second build: I hit that importing it
+    to check a constant, which is also what anyone writing a test would do.
+    The sibling builder has had a guard all along."""
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    (OUT / "graphs").mkdir(parents=True)
+    by_key = {f["key"]: f for f in FAMS}
+    items, stats = [], collections.Counter()
+    t0 = time.time()
 
-def start_of(g):
-    h = g.by_id("n0")
-    return float(reveal.induce(g, revealed={h}).by_id(h.id).posterior())
+    def start_of(g):
+        h = g.by_id("n0")
+        return float(reveal.induce(g, revealed={h}).by_id(h.id).posterior())
 
-for key in sorted(need_fam, key=lambda k: -({"definitional-heavy": 9,
-                                             "gated-heavy": 8}.get(k, 0))):
-    fam = by_key[key]
-    seed, tried = 11000, 0
-    while need_fam[key] and tried < 3000:
-        tried += 1; s = seed; seed += 1
-        wanted = [c for c, n in need_cell.items() if n]
-        if not wanted: break
-        try:
-            g = generate(GraphSpec(**{**B.BASE, **fam["spec"]}), seed=s)
-        except GenerationError:
-            continue
-        placed = False
-        for (sl, b) in sorted(wanted, key=lambda c: -need_cell[c]):
-            stats["attempts"] += 1
-            if not free_sub[sl]:
+    for key in sorted(need_fam, key=lambda k: -({"definitional-heavy": 9,
+                                                 "gated-heavy": 8}.get(k, 0))):
+        fam = by_key[key]
+        seed, tried = 11000, 0
+        while need_fam[key] and tried < 3000:
+            tried += 1; s = seed; seed += 1
+            wanted = [c for c, n in need_cell.items() if n]
+            if not wanted: break
+            try:
+                g = generate(GraphSpec(**{**B.BASE, **fam["spec"]}), seed=s)
+            except GenerationError:
                 continue
-            # GREEDY BY REACHABILITY, not in index order. Offering strips in
-            # order made a draw fail every remaining one late in a slice, and
-            # took the build from 53 seconds to 447. The A bins were always
-            # cheap because the builder picks the nearest bin a draw can reach,
-            # so the strips get the same treatment: nearest to where this draw
-            # already starts, first.
-            got = None
-            here = start_of(g)
-            for k in sorted(free_sub[sl],
-                            key=lambda j: abs(sum(SUBS[sl][j]) / 2 - here)):
-                try:
-                    g = generate(GraphSpec(**{**B.BASE, **fam["spec"]},
-                                           target_start=SUBS[sl][k],
-                                           target_A=BINS[b]), seed=s)
-                except GenerationError:
+            placed = False
+            for (sl, b) in sorted(wanted, key=lambda c: -need_cell[c]):
+                stats["attempts"] += 1
+                if not free_sub[sl]:
                     continue
-                got = k
+                # GREEDY BY REACHABILITY, not in index order. Offering strips in
+                # order made a draw fail every remaining one late in a slice, and
+                # took the build from 53 seconds to 447. The A bins were always
+                # cheap because the builder picks the nearest bin a draw can reach,
+                # so the strips get the same treatment: nearest to where this draw
+                # already starts, first.
+                got = None
+                here = start_of(g)
+                for k in sorted(free_sub[sl],
+                                key=lambda j: abs(sum(SUBS[sl][j]) / 2 - here)):
+                    try:
+                        g = generate(GraphSpec(**{**B.BASE, **fam["spec"]},
+                                               target_start=SUBS[sl][k],
+                                               target_A=BINS[b]), seed=s)
+                    except GenerationError:
+                        continue
+                    got = k
+                    break
+                if got is None:
+                    continue
+                f = shapes.facts(g)
+                if fam["test"] is not None and not fam["test"](f): break
+                if f["n_variables"] < B.MIN_REAL_NODES: break
+                if set(f["cpd_families"]) - B.ALLOWED_CPDS: break
+                doc = json.loads(to_json(g))
+                gap = B._invariant(doc, Env)
+                if gap is not None and gap > 1e-9:
+                    stats["invariant refused"] += 1; break
+                st = start_of(g)
+                name = f"{key}-s{sl}b{b}-{s}"
+                (OUT / "graphs" / f"{name}.json").write_text(
+                    json.dumps(doc, indent=1), encoding="utf-8", newline="")
+                need_cell[(sl, b)] -= 1; need_fam[key] -= 1
+                free_sub[sl].remove(got)
+                items.append(dict(item=name, family=key, seed=s, slice=sl, bin=b,
+                                  start=st, A=f["A_hypothesis_posterior"],
+                                  target_start=list(SUBS[sl][got]),
+                                  slice_bounds=list(SLICES[sl]), sub=got,
+                                  target_A=list(BINS[b]),
+                                  invariant_B_equals_A=(gap is not None and gap <= 1e-9),
+                                  n_variables=f["n_variables"],
+                                  commit=doc["metadata"]["generator_commit"]))
+                placed = True; stats["placed"] += 1
                 break
-            if got is None:
-                continue
-            f = shapes.facts(g)
-            if fam["test"] is not None and not fam["test"](f): break
-            if f["n_variables"] < B.MIN_REAL_NODES: break
-            if set(f["cpd_families"]) - B.ALLOWED_CPDS: break
-            doc = json.loads(to_json(g))
-            gap = B._invariant(doc, Env)
-            if gap is not None and gap > 1e-9:
-                stats["invariant refused"] += 1; break
-            st = start_of(g)
-            name = f"{key}-s{sl}b{b}-{s}"
-            (OUT / "graphs" / f"{name}.json").write_text(
-                json.dumps(doc, indent=1), encoding="utf-8", newline="")
-            need_cell[(sl, b)] -= 1; need_fam[key] -= 1
-            free_sub[sl].remove(got)
-            items.append(dict(item=name, family=key, seed=s, slice=sl, bin=b,
-                              start=st, A=f["A_hypothesis_posterior"],
-                              target_start=list(SUBS[sl][got]),
-                              slice_bounds=list(SLICES[sl]), sub=got,
-                              target_A=list(BINS[b]),
-                              invariant_B_equals_A=(gap is not None and gap <= 1e-9),
-                              n_variables=f["n_variables"],
-                              commit=doc["metadata"]["generator_commit"]))
-            placed = True; stats["placed"] += 1
-            break
-        if not placed:
-            stats[f"no cell: {key}"] += 1
-    if need_fam[key]:
-        stats[f"SHORT {key}"] = need_fam[key]
-    print(f"  {key:20} {counts[key] - need_fam[key]}/{counts[key]}  "
-          f"({tried} seeds, {time.time()-t0:.0f}s)")
+            if not placed:
+                stats[f"no cell: {key}"] += 1
+        if need_fam[key]:
+            stats[f"SHORT {key}"] = need_fam[key]
+        print(f"  {key:20} {counts[key] - need_fam[key]}/{counts[key]}  "
+              f"({tried} seeds, {time.time()-t0:.0f}s)")
 
-commits = collections.Counter(i["commit"] for i in items)
-(OUT / "index.json").write_text(json.dumps({
-    "n_items": len(items),
-    "design": ("The twenty axis families of v2.2 AND the 3x8 distribution. The "
-               "quota is set-level: all items together fill 1:2:3:4:4:3:2:1 in "
-               "each of three start slices."),
-    "slices": [list(x) for x in SLICES], "A_bins": [list(b) for b in BINS],
-    "quota_per_slice": QUOTA,
-    "family_counts": counts,
-    "tuning": ("H's own number sets the start slice, a baseline when H has "
-               "causes and a prior when it has none; virtual evidence strength "
-               "sets the A bin without moving the start. Both inside "
-               "generate(), deterministic, recorded in the spec."),
-    "built_under": ", ".join(f"{n} items generated by probability-flow at {c}"
-                             for c, n in commits.most_common()),
-    "provenance_matches_items": dict(commits),
-    "build_stats": dict(stats),
-    "items": items,
-}, indent=1), encoding="utf-8", newline="")
-print(f"\n{len(items)} items in {time.time()-t0:.0f}s")
-print(f"unfilled cells: { {k: v for k, v in need_cell.items() if v} or 'none'}")
-print(f"short families: { {k: v for k, v in need_fam.items() if v} or 'none'}")
+    commits = collections.Counter(i["commit"] for i in items)
+    (OUT / "index.json").write_text(json.dumps({
+        "n_items": len(items),
+        "design": ("The twenty axis families of v2.2 AND the 3x8 distribution. The "
+                   "quota is set-level: all items together fill 1:2:3:4:4:3:2:1 in "
+                   "each of three start slices."),
+        "slices": [list(x) for x in SLICES], "A_bins": [list(b) for b in BINS],
+        "quota_per_slice": QUOTA,
+        "family_counts": counts,
+        "tuning": ("H's own number sets the start slice, a baseline when H has "
+                   "causes and a prior when it has none; virtual evidence strength "
+                   "sets the A bin without moving the start. Both inside "
+                   "generate(), deterministic, recorded in the spec."),
+        "built_under": ", ".join(f"{n} items generated by probability-flow at {c}"
+                                 for c, n in commits.most_common()),
+        "provenance_matches_items": dict(commits),
+        "build_stats": dict(stats),
+        "items": items,
+    }, indent=1), encoding="utf-8", newline="")
+    print(f"\n{len(items)} items in {time.time()-t0:.0f}s")
+    print(f"unfilled cells: { {k: v for k, v in need_cell.items() if v} or 'none'}")
+    print(f"short families: { {k: v for k, v in need_fam.items() if v} or 'none'}")
+
+
+if __name__ == "__main__":
+    main()
