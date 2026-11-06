@@ -483,14 +483,37 @@ def _cell_key(item):
     return (tuple(item.get("target_start") or ()), tuple(item.get("target_A") or ()))
 
 
+#: The three start slices the set is laid out in. An item's `target_start` is a
+#: per-item SUB-INTERVAL of one of these, not the slice itself, so the slice has
+#: to be recovered from where the start falls.
+START_SLICES = [(0.10 + k * 0.8 / 3, 0.10 + (k + 1) * 0.8 / 3) for k in range(3)]
+
+
+def _slice_of(item):
+    for n, (lo, hi) in enumerate(START_SLICES):
+        if lo <= item.get("start", -1) < hi:
+            return n
+    return None
+
+
 def _cell_table(index):
-    """Items per (start slice, A bin), counted from the items themselves."""
-    rows = collections.Counter(_cell_key(i) for i in index if i.get("target_A"))
-    slices = sorted({k[0] for k in rows})
-    bins = sorted({k[1] for k in rows})
-    return {"slices": [list(x) for x in slices],
+    """Items per (start slice, A bin), counted from the items themselves.
+
+    GROUPED BY SLICE, NOT BY TARGET. Grouping by `target_start` gave one column
+    per item once the targets became per-item strips: an 8 by 60 table of
+    mostly zeros, which still looked like a table and shipped in v2.4.
+    """
+    bins = sorted({tuple(i["target_A"]) for i in index if i.get("target_A")})
+    rows = collections.Counter()
+    for i in index:
+        if not i.get("target_A"):
+            continue
+        sl = _slice_of(i)
+        if sl is not None:
+            rows[(sl, tuple(i["target_A"]))] += 1
+    return {"slices": [list(x) for x in START_SLICES],
             "A_bins": [list(b) for b in bins],
-            "counts": [[rows[(sl, b)] for sl in slices] for b in bins]}
+            "counts": [[rows[(sl, b)] for sl in range(3)] for b in bins]}
 
 
 def _family_cells(index):
