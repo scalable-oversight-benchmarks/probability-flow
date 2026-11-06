@@ -37,6 +37,7 @@ import collections
 import json
 import math
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -477,6 +478,33 @@ def characterise_anchor(n=30):
     return out
 
 
+def _cell_key(item):
+    """The (slice, bin) an item was aimed at, read off its recorded targets."""
+    return (tuple(item.get("target_start") or ()), tuple(item.get("target_A") or ()))
+
+
+def _cell_table(index):
+    """Items per (start slice, A bin), counted from the items themselves."""
+    rows = collections.Counter(_cell_key(i) for i in index if i.get("target_A"))
+    slices = sorted({k[0] for k in rows})
+    bins = sorted({k[1] for k in rows})
+    return {"slices": [list(x) for x in slices],
+            "A_bins": [list(b) for b in bins],
+            "counts": [[rows[(sl, b)] for sl in slices] for b in bins]}
+
+
+def _family_cells(index):
+    """Which cell each family's items landed in, so the two requirements can be
+    read against each other rather than only one at a time."""
+    out = collections.defaultdict(list)
+    for i in index:
+        if not i.get("target_A"):
+            continue
+        out[i["item"].rsplit("-", 2)[0]].append(
+            {"slice": list(i["target_start"]), "A_bin": list(i["target_A"])})
+    return {k: v for k, v in sorted(out.items())}
+
+
 def _record(index, name, family, seed, facts, gap):
     """One definition of an index entry, used by BOTH the build and the reindex.
 
@@ -558,13 +586,27 @@ def main(argv=None):
         # change in the diff.
         _order = {f["key"]: n for n, f in enumerate(FAMILIES + [UNTARGETED])}
 
+        def _split(stem):
+            """family, seed. A tuned item is `<family>-s<slice>b<bin>-<seed>`,
+            an untuned one `<family>-<seed>`."""
+            key, _, seed_text = stem.rpartition("-")
+            cell = re.fullmatch(r"(.+)-s(\d+)b(\d+)", key)
+            return (cell.group(1) if cell else key), seed_text
+
         def _position(path):
-            key, _, seed_text = path.stem.rpartition("-")
+            key, seed_text = _split(path.stem)
             return (_order.get(key, len(_order)), int(seed_text))
+
+        def _targets(doc):
+            """A tuned item records what it was AIMED AT in its own spec, so the
+            index derives the slice and bin from the file rather than from the
+            name. The name is a label; the spec is the record."""
+            spec = (doc.get("metadata") or {}).get("spec") or {}
+            return spec.get("target_start"), spec.get("target_A")
 
         for path in sorted((out / "graphs").glob("*.json"), key=_position):
             name = path.stem
-            key, _, seed_text = name.rpartition("-")
+            key, seed_text = _split(name)
             family = by_key.get(key)
             if family is None:
                 raise SystemExit(
@@ -582,6 +624,19 @@ def main(argv=None):
             total += 1
             commits[(doc.get("metadata") or {}).get("generator_commit")] += 1
             _record(index, name, family, int(seed_text), facts, gap)
+            # TUNED ITEMS carry three more fields. They are derived, not copied:
+            # the targets come from the item's own recorded spec and the start
+            # is recomputed from the graph, so the index cannot drift from the
+            # files it describes.
+            t_start, t_A = _targets(doc)
+            if t_start is not None or t_A is not None:
+                from probability_flow import reveal
+                graph = serialize.from_json(json.dumps(doc))
+                h = graph.hypothesis
+                index[-1].update(
+                    target_start=t_start, target_A=t_A,
+                    start=float(reveal.induce(graph, revealed={h})
+                                .by_id(h.id).posterior()))
         print(f"  reindexed {total} published items, graphs untouched")
 
     # COUNTS AND THEIR PREDICATES SHIP TOGETHER. A count whose predicate is
@@ -651,6 +706,20 @@ def main(argv=None):
                      "0.585 bits so it could be settled without a rebuild. It is "
                      "settled, so that count is gone."),
         },
+        # THE DESIGNED DISTRIBUTION, present only when the items carry targets.
+        # Both tables are COUNTED FROM THE ITEMS, not from the plan they were
+        # built to, so the index reports what exists rather than what was asked
+        # for and the two can be compared.
+        **({} if not any("target_A" in i for i in index) else {
+            "start_definition": (
+                "start is the hypothesis posterior in the subgraph a judge sees "
+                "with ONLY the hypothesis revealed. It is NOT the marginal with "
+                "the evidence removed: the fold uses an implicit prior "
+                "stipulated about the judge, 0.5 for an ordinary parent and 0.0 "
+                "for a gate source, rather than a parent's true marginal."),
+            "distribution_table": _cell_table(index),
+            "family_by_cell": _family_cells(index),
+        }),
         "cpd_scope_asserted": sorted(ALLOWED_CPDS),
         # THIS VERSION IS FIXED. It used to say the set was PROVISIONAL and would
         # be regenerated when the pending changes land. That is not how versions
