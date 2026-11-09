@@ -58,6 +58,41 @@ def _depths(graph) -> dict:
     return seen
 
 
+def components_without_hypothesis(graph) -> list:
+    """The connected components of the real graph once H is deleted.
+
+    Alex's definition of how separable an item is, endorsed over d-separation
+    because H is never observed, so d-separation only ever reports colliders.
+
+    Connectivity is the CAUSAL AND CONSTITUTIVE edges. A gate is a dependency
+    that is not an edge, and a gate source does influence the gated node, so
+    there is a second reading on which it connects them. Measured on all 60
+    v2.4 items the two readings agree exactly, and this is the reading Alex's
+    phrasing describes, so it is the one implemented. The disagreement is not
+    impossible, only absent there, which is why this says which it is.
+    """
+    real = [v for v in graph.variables
+            if not isinstance(v, pf.Evidence) and v is not graph.hypothesis]
+    parent = {v.id: v.id for v in real}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for edge in graph.edges():
+        a, b = edge.source.id, edge.target.id
+        if a in parent and b in parent:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[ra] = rb
+    out = collections.defaultdict(set)
+    for v in real:
+        out[find(v.id)].add(v.id)
+    return list(out.values())
+
+
 def classify_gate(cpd, gate) -> str:
     """What the gate DOES to the edge it modulates, in one word.
 
@@ -118,6 +153,8 @@ def facts(graph) -> dict:
     evidence_depths = collections.Counter(
         depth.get(v.about) for v in graph.variables if isinstance(v, pf.Evidence))
 
+    comps = components_without_hypothesis(graph)
+
     return {
         # The hypothesis posterior on the UNDECORATED graph. A structural fact
         # about the item and the quantity the acceptance band filters on, so it
@@ -136,6 +173,26 @@ def facts(graph) -> dict:
         "hypothesis_causes_in": len([p for p in hypothesis.parents
                                      if not isinstance(p, pf.Evidence)]),
         "hypothesis_effects_out": children.get(hypothesis, 0),
+        # HOW SEPARABLE THE ITEM IS: components once H is deleted. A draw-time
+        # property, fixed by the number of structures in the spec, so it is a
+        # fact about the item and not something a tuner reached.
+        "components_after_hypothesis": len(comps),
+        "component_sizes": sorted((len(c) for c in comps), reverse=True),
+        # THE SAME COUNTS, CONFINED TO ONE COMPONENT. The plain counts above are
+        # blind to the partition: splitting an item preserves the total edges at
+        # H, so `cause-cone-wide` keeps passing a >= 5 test while its biggest
+        # body of argument holds 2 of those causes. Measured on v2.4's spec, the
+        # largest component's share falls 5, 3, 2, 2 as k goes 1 to 4 with the
+        # total pinned at 5. A predicate that is meant to describe a SHAPE has to
+        # read these instead.
+        "max_hypothesis_causes_in_one_component": max(
+            (len({p.id for p in hypothesis.parents
+                  if not isinstance(p, pf.Evidence)} & c) for c in comps),
+            default=0),
+        "max_hypothesis_effects_out_in_one_component": max(
+            (len({e.target.id for e in graph.edges() if e.source is hypothesis
+                  and not isinstance(e.target, pf.Evidence)} & c) for c in comps),
+            default=0),
         "cpd_families": dict(families),
         "n_definitional": sum(1 for v in real if isinstance(v, pf.Definition)),
         # counted from the DEFINITION NODES themselves, not by filtering the

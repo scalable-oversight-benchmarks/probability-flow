@@ -566,6 +566,14 @@ def _record(index, name, family, seed, facts, gap):
             "A_hypothesis_posterior",
             "n_variables", "n_evidence", "max_depth", "max_degree",
             "hypothesis_causes_in", "hypothesis_effects_out",
+            # HOW SEPARABLE THE ITEM IS, from the 11-06 meeting. Recorded on
+            # every item and not only on the families built for it, because the
+            # whole reason it had to be measured rather than read off was that
+            # no item carried it. The one-component counts come with it: the
+            # plain counts above are blind to the partition.
+            "components_after_hypothesis", "component_sizes",
+            "max_hypothesis_causes_in_one_component",
+            "max_hypothesis_effects_out_in_one_component",
             "cpd_families", "n_definitional", "definitional_families",
             "gates_by_effect", "edge_signs",
             "competing_explanation_sites", "shared_causes",

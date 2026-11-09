@@ -1,0 +1,362 @@
+"""Benchmark 1 v2.5: the v2.4 design plus a target on COMPONENTS AFTER DELETING H.
+
+New requirement, 11-06 meeting. Alex's definition, endorsed by Chatrik over
+d-separation because H is never observed: delete the hypothesis and count the
+connected components of what remains. Published v2.4 measures 56/2/0/2 over
+k = 1/2/3/4, so the property is carried by two families and nothing else.
+
+THE TARGET IS A MARGINAL, NOT A CROSS, and the set does NOT grow (Alex,
+11-09: "finish it without growing them"). Chatrik asked for 15 each of
+1/2/3/4; Alex softened it to a few with one, a bunch with two, a bunch with
+three, a few with four, which is `K_TARGET` below. A marginal fits in 60 items.
+Crossed with the existing slice and bin targets it would not: 3 slices x 8 bins
+x 4 component counts is 96 cells at one item each, and holding the per-slice
+1:2:3:4:4:3:2:1 quota at every k needs 240.
+
+THREE THINGS THE MEASUREMENT FORCED, all in `agents/state/generation/
+components-after-h-v2.5-assessment.md`:
+
+1. The component count is NOT A TUNE LEVER. It is exactly the number of
+   StructureSpec entries, fixed when the spec is written, so it is assigned per
+   item here rather than reached by a tuner.
+
+2. NINE PREDICATES HAD TO BE TIGHTENED. They test an edge count AROUND H, and
+   splitting preserves the total edges at H, so they pass at every k while the
+   shape their names describe disappears: `cause-cone-wide`'s largest component
+   holds 5, 3, 2, 2 of its five causes as k goes 1 to 4 with the total pinned at
+   5. Tightened to require the count INSIDE ONE COMPONENT, they constrain the
+   split -- and then the split has to be ASYMMETRIC, because dividing a
+   requirement of 3 or 5 across k components leaves no component meeting it, by
+   arithmetic rather than by chance (measured: 0% at every k >= 2).
+
+3. SATELLITES GET FOUR NODES, NOT THREE. A component needs 4 nodes to hold an
+   argument at all: at size 3 the three nodes ARE the direct causes and depth
+   has nowhere to go, measured 0% against 100% at size 4. With 3-node
+   satellites no draw has every component substantial; with 4-node satellites
+   every draw does. The family's TOTAL size is preserved, because three
+   families use total size as their axis and a uniform budget would delete it.
+
+Two constraints that measurement ruled OUT, recorded so they are not
+re-litigated: a substantial component costs 4 nodes and not 8 to 10, so four
+real bodies of argument fit inside the 25-node cap; and H's fan-in is not a
+ceiling either, since 20 edges into H builds at exactly 25 nodes, costing only
+wall-clock (0.037 s a draw at 4 edges against 1.214 s at 20).
+
+    python harvest/build_v25_set.py --out <dir>
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import pathlib
+import shutil
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import build_diversity_set as B  # noqa: E402
+import shapes  # noqa: E402
+
+from probability_flow import Evidence, reveal, to_json  # noqa: E402
+from probability_flow.generation import (  # noqa: E402
+    GenerationError,
+    GraphSpec,
+    StructureSpec,
+    generate,
+)
+
+FAMS = B.FAMILIES + [B.UNTARGETED]
+BY_KEY = {f["key"]: f for f in FAMS}
+
+#: Alex's shape: a few with one, a bunch with two, a bunch with three, a few
+#: with four. Sums to 60, which is the set size and is not growing.
+K_TARGET = {1: 10, 2: 20, 3: 20, 4: 10}
+
+#: The two families NAMED for having several bodies of argument. Their shipped
+#: predicates test `hypothesis_causes_in` and nothing else, so collapsing
+#: multi-four to ONE structure with four causes into H passes 99 draws in 100.
+#: They are pinned to their own k and the count is now checked directly.
+PINNED_K = {"multi-two": 2, "multi-four": 4}
+
+#: Nodes per satellite component. Four, not three: see the header.
+SATELLITE = 4
+
+#: (causes, effects) that must be present IN A SINGLE COMPONENT, replacing the
+#: partition-blind totals these families shipped with. The numbers are the ones
+#: already in each family's predicate, so what changes is where they are
+#: counted and not how much is asked for.
+IN_ONE_COMPONENT = {
+    "cause-cone-narrow": (3, 0), "cause-cone-wide": (5, 0),
+    "effect-cone-narrow": (0, 3), "effect-cone-wide": (0, 5),
+    "mixed-small": (1, 1), "mixed-mid": (2, 2), "mixed-large": (3, 0),
+}
+
+_LO = 1 / (1 + 2 ** B.BAND_BITS[0])
+_HI = 1 / (1 + 2 ** -B.BAND_BITS[0])
+_START_LO, _START_HI = 0.10, 0.90
+SLICES = [(_START_LO + k * (_START_HI - _START_LO) / 3,
+           _START_LO + (k + 1) * (_START_HI - _START_LO) / 3) for k in range(3)]
+_EDGES = [0.10, 0.1875, 0.275, 0.3625, 0.45, 0.55, 0.6375, 0.725, 0.8125, 0.90]
+_RAW = [(_EDGES[i], _EDGES[i + 1]) for i in (0, 1, 2, 3, 5, 6, 7, 8)]
+#: clipped to the acceptance band, which is the older and harder constraint
+BINS = [(lo, min(hi, _LO)) if hi <= 0.5 else (max(lo, _HI), hi) for lo, hi in _RAW]
+QUOTA = [1, 2, 3, 4, 4, 3, 2, 1]
+
+
+def structures_for(family, k):
+    """The family's structures tuple, rebuilt to give exactly `k` components.
+
+    The family's TOTAL SIZE and its total attachment to H are preserved, so
+    `mixed-small` stays small and a pure effect cone stays pure. One component
+    carries the whole requirement and the rest are satellites, which is the
+    only arrangement a within-one-component predicate can satisfy.
+    """
+    base = family["spec"]["structures"]
+    if len(base) == k:
+        return base                      # the multi families already are this
+    tn = sum(s.n for s in base)
+    tm = sum(s.m for s in base)
+    total = sum(s.size for s in base)
+    if k == 1:
+        n, m = tn, tm
+        if n + m == 0:
+            n = 1
+        return (StructureSpec(n, m, max(total, n + m)),)
+    big = total - (k - 1) * SATELLITE
+    if big < tn + tm or big < SATELLITE:
+        raise ValueError(f"{family['key']} cannot give {k} components inside "
+                         f"{total} nodes: the carrying component would be {big}")
+    out = [StructureSpec(tn, tm, big)]
+    for _ in range(k - 1):
+        # A satellite must touch H, and it touches it the way the family does,
+        # so a pure effect cone does not gain a cause it forbids. Forcing a
+        # cause here is what made the first sweep read 0% for both effect cones.
+        out.append(StructureSpec(0, 1, SATELLITE) if tn == 0
+                   else StructureSpec(1, 0, SATELLITE))
+    return tuple(out)
+
+
+def accepts(family, graph, facts, k):
+    """The family's predicate, tightened, plus the component count it was given."""
+    if facts["components_after_hypothesis"] != k:
+        return False
+    key = family["key"]
+    if key in PINNED_K and facts["components_after_hypothesis"] != PINNED_K[key]:
+        return False
+    need = IN_ONE_COMPONENT.get(key)
+    if need is not None:
+        if not _in_one_component(graph, *need):
+            return False
+        # the size half of these predicates is about the WHOLE item, so it is
+        # still read off the totals
+        if key == "mixed-small" and facts["n_variables"] > 21:
+            return False
+        if key == "mixed-large" and facts["n_variables"] < 24:
+            return False
+        if key.startswith("effect-cone") and facts["hypothesis_causes_in"]:
+            return False
+        return True
+    return family["test"] is None or family["test"](facts)
+
+
+def _in_one_component(graph, need_causes, need_effects):
+    """Does SOME ONE component hold this many of H's causes and effects?
+
+    Both counts in the same component, not each in its own: the mixed families
+    describe H sitting between a cause and an effect, and two maxima taken in
+    different components would satisfy the numbers without the shape.
+    """
+    h = graph.hypothesis
+    causes = {p.id for p in h.parents if not isinstance(p, Evidence)}
+    effects = {e.target.id for e in graph.edges()
+               if e.source is h and not isinstance(e.target, Evidence)}
+    return any(len(causes & c) >= need_causes and len(effects & c) >= need_effects
+               for c in shapes.components_without_hypothesis(graph))
+
+
+def allocate_k(counts):
+    """Which of each family's items go to which component count.
+
+    The two multi families are pinned. The rest take, for each of their items,
+    whichever k is furthest from its target, which spreads every family across
+    several component counts instead of making a few families carry a whole k.
+    """
+    need = dict(K_TARGET)
+    plan = collections.defaultdict(list)
+    for key, k in PINNED_K.items():
+        for _ in range(counts[key]):
+            plan[key].append(k)
+            need[k] -= 1
+    for key in sorted(k for k in counts if k not in PINNED_K):
+        for _ in range(counts[key]):
+            try:
+                k = max((k for k in need if need[k] > 0
+                         and _reachable(BY_KEY[key], k)), key=lambda k: need[k])
+            except ValueError:
+                raise SystemExit(f"no component count left that {key} can take")
+            plan[key].append(k)
+            need[k] -= 1
+    if any(v for v in need.values()):
+        raise SystemExit(f"component quota not exhausted: {need}")
+    return plan
+
+
+def _reachable(family, k):
+    try:
+        structures_for(family, k)
+    except ValueError:
+        return False
+    return True
+
+
+def start_of(graph):
+    h = graph.hypothesis
+    return float(reveal.induce(graph, revealed={h}).by_id(h.id).posterior())
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", required=True, type=pathlib.Path)
+    ap.add_argument("--seeds", type=int, default=6000,
+                    help="seeds offered per family before giving up")
+    args = ap.parse_args(argv)
+    out = args.out
+
+    counts = {f["key"]: f["n"] for f in FAMS}
+    while sum(counts.values()) < 60:
+        counts[min(counts, key=lambda x: counts[x])] += 1
+    plan = allocate_k(counts)
+    need_cell = {(s, b): QUOTA[b] for s in range(3) for b in range(8)}
+    SUBS = {s: [(SLICES[s][0] + i * (SLICES[s][1] - SLICES[s][0]) / 20,
+                 SLICES[s][0] + (i + 1) * (SLICES[s][1] - SLICES[s][0]) / 20)
+                for i in range(20)] for s in range(3)}
+    free_sub = {s: list(range(20)) for s in range(3)}
+    Env = B._env()
+    print(f"families {len(counts)}, items {sum(counts.values())}, "
+          f"cells {sum(need_cell.values())}, component target {K_TARGET}")
+
+    if out.exists():
+        shutil.rmtree(out)
+    (out / "graphs").mkdir(parents=True)
+    index, stats = [], collections.Counter()
+    t0 = time.time()
+
+    # hardest families first, so the cheap ones fill what is left rather than
+    # taking the cells the expensive ones need
+    order = sorted(counts, key=lambda k: -({"definitional-heavy": 9,
+                                            "gated-heavy": 8,
+                                            "deep-layout": 7,
+                                            "mediation": 6}.get(k, 0)))
+    for key in order:
+        family = BY_KEY[key]
+        wanted_k = list(plan[key])
+        seed, tried = 11000, 0
+        while wanted_k and tried < args.seeds:
+            tried += 1
+            s = seed
+            seed += 1
+            k = wanted_k[0]
+            spec = {**B.BASE, **family["spec"],
+                    "structures": structures_for(family, k)}
+            try:
+                g = generate(GraphSpec(**spec), seed=s)
+            except GenerationError:
+                continue
+            open_cells = [c for c, n in need_cell.items() if n]
+            if not open_cells:
+                break
+            placed = False
+            for (sl, b) in sorted(open_cells, key=lambda c: -need_cell[c]):
+                stats["attempts"] += 1
+                if not free_sub[sl]:
+                    continue
+                got, tuned = None, None
+                here = start_of(g)
+                for i in sorted(free_sub[sl],
+                                key=lambda j: abs(sum(SUBS[sl][j]) / 2 - here)):
+                    try:
+                        tuned = generate(GraphSpec(**spec,
+                                                   target_start=SUBS[sl][i],
+                                                   target_A=BINS[b]), seed=s)
+                    except GenerationError:
+                        continue
+                    got = i
+                    break
+                if got is None:
+                    continue
+                f = shapes.facts(tuned)
+                if not accepts(family, tuned, f, k):
+                    stats[f"predicate: {key}"] += 1
+                    break
+                if f["n_variables"] < B.MIN_REAL_NODES:
+                    stats["too small"] += 1
+                    break
+                if set(f["cpd_families"]) - B.ALLOWED_CPDS:
+                    break
+                doc = json.loads(to_json(tuned))
+                gap = B._invariant(doc, Env)
+                if gap is not None and gap > 1e-9:
+                    stats["invariant refused"] += 1
+                    break
+                name = f"{key}-k{k}-s{sl}b{b}-{s}"
+                (out / "graphs" / f"{name}.json").write_text(
+                    json.dumps(doc, indent=1), encoding="utf-8", newline="")
+                need_cell[(sl, b)] -= 1
+                free_sub[sl].remove(got)
+                wanted_k.pop(0)
+                B._record(index, name, family, s, f, gap)
+                index[-1].update(components=k, slice=sl, bin=b,
+                                 start=start_of(tuned),
+                                 target_start=list(SUBS[sl][got]),
+                                 target_A=list(BINS[b]),
+                                 commit=doc["metadata"]["generator_commit"])
+                placed = True
+                stats["placed"] += 1
+                break
+            if not placed:
+                stats[f"no cell: {key}"] += 1
+        if wanted_k:
+            stats[f"SHORT {key}"] = len(wanted_k)
+        print(f"  {key:20} {counts[key] - len(wanted_k)}/{counts[key]}  "
+              f"k={plan[key]}  ({tried} seeds, {time.time() - t0:.0f}s)")
+        sys.stdout.flush()
+
+    commits = collections.Counter(i["commit"] for i in index)
+    k_counts = collections.Counter(i["components"] for i in index)
+    (out / "index.json").write_text(json.dumps({
+        "n_items": len(index),
+        "design": ("The twenty axis families and the 3x8 start-by-A "
+                   "distribution of v2.4, plus a marginal target on components "
+                   "after deleting the hypothesis. Sixty items, not grown."),
+        "component_target": {str(k): v for k, v in K_TARGET.items()},
+        "component_counts": {str(k): k_counts.get(k, 0) for k in sorted(K_TARGET)},
+        "component_definition": (
+            "Connected components of the causal and constitutive edge graph "
+            "once the hypothesis is deleted. Gate links are NOT counted as "
+            "connectors. Measured on all sixty v2.4 items the two readings "
+            "agree exactly, so this records which one is meant rather than "
+            "resting on their agreement."),
+        "tightened_predicates": sorted(IN_ONE_COMPONENT) + sorted(PINNED_K),
+        "satellite_nodes": SATELLITE,
+        "slices": [list(x) for x in SLICES],
+        "A_bins": [list(b) for b in BINS],
+        "quota_per_slice": QUOTA,
+        "family_counts": counts,
+        "built_under": ", ".join(f"{n} items generated by probability-flow at {c}"
+                                 for c, n in commits.most_common()),
+        "provenance_matches_items": dict(commits),
+        "build_stats": dict(stats),
+        "items": index,
+    }, indent=1), encoding="utf-8", newline="")
+    print(f"\n{len(index)} items in {time.time() - t0:.0f}s")
+    print(f"components: {dict(sorted(k_counts.items()))} against {K_TARGET}")
+    print(f"unfilled cells: {({k: v for k, v in need_cell.items() if v}) or 'none'}")
+    return 0 if len(index) == 60 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
