@@ -48,12 +48,39 @@ third one:
      the wheel. Ask the question of the wheel.
 
   7. DEPLOY THE DOCUMENTATION, which lives in a different repository and so does
-     not move when this one does. From this checkout:
+     not move when this one does. DO NOT RUN THIS FROM THE SHARED CHECKOUT. Clone
+     into a throwaway directory first, taking only the working branch:
 
+       git clone --branch causal-graphs --single-branch . /tmp/site-deploy
+       cd /tmp/site-deploy
        git remote add site https://github.com/alexr314/probability-flow-site.git
+       git fetch site main && git branch main site/main
+       uv sync --group docs
        uv run --group docs mike deploy --remote site --branch main \\
-           --deploy-prefix docs --alias-type copy --update-aliases --push \\
+           --deploy-prefix docs --alias-type copy --update-aliases \\
            <major.minor> latest
+       # inspect, THEN push:
+       git diff --stat site/main main -- . ':(exclude)docs'   # must be empty
+       git push site main:main
+
+     WHY THE CLONE. `--branch main` is a branch name in BOTH repositories, and this
+     repository has its own `main`: the historical 0.x ASPIC library, checked out in
+     the `probability-flow` worktree. mike resolves the name locally, so run from
+     here it writes the site onto that branch. At 1.5.0 it did: a `fast-import`
+     moved `refs/heads/main` from the 0.x tip to a site-docs commit whose tree was
+     the 0.x REPOSITORY plus `docs/`, which left the other worktree's HEAD pointing
+     at content its index had never seen. The push was rejected for being behind,
+     which is the only reason the 0.x library's full contents were not published to
+     probabilityflow.com. Restored with
+     `git update-ref refs/heads/main <0.x tip>`, recoverable only because the
+     branch reflog still had it. A clone has no `main` of its own, so the collision
+     cannot happen.
+
+     AND INSPECT BEFORE PUSHING. The site repository holds Alex's own pages at its
+     root, `index.html`, `assets/`, `styles.css`, `_redirects`,
+     `debate-benchmark-calculator/`, plus unlisted `demos/` and `notes/`. mike
+     preserves whatever is already on the branch it builds from, so the diff
+     outside `docs/` must be empty, and `docs/<previous minor>/` must be untouched.
 
      Directories are named MAJOR.MINOR, matching the compatibility rule, so a
      patch updates the existing one in place rather than stranding readers on a
