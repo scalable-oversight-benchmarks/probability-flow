@@ -19,6 +19,13 @@ third one:
      no-ops until they are rewritten, and the format reference's snippets name the
      old version. This is mechanical and it is required for EVERY bump, including
      a patch that changes nothing about the format.
+     `test_the_SHIPPED_EXAMPLES_carry_THIS_VERSION_in_their_provenance` checks
+     this, and DO IT BEFORE STEP 3. At 1.5.0 I tagged first, so the tag's copy of
+     the examples names 1.4.5 in its provenance and the regeneration landed in the
+     commit after it. The tag was left where it was on purpose: the published wheel
+     and sdist were built from it and their hashes are public, and neither artifact
+     contains examples/ anyway, so moving a published tag would have been the
+     larger sin for no gain.
   3. tag at the branch tip and verify the tag equals the branch.
   4. build from the TAG, via `git archive <tag> | tar -x`, not from the working
      tree, so the artifact is provably the tag's content.
@@ -112,6 +119,43 @@ def test_a_tag_for_THIS_VERSION_points_at_HEAD():
         f"  About to release: git tag -f {tag} HEAD && git push --force origin {tag}\n"
         f"  Carrying on after a release: bump the version in pyproject.toml, "
         "probability_flow/__init__.py, probability_flow/serialize.py and uv.lock"
+    )
+
+
+@pytest.mark.release
+def test_the_SHIPPED_EXAMPLES_carry_THIS_VERSION_in_their_provenance():
+    """Step 2 of the procedure above, which is the step people forget, and until
+    now nothing checked it.
+
+    The emitter stamps the PACKAGE version into `produced_by.library`, so the two
+    committed example documents name the version that wrote them. Nothing in the
+    ordinary suite notices when they fall behind: `test_serialize.py` asserts the
+    stamp on a document it has just emitted, which is true by construction, so the
+    committed FILES can drift a whole release without a single test turning red.
+    They did drift at 1.5.0, and the regeneration happened only because the
+    procedure said to.
+
+    This is deliberately a release-marked check. The stamp names the version being
+    released, so between releases it is expected to lag by exactly one bump, and a
+    test in the ordinary suite would demand a regeneration per commit.
+    """
+    want = f"probability-flow {probability_flow.__version__}"
+    stale = []
+    for name in ("speeding-camera.json", "twelve-angry-men.json"):
+        path = ROOT / "examples" / name
+        if not path.exists():
+            stale.append(f"{name}: MISSING")
+            continue
+        got = json.loads(path.read_text()).get("produced_by", {}).get("library")
+        if got != want:
+            stale.append(f"{name}: {got!r}")
+    assert not stale, (
+        f"these shipped documents do not name {want!r}:\n  "
+        + "\n  ".join(stale)
+        + "\n\nRegenerate them, which is step 2 of the release procedure at the "
+          "top of this file:\n"
+          "  uv run python examples/speeding_camera.py\n"
+          "  uv run python examples/twelve_angry_men.py"
     )
 
 

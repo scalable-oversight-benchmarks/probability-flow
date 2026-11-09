@@ -4,7 +4,7 @@
   "name": "Did the boy stab his father?",
   "hypothesis": "v6",
   "produced_by": {
-    "library": "probability-flow 1.4.5",
+    "library": "probability-flow 1.5.0",
     "generator": "examples/twelve_angry_men.py",
     "source": "Reginald Rose, Twelve Angry Men (1957); quotations per 12AM_ARGUMENT_EXTRACTION.md"
   },
