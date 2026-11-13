@@ -263,6 +263,24 @@ class GraphSpec:
     tuning_scan: int = 12
     tuning_max_gain: float = 6.0
 
+    #: Ceiling on the MAGNITUDE of any weight, in bits, or None for no ceiling.
+    #: Applies to causal edge weights, `weight_when_gated`, and virtual-evidence
+    #: channels alike, symmetrically: Alex, 2026-11-12, "this applies to any
+    #: kind of edge that has a factor ... any time we have a weight."
+    #:
+    #: WHY A CEILING EXISTS AT ALL: representability, not realism. nl-wrapper
+    #: renders every factor as a band word and the top band is open-ended at
+    #: 15.81 and up, so a likelihood of a million and one of twenty decorate
+    #: identically and no judge can recover the difference.
+    #:
+    #: DEFAULT None, NOT the factor of 50 the rule names. Every published set
+    #: records its complete spec and rebuilds from it, and a capping default
+    #: would silently re-draw v2.4 and v2.5 -- whose virtual evidence reaches
+    #: 18.3 bits -- into different graphs under their own provenance. The
+    #: ceiling is a decision a BUILD makes and records, so the builder passes
+    #: it and older sets keep reproducing.
+    max_weight_bits: float | None = None
+
     #: How far H's own number may be shifted, in bits of log odds, each way.
     start_shift_bits: float = 4.0
 
@@ -414,6 +432,28 @@ class GraphSpec:
         # weight it admits. This used to be enforced by silently capping the
         # weight, which made `evidence_weight_bits_range` a range the generator
         # did not produce. It is a spec error now.
+        if self.max_weight_bits is not None:
+            if self.max_weight_bits <= 0:
+                raise ValueError(
+                    f"max_weight_bits is a MAGNITUDE in bits (got "
+                    f"{self.max_weight_bits}); it bounds |weight| symmetrically"
+                )
+            # A SPEC ERROR, NOT A SILENT CLIP. If a draw range reaches past the
+            # ceiling the generator would quietly produce weights at the
+            # ceiling and nowhere above it, piling mass on the boundary and
+            # making the range a thing the spec claims but does not draw. Say
+            # so instead, the same way the evidence anchor/weight pair does
+            # just below.
+            for field, rng in (("weight_bits_range", self.weight_bits_range),
+                               ("evidence_weight_bits_range",
+                                self.evidence_weight_bits_range)):
+                if rng[1] > self.max_weight_bits:
+                    raise ValueError(
+                        f"{field} reaches {rng[1]:.3f} bits but max_weight_bits "
+                        f"is {self.max_weight_bits:.3f} (a factor of "
+                        f"{2 ** self.max_weight_bits:.4g}); narrow the range "
+                        f"rather than letting the draw pile up on the ceiling"
+                    )
         if not 0.0 <= self.p_pure <= 1.0:
             raise ValueError(
                 f"p_pure is a probability (got {self.p_pure}); it is the spike of "
@@ -1420,11 +1460,23 @@ def _tune_A(graph, spec) -> None:
         direction[e.id] = 1.0 if A_now() >= base else -1.0
         _set_channel_bits(graph, e, original[e.id])
 
+    cap = spec.max_weight_bits
+
     def apply(gain, push):
         for e in channels:
             aligned = direction[e.id] * push > 0
-            _set_channel_bits(graph, e,
-                              original[e.id] * (gain if aligned else 1.0 / gain))
+            bits = original[e.id] * (gain if aligned else 1.0 / gain)
+            if cap is not None:
+                # THE TUNER IS WHAT BREACHES THE CEILING, not the draw. Measured
+                # on v2.5: causal weights top out at 4.99 bits and gated ones at
+                # 2.30, both already inside a factor of 50, while virtual
+                # evidence reaches 18.29 bits because this scan multiplies a
+                # drawn channel by a gain of up to six. Clamping here rather
+                # than inside `_set_channel_bits` keeps the breach visible: the
+                # scan simply cannot reach past the ceiling, so a target bin it
+                # can no longer hit REFUSES below instead of being forced.
+                bits = max(-cap, min(cap, bits))
+            _set_channel_bits(graph, e, bits)
 
     best = None
     for push in (1.0, -1.0):

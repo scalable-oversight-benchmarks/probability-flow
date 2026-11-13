@@ -1,4 +1,11 @@
-"""Benchmark 1 v2.5: the v2.4 design plus a target on COMPONENTS AFTER DELETING H.
+"""Benchmark 1 v2.5 and v2.6: the component-targeted line.
+
+THE NAME SAYS v2.5 AND IT BUILDS BOTH. v2.6 is this same design with a ceiling
+on weight magnitude, passed as --max-weight-factor, and nothing else changed.
+One parameterised builder rather than a forked copy, because two code paths
+building the same set is the same defect as two people writing one field: they
+agree when written and drift later. The file keeps its name only because
+v2.5's published checker imports it by name.
 
 New requirement, 11-06 meeting. Alex's definition, endorsed by Chatrik over
 d-separation because H is never observed: delete the hypothesis and count the
@@ -42,7 +49,23 @@ real bodies of argument fit inside the 25-node cap; and H's fan-in is not a
 ceiling either, since 20 edges into H builds at exactly 25 nodes, costing only
 wall-clock (0.037 s a draw at 4 edges against 1.214 s at 20).
 
-    python harvest/build_v25_set.py --out <dir>
+THE WEIGHT CEILING (v2.6, Alex 2026-11-12). No weight anywhere may exceed what
+nl-wrapper's bands can represent: its top band is open-ended at 15.81 and up,
+so a likelihood of a million and one of twenty decorate identically and no
+judge can recover the difference. Alex's scope: "any time we have a weight", so
+causal edge weights, weight_when_gated, and virtual-evidence channels alike,
+symmetric.
+
+MEASURED ON v2.5, THE CEILING BINDS IN ONE PLACE ONLY. Causal weights top out
+at 4.99 bits and gated weights at 2.30, both already inside a factor of 50.
+Virtual evidence reaches 18.29 bits, a factor of 320,684, because the A tuner
+multiplies a drawn channel by a gain of up to six. So this is not a draw-time
+clip: the ceiling is enforced inside the tuner, which then simply cannot reach
+some extreme A bins and REFUSES rather than exceeding. Unfilled cells are
+reported, not bought by loosening the ceiling.
+
+    python harvest/build_v25_set.py --out <dir>                       # v2.5
+    python harvest/build_v25_set.py --out <dir> --max-weight-factor 50  # v2.6
 """
 
 from __future__ import annotations
@@ -50,6 +73,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import pathlib
 import shutil
 import sys
@@ -223,9 +247,15 @@ def main(argv=None):
     ap.add_argument("--out", required=True, type=pathlib.Path)
     ap.add_argument("--seeds", type=int, default=6000,
                     help="seeds offered per family before giving up")
+    ap.add_argument("--max-weight-factor", type=float, default=None,
+                    help="ceiling on |weight| as a FACTOR, e.g. 50 for v2.6. "
+                         "Omit for no ceiling, which is v2.5. Not hard-coded "
+                         "and not defaulted: a build records which it used.")
     args = ap.parse_args(argv)
     out = args.out
 
+    cap_bits = (None if args.max_weight_factor is None
+                else math.log2(args.max_weight_factor))
     counts = {f["key"]: f["n"] for f in FAMS}
     while sum(counts.values()) < 60:
         counts[min(counts, key=lambda x: counts[x])] += 1
@@ -238,6 +268,8 @@ def main(argv=None):
     Env = B._env()
     print(f"families {len(counts)}, items {sum(counts.values())}, "
           f"cells {sum(need_cell.values())}, component target {K_TARGET}")
+    print("weight ceiling: " + ("none" if cap_bits is None else
+          f"factor {args.max_weight_factor:g} = {cap_bits:.4f} bits"))
 
     if out.exists():
         shutil.rmtree(out)
@@ -261,7 +293,8 @@ def main(argv=None):
             seed += 1
             k = wanted_k[0]
             spec = {**B.BASE, **family["spec"],
-                    "structures": structures_for(family, k)}
+                    "structures": structures_for(family, k),
+                    "max_weight_bits": cap_bits}
             try:
                 g = generate(GraphSpec(**spec), seed=s)
             except GenerationError:
@@ -332,6 +365,16 @@ def main(argv=None):
         "design": ("The twenty axis families and the 3x8 start-by-A "
                    "distribution of v2.4, plus a marginal target on components "
                    "after deleting the hypothesis. Sixty items, not grown."),
+        "max_weight_factor": args.max_weight_factor,
+        "max_weight_bits": cap_bits,
+        "weight_ceiling_note": (
+            "No |weight| exceeds this, across causal edge weights, "
+            "weight_when_gated and virtual-evidence channels alike. The "
+            "ceiling exists for representability: nl-wrapper's top band is "
+            "open-ended at 15.81 and up, so larger factors decorate "
+            "identically and are not recoverable by a judge."
+            if cap_bits is not None else
+            "No ceiling was applied in this build."),
         "component_target": {str(k): v for k, v in K_TARGET.items()},
         "component_counts": {str(k): k_counts.get(k, 0) for k in sorted(K_TARGET)},
         "component_definition": (
