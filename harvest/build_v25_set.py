@@ -247,6 +247,12 @@ def main(argv=None):
     ap.add_argument("--out", required=True, type=pathlib.Path)
     ap.add_argument("--seeds", type=int, default=6000,
                     help="seeds offered per family before giving up")
+    ap.add_argument("--definitional-leak", type=float, default=None,
+                    help="upper end of definitional_leak_range, e.g. 0 for "
+                         "v2.7's exactly-logical definitions. Omit to leave "
+                         "the library default. This is the DEFINITION leak, "
+                         "not `leak_range`, which belongs to noisy.Or on "
+                         "ordinary causal nodes and is out of scope.")
     ap.add_argument("--max-weight-factor", type=float, default=None,
                     help="ceiling on |weight| as a FACTOR, e.g. 50 for v2.6. "
                          "Omit for no ceiling, which is v2.5. Not hard-coded "
@@ -256,6 +262,8 @@ def main(argv=None):
 
     cap_bits = (None if args.max_weight_factor is None
                 else math.log2(args.max_weight_factor))
+    leak = (None if args.definitional_leak is None
+            else (0.0, args.definitional_leak))
     counts = {f["key"]: f["n"] for f in FAMS}
     while sum(counts.values()) < 60:
         counts[min(counts, key=lambda x: counts[x])] += 1
@@ -270,6 +278,8 @@ def main(argv=None):
           f"cells {sum(need_cell.values())}, component target {K_TARGET}")
     print("weight ceiling: " + ("none" if cap_bits is None else
           f"factor {args.max_weight_factor:g} = {cap_bits:.4f} bits"))
+    print("definitional leak: " + ("library default" if leak is None
+                                   else f"{leak[0]} to {leak[1]}"))
 
     if out.exists():
         shutil.rmtree(out)
@@ -295,6 +305,8 @@ def main(argv=None):
             spec = {**B.BASE, **family["spec"],
                     "structures": structures_for(family, k),
                     "max_weight_bits": cap_bits}
+            if leak is not None:
+                spec["definitional_leak_range"] = leak
             try:
                 g = generate(GraphSpec(**spec), seed=s)
             except GenerationError:
@@ -365,6 +377,15 @@ def main(argv=None):
         "design": ("The twenty axis families and the 3x8 start-by-A "
                    "distribution of v2.4, plus a marginal target on components "
                    "after deleting the hypothesis. Sixty items, not grown."),
+        "definitional_leak_range": list(leak) if leak else None,
+        "definition_note": (
+            "Every Definition is exactly logical: P(def | all parts hold) = 1 "
+            "and P(def | a part fails) = 0 for And, the complement for Or. "
+            "`leak` is the only probability a Definition carries and it is "
+            "zero here. Alex: a definition doesn't have any probability of "
+            "being true when it shouldn't be, or false when it should be."
+            if leak == (0.0, 0.0) else
+            "Definitions carry the library's default leak."),
         "max_weight_factor": args.max_weight_factor,
         "max_weight_bits": cap_bits,
         "weight_ceiling_note": (
