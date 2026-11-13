@@ -281,6 +281,27 @@ class GraphSpec:
     #: it and older sets keep reproducing.
     max_weight_bits: float | None = None
 
+    #: Where inside `target_A` the A tuner aims. "first_entry" stops at the
+    #: first gain that lands anywhere in the bin, which is what v2.4 to v2.7
+    #: did; "random_in_bin" picks a uniform point in the bin and takes the
+    #: scanned gain nearest it.
+    #:
+    #: WHY: stopping at first entry piles items on the bin EDGES. Measured on
+    #: v2.7, 22 of 60 sit within 0.005 of an edge and the position within the
+    #: bin runs 16, 7, 3, 5, 29 by fifths against 12 each if even, so small
+    #: downstream edits tip many items out of their bin.
+    #:
+    #: NOT the bin CENTRE, on Alex's ruling (2026-11-14): aiming at centres
+    #: makes the histogram spikier, and this distribution "is not load-bearing,
+    #: it is just a rough pressure". A random point, loosely.
+    #:
+    #: ACCEPTANCE IS UNCHANGED by this: a gain is admissible if it lands in the
+    #: bin, exactly as before, and the mode only chooses AMONG admissible
+    #: gains. That is what keeps a set built this way a drop-in for one built
+    #: the old way -- the same seeds succeed, so items keep their cells and
+    #: their ids.
+    A_target: str = "first_entry"
+
     #: How far H's own number may be shifted, in bits of log odds, each way.
     start_shift_bits: float = 4.0
 
@@ -432,6 +453,11 @@ class GraphSpec:
         # weight it admits. This used to be enforced by silently capping the
         # weight, which made `evidence_weight_bits_range` a range the generator
         # did not produce. It is a spec error now.
+        if self.A_target not in ("first_entry", "random_in_bin"):
+            raise ValueError(
+                f"A_target is 'first_entry' or 'random_in_bin', got "
+                f"{self.A_target!r}"
+            )
         if self.max_weight_bits is not None:
             if self.max_weight_bits <= 0:
                 raise ValueError(
@@ -1295,7 +1321,7 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
     if spec.target_start is not None:
         _tune_start(graph, spec)
     if spec.target_A is not None:
-        _tune_A(graph, spec)
+        _tune_A(graph, spec, rng)
 
     graph.metadata.update(seed=seed, spec=_spec_fingerprint(spec),
                           **_generator_fingerprint())
@@ -1434,7 +1460,7 @@ def _set_channel_bits(graph, evidence, bits: float) -> None:
                            {(True,): p_if, (False,): anchor}))
 
 
-def _tune_A(graph, spec) -> None:
+def _tune_A(graph, spec, rng=None) -> None:
     """Move A into `spec.target_A` by scaling evidence STRENGTH, not direction.
 
     Deterministic given the graph, so an item tuned here reproduces from its
@@ -1478,17 +1504,32 @@ def _tune_A(graph, spec) -> None:
                 bits = max(-cap, min(cap, bits))
             _set_channel_bits(graph, e, bits)
 
-    best = None
+    # DRAWN BEFORE THE FORK, so the random stream does not depend on which
+    # branch the scan happens to take and two specs differing only in A_target
+    # consume the same draws.
+    aim = rng.uniform(lo, hi) if (rng is not None
+                                  and spec.A_target == "random_in_bin") else None
+
+    best = None          # closest miss, for the refusal message
+    inside = None        # best admissible gain: (distance to aim, gain, push)
     for push in (1.0, -1.0):
         for step in range(spec.tuning_scan + 1):
             gain = 1.0 + (spec.tuning_max_gain - 1.0) * step / spec.tuning_scan
             apply(gain, push)
             a = A_now()
             if lo <= a <= hi:
-                return
+                if aim is None:
+                    return
+                d = abs(a - aim)
+                if inside is None or d < inside[0]:
+                    inside = (d, gain, push)
+                continue
             miss = lo - a if a < lo else a - hi
             if best is None or miss < best[0]:
                 best = (miss, gain, push)
+    if inside is not None:
+        apply(*inside[1:])
+        return
     apply(*best[1:])
     raise GenerationError(
         f"A could not be moved into {spec.target_A}: closest was "

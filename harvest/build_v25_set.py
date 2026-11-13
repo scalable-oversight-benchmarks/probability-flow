@@ -247,6 +247,14 @@ def main(argv=None):
     ap.add_argument("--out", required=True, type=pathlib.Path)
     ap.add_argument("--seeds", type=int, default=6000,
                     help="seeds offered per family before giving up")
+    ap.add_argument("--a-target", choices=("first_entry", "random_in_bin"),
+                    default=None,
+                    help="where in its A bin an item aims. first_entry is what "
+                         "v2.4-v2.7 did and piles items on the bin edges; "
+                         "random_in_bin picks a uniform point in the bin. Not "
+                         "the bin CENTRE, on Alex's ruling: centres make the "
+                         "histogram spikier and this distribution is a rough "
+                         "pressure, not load-bearing.")
     ap.add_argument("--definitional-leak", type=float, default=None,
                     help="upper end of definitional_leak_range, e.g. 0 for "
                          "v2.7's exactly-logical definitions. Omit to leave "
@@ -280,6 +288,7 @@ def main(argv=None):
           f"factor {args.max_weight_factor:g} = {cap_bits:.4f} bits"))
     print("definitional leak: " + ("library default" if leak is None
                                    else f"{leak[0]} to {leak[1]}"))
+    print(f"A target: {args.a_target or 'library default (first_entry)'}")
 
     if out.exists():
         shutil.rmtree(out)
@@ -307,6 +316,8 @@ def main(argv=None):
                     "max_weight_bits": cap_bits}
             if leak is not None:
                 spec["definitional_leak_range"] = leak
+            if args.a_target is not None:
+                spec["A_target"] = args.a_target
             try:
                 g = generate(GraphSpec(**spec), seed=s)
             except GenerationError:
@@ -377,6 +388,16 @@ def main(argv=None):
         "design": ("The twenty axis families and the 3x8 start-by-A "
                    "distribution of v2.4, plus a marginal target on components "
                    "after deleting the hypothesis. Sixty items, not grown."),
+        "A_target": args.a_target,
+        "A_bin_note": (
+            "The bins describe the graph AS BUILT, before decoration. An item "
+            "aims at a uniformly random point inside its bin rather than "
+            "stopping at the first setting that enters it, because stopping "
+            "at first entry left 22 of 60 within 0.005 of an edge. Not the "
+            "centre: that makes the histogram spikier and this distribution "
+            "is a rough pressure, not load-bearing."
+            if args.a_target == "random_in_bin" else
+            "An item stops at the first setting that enters its A bin."),
         "definitional_leak_range": list(leak) if leak else None,
         "definition_note": (
             "Every Definition is exactly logical: P(def | all parts hold) = 1 "
