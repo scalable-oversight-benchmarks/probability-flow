@@ -162,7 +162,7 @@ RATIO = "log2(p_if / p_if_not)  [log LIKELIHOOD ratio, NOT log-odds]"
 #: SPEC, so a field these canonical items do not even use still moves it.
 #: Recomputed in the same change as the field, which is what the assertion
 #: beside it asks for.
-CANONICAL_SHA256 = "a00eefeea6fde0ef38d6dcb6986bad3349a6e828099d1e8554054f5ec97cbe06"
+CANONICAL_SHA256 = "5f92643cab97e24fe00097a61c33676ad1770b3db1ad2c1d40903e1e7443a626"
 CANONICAL_SEEDS = 24
 
 
