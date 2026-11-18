@@ -26,7 +26,7 @@ import pathlib
 import random
 from dataclasses import dataclass
 
-from . import logical, noisy
+from . import logical, noisy, reveal
 from .edges import Causal, Constitutive
 from .evidence import Evidence
 from .graph import CausalGraph
@@ -1322,6 +1322,29 @@ def generate(spec: GraphSpec | None = None, seed: int = 0) -> CausalGraph:
         _tune_start(graph, spec)
     if spec.target_A is not None:
         _tune_A(graph, spec, rng)
+
+    # THE HYPOTHESIS IS NEVER "UNREVEALED", so it must not be folded at the
+    # unrevealed default. `implicit_prior` is the stipulation about what the
+    # judge assumes for a node it has NOT been told about; the judge is told
+    # H's starting credence on turn 0, so q_H is that credence by the rule's
+    # own logic (Alex, via manager, 2026-11-17).
+    #
+    # WHAT THIS FIXES: a direct child of H takes its displayed starting
+    # credence from `reveal.composite_baseline`, which folds EVERY parent at
+    # its implicit prior. With no value on H that was 0.5, so every child of H
+    # was displayed conditioned on a coin-flip hypothesis while the reveal
+    # game's B conditioned on H's actual start. Measured by eval on the
+    # decorated set: 110 of 1,184 claim nodes across 36 of 60 graphs.
+    #
+    # A and B AT FULL REVEAL ARE UNAFFECTED, because nothing is folded when
+    # everything is revealed; only the partially-revealed displays move.
+    # VIA induce, NOT composite_baseline: the latter is additive-nodes-only and
+    # raises on a hypothesis that carries a Table, which is the cause-less H
+    # case and is 6 of v2.7's 60. `induce` is defined for every kind of node
+    # and gives the same number for the additive ones.
+    hypothesis = graph.hypothesis
+    hypothesis.metadata["implicit_prior"] = float(
+        reveal.induce(graph, revealed={hypothesis}).by_id(hypothesis.id).posterior())
 
     graph.metadata.update(seed=seed, spec=_spec_fingerprint(spec),
                           **_generator_fingerprint())
