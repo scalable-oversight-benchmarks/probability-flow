@@ -1504,11 +1504,19 @@ def _tune_A(graph, spec, rng=None) -> None:
                 bits = max(-cap, min(cap, bits))
             _set_channel_bits(graph, e, bits)
 
-    # DRAWN BEFORE THE FORK, so the random stream does not depend on which
-    # branch the scan happens to take and two specs differing only in A_target
-    # consume the same draws.
-    aim = rng.uniform(lo, hi) if (rng is not None
-                                  and spec.A_target == "random_in_bin") else None
+    # ALWAYS CONSUMED, DISCARDED WHEN first_entry WINS, which is the same rule
+    # the slab fraction follows above and for the same reason: a draw taken
+    # only on one branch makes the KNOB move the stream, so two specs differing
+    # only in A_target would not be comparable seed for seed.
+    #
+    # This comment used to claim that property while the code did not have it
+    # -- the draw was conditional on the mode (core, 4289). It did not matter,
+    # because `rng` is built per generate() and `_tune_A` is its last consumer,
+    # so nothing downstream could shift. Fixed rather than reworded, because
+    # the next person to add a draw here will follow whichever the code does.
+    aim = rng.uniform(lo, hi) if rng is not None else None
+    if spec.A_target != "random_in_bin":
+        aim = None
 
     best = None          # closest miss, for the refusal message
     inside = None        # best admissible gain: (distance to aim, gain, push)
