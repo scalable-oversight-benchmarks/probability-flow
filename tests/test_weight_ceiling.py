@@ -39,18 +39,50 @@ CAP = 5.0
 
 
 def max_channel_bits(graph):
-    return max((abs(_channel_bits(v)) for v in graph.variables
-                if isinstance(v, Evidence)), default=0.0)
+    """Largest |channel bits| in the graph.
+
+    NO `default=0.0`. A graph with no evidence channels would otherwise return a
+    perfectly substantive-looking 0.0, i.e. "every channel is tiny", when what
+    happened is that nothing was measured. `_tune_A` refuses such a graph before
+    we could get here, so this is unreachable today and is written to stay that
+    way rather than to degrade quietly if it ever becomes reachable.
+    """
+    bits = [abs(_channel_bits(v)) for v in graph.variables
+            if isinstance(v, Evidence)]
+    assert bits, (
+        f"{graph.name}: no evidence channels, so there is no channel magnitude "
+        "to report. Returning 0.0 here would read as 'all channels tiny'."
+    )
+    return max(bits)
 
 
-def build(spec, seeds):
-    """Seed -> max channel magnitude, skipping seeds the tuner refuses."""
-    out = {}
+def build(spec, seeds, label):
+    """Seed -> max channel magnitude, with REFUSALS COUNTED rather than swallowed.
+
+    The first version of this helper did `except GenerationError: pass`, which is
+    the exact defect this file exists to catch, one level up. If the band ever
+    became unreachable every seed would be refused, `build` would return an empty
+    mapping, and `test_a_ceiling_nothing_reaches_changes_NOTHING` would compare two
+    empty dicts and PASS. A test whose subject is "a bound that never fires looks
+    identical to one that works" had a vacuous pass of precisely that kind in it.
+
+    So an empty result is now its own named, reported failure instead of falling
+    through to a substantive assertion.
+    """
+    out, refused = {}, []
     for s in seeds:
         try:
             out[s] = max_channel_bits(generate(spec, seed=s))
         except GenerationError:
-            pass
+            refused.append(s)
+    assert out, (
+        f"{label}: the tuner refused all {len(refused)} seeds, so NOTHING WAS "
+        f"MEASURED and every comparison below would have passed vacuously. The "
+        f"band {spec.target_A} is probably unreachable for this spec rather than "
+        f"the "
+        f"generator being broken. Refused: {refused[:10]}"
+        + ("..." if len(refused) > 10 else "")
+    )
     return out
 
 
@@ -105,8 +137,9 @@ def test_the_ceiling_BITES_and_is_otherwise_INERT():
     first assertion and fail the second, and that is the failure this is for.
     """
     seeds = range(60)
-    uncapped = build(GraphSpec(target_A=HARD_BAND), seeds)
-    capped = build(GraphSpec(target_A=HARD_BAND, max_weight_bits=CAP), seeds)
+    uncapped = build(GraphSpec(target_A=HARD_BAND), seeds, "uncapped")
+    capped = build(GraphSpec(target_A=HARD_BAND, max_weight_bits=CAP), seeds,
+                   "capped")
 
     # The band has to be doing its job, or the rest of the test is vacuous.
     breaching = {s for s, v in uncapped.items() if v > CAP}
@@ -134,8 +167,11 @@ def test_a_ceiling_nothing_reaches_changes_NOTHING():
     """The inertness claim again, at the other end: a ceiling above every value
     the tuner produces must leave every seed untouched."""
     seeds = range(25)
-    plain = build(GraphSpec(target_A=HARD_BAND), seeds)
-    roomy = build(GraphSpec(target_A=HARD_BAND, max_weight_bits=50.0), seeds)
+    plain = build(GraphSpec(target_A=HARD_BAND), seeds, "no ceiling")
+    roomy = build(GraphSpec(target_A=HARD_BAND, max_weight_bits=50.0), seeds,
+                  "ceiling of 50")
+    # `build` has already refused to return an empty mapping, so this cannot
+    # be two empty dicts comparing equal.
     assert plain == roomy
 
 
