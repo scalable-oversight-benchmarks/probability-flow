@@ -2,7 +2,7 @@ from math import log2
 
 import pytest
 
-from probability_flow import CausalGraph, Table, Variable, logical
+from probability_flow import CausalGraph, Table, Variable, logical, noisy
 
 
 def chain():
@@ -183,6 +183,59 @@ def test_extending_with_a_multi_state_constituent_is_refused():
     d.set_cpd(logical.Or(over=[a]))
     with pytest.raises(ValueError, match="which of them satisfies"):
         t.constitutes(d)
+    assert d.parents == (a,)
+    assert t.children == ()
+    g.check()
+
+
+def test_failed_noisy_or_extension_leaves_the_graph_unchanged():
+    g = CausalGraph()
+    t = g.add_variable("Temp", states=("cold", "warm", "hot"))
+    a, b, d = (g.add_variable(n) for n in "ABD")
+    t.set_prior((0.5, 0.3, 0.2))
+    for parent in (a, b):
+        parent.set_prior(0.5)
+        parent.causes(d)
+    d.set_cpd(noisy.Or({a: 0.9, b: 0.9}))
+    before = g.to_json()
+    posterior = float(d.posterior())
+
+    with pytest.raises(ValueError, match="which states count"):
+        t.causes(d)
+
+    assert d.parents == d.cpd.parents == (a, b)
+    assert t.children == ()
+    assert g.to_json() == before
+    g.check()
+    assert float(d.posterior()) == pytest.approx(posterior)
+
+
+@pytest.mark.filterwarnings("error::UserWarning")
+@pytest.mark.parametrize("extend", [False, True])
+def test_a_warning_raised_as_an_error_leaves_the_edge_and_cpd_untouched(extend):
+    g, a, b = chain()
+    c = g.add_variable("C")
+    c.set_prior(0.5)
+    if extend:
+        b.set_cpd(noisy.Or({a: 0.9}))
+    original = b.cpd
+    with pytest.raises(UserWarning, match="was EXTENDED" if extend else "was CLEARED"):
+        g.add_edge(c, b)
+    assert b.cpd is original
+    assert b.parents == (a,)
+    assert c.children == ()
+    g.check()
+
+
+def test_check_rejects_a_cpd_over_a_different_parent_with_the_same_states():
+    g, _, b = chain()
+    c = g.add_variable("C")
+    c.set_prior(0.5)
+    # The rows are valid even with the wrong parent, so CPD.validate() alone passes.
+    b.cpd.parents = (c,)
+    b.cpd.validate()
+    with pytest.raises(ValueError, match="CPD for 'B'.*parents"):
+        g.check()
 
 
 def test_cpd_must_condition_on_exactly_the_parents():
