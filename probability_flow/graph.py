@@ -180,16 +180,19 @@ class CausalGraph:
         # made the same graph serialise two ways. Position order is a function of
         # the graph. Both variables are already in the graph here, so their
         # positions are fixed and this sort is stable for the life of the edge.
-        self._parent_list[id(effect)].append(cause)
-        self._parent_list[id(effect)].sort(key=self._position_of)
-        self._child_list[id(cause)].append(effect)
-        self._child_list[id(cause)].sort(key=self._position_of)
+        parents = sorted([*self._parent_list[id(effect)], cause], key=self._position_of)
+        children = sorted([*self._child_list[id(cause)], effect], key=self._position_of)
+        # An extension can reject the new parent. Keep the edge out of all
+        # three indexes until the CPD accepts the proposed parent order.
+        self._reconcile_cpd(effect, cause, tuple(parents))
+        self._parent_list[id(effect)] = parents
+        self._child_list[id(cause)] = children
         self._edges[(id(cause), id(effect))] = edge
-        self._reconcile_cpd(effect, cause)
         return edge
 
-    def _reconcile_cpd(self, effect: Variable, added: Variable) -> None:
-        """The effect just gained a parent. Extend its CPD, or clear it.
+    def _reconcile_cpd(self, effect: Variable, added: Variable,
+                       parents: tuple[Variable, ...]) -> None:
+        """Extend or clear the effect's CPD before installing a new edge.
 
         Extend where the extension is the identity, clear where it is not.
         An additive form takes a new term at weight 0.0 and every answer it gave
@@ -206,9 +209,10 @@ class CausalGraph:
         cpd = self._cpds.get(id(effect))
         if cpd is None:
             return
-        parents = tuple(self._parent_list[id(effect)])
+        # A warning can itself be raised as an exception. Issue it before
+        # replacing or clearing the original CPD.
         if cpd.extensible:
-            self._cpds[id(effect)] = cpd.extended_to(parents)
+            extended = cpd.extended_to(parents)
             note = cpd.extension_note(added)
             if note:
                 warnings.warn(
@@ -217,8 +221,8 @@ class CausalGraph:
                     f"{note}",
                     stacklevel=4,
                 )
+            self._cpds[id(effect)] = extended
             return
-        del self._cpds[id(effect)]
         warnings.warn(
             f"{short(effect.name)!r} gained the parent {short(added.name)!r}, "
             f"and its {type(cpd).__name__} was CLEARED: "
@@ -227,6 +231,7 @@ class CausalGraph:
             "every query on this graph will fail.",
             stacklevel=4,
         )
+        del self._cpds[id(effect)]
 
     def remove_edge(self, cause: Variable, effect: Variable) -> None:
         """Remove the edge `cause -> effect`, and the effect CPD's term for it.
@@ -790,7 +795,14 @@ class CausalGraph:
                 "Uncaused variables take set_prior(); caused ones take set_cpd()."
             )
         for v in self._variables:
-            self._cpds[id(v)].validate()
+            cpd = self._cpds[id(v)]
+            if tuple(cpd.parents) != v.parents:
+                raise ValueError(
+                    f"CPD for {short(v.name)!r} has parents "
+                    f"{[short(p.name) for p in cpd.parents]}, but the graph has "
+                    f"{[short(p.name) for p in v.parents]} in variable order."
+                )
+            cpd.validate()
 
     def _require(self, variable) -> None:
         if not isinstance(variable, Variable):
